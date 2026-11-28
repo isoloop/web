@@ -14,12 +14,14 @@ export interface BusLike {
   ): () => void;
   publish(
     topic: TopicRef<unknown, unknown, unknown, unknown>,
-    r: { key?: string; value: unknown },
+    value: unknown,
+    opts?: { key?: string },
   ): Promise<unknown>;
 }
 
 const handles = new Map<StreamName, TopicRef<unknown, unknown, unknown, unknown>>();
-function handle(s: StreamName): TopicRef<unknown, unknown, unknown, unknown> {
+/** The topic handle for a stream, for the hooks that take one (`useWatch`). */
+export function handle(s: StreamName): TopicRef<unknown, unknown, unknown, unknown> {
   let h = handles.get(s);
   if (!h) {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the bus client reads only `name`
@@ -44,7 +46,7 @@ export function busSource(bus: BusLike): Source {
         { from },
       ),
     publish: (stream, value, key) => {
-      void bus.publish(handle(stream), key === undefined ? { value } : { key, value });
+      void bus.publish(handle(stream), value, key === undefined ? {} : { key });
     },
   };
 }
