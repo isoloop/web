@@ -20,9 +20,15 @@ A change is done when all five hold:
 - **The maintainer reviews copy, ADRs and these rules.** Forks merge their own code and tooling PRs on green.
 - **One PR per task** from a plan's task table.
 
+## Branches
+
+- **`main` is the next version,** on the library's latest preview. Every PR targets `main`.
+- **`release/0.N` is the live line** (`release/0.1` now), cut at the minor's release commit. It takes only cherry-picks of fixes already merged on `main`: cherry-pick the `main` PR's commit, or redo the fix by hand when the pick doesn't apply, and link the `main` PR in the description. The fixes go live when the maintainer tags.
+
 ## Releases
 
 - **Tags are pushed by the maintainer, or on the maintainer's explicit word for that release.**
+- **Which tag on which branch:** `site-v*` and app tags only on `release/0.N`, for `isoloop.dev`; `next-v<upcoming version>-<build>` (`next-v0.2.0-1`, `-2`, …, starting again at each minor) only on `main`, for `next.isoloop.dev`. `release.yml` refuses a tag on the wrong branch.
 - **Every release tag deploys the commit it's on, and Pages keeps the first deploy of a commit.** A second deploy of the same commit leaves the first one live. When tags share a commit, such as a release PR's merge, push `site-v*` first, so the first deploy of that commit is the complete one, then the app tags, one per push.
 - **After a deploy,** check the live pages once the CDN serves them (it caches for up to 10 minutes and ignores query strings).
 

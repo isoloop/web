@@ -22,6 +22,7 @@ Read the diff, then the code it touches, then the rules: [`AGENTS.md`](../../AGE
   - a `breaking:` changelog entry that doesn't link the codemod or the guide's migration section.
 
   `@experimental` APIs get a codemod when the change is mechanical, and a migration note in the guide otherwise: a missing one is a should-fix.
+- **The base branch:** in this repo a PR targets `main`, unless it's a cherry-pick onto `release/0.N`. A PR to `release/0.N` must be one: its description links the merged `main` PR, its diff is that PR's change (or the same fix redone by hand where the code differs, said so), and it adds nothing else. Anything else on a release branch is a must-fix. A fix opened on `release/0.N` with no `main` PR is a must-fix too: it lands on `main` first.
 - **Docs:** README, guide or TSDoc match the new behaviour. On library PRs, also the docs rules below.
 - **Site build rules:** pages stay within `default-src 'self'` (scripts and styles as same-origin files, every request same-origin); new UI keeps keyboard access, visible focus and AA contrast; links resolve.
 - **Search:** what search engines and link previews read stays true and points at the right URL. See [Search](#search-on-both-repos) below.

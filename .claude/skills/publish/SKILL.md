@@ -7,6 +7,13 @@ description: Publish a shipped change to isoloop.dev. Use when a PR's Site impac
 
 The rules this follows are in [`AGENTS.md`](../../../AGENTS.md) (copy and claims, releases) and [ADR 0004](../../../docs/adr/0004-publishing-and-governance.md). The site's build is [ADR 0002](../../../docs/adr/0002-site-build.md); its look, [ADR 0003](../../../docs/adr/0003-design-system.md) and [`docs/brand.md`](../../../docs/brand.md).
 
+## 0. Pick the branch
+
+- **A change for the next version** (a library preview, or the next minor): branch from `main`. It goes live at that minor's release.
+- **A fix to what's live** (a library patch, wrong copy on `isoloop.dev`): make it on `main` first, then cherry-pick it into `release/0.N` in a second PR that links the first (AGENTS.md, Branches). The Publishing queue says which: a library patch's item goes to the release branch too, a minor's to `main` only.
+
+**Done when** you know which branch, or branches, the PR goes to.
+
 ## 1. Name the change
 
 Write down, from the source PR and its code: what users can now do or see, what changed in behaviour, and which code or test proves it (file and symbol, or test name).
@@ -57,6 +64,6 @@ Open the PR to the maintainer: the source PR, what changed on which page, the st
 
 ## 7. Release, on the maintainer's word
 
-When the maintainer says to release: tag `site-v<next>` on the merge commit. If app tags go on the same commit, push `site-v<next>` first, one tag per push (AGENTS.md, Releases). Watch the release run, then check the changed pages on `isoloop.dev` once the CDN serves them (up to 10 minutes), and report what you saw.
+When the maintainer says to release: tag `site-v<next>` on the merge commit on `release/0.N`, for `isoloop.dev`; for the preview, `next-v<version>-<build>` on `main`, which deploys `next.isoloop.dev` through `isoloop/next`. If app tags go on the same commit, push `site-v<next>` first, one tag per push (AGENTS.md, Releases). Watch the release run, then check the changed pages on `isoloop.dev` once the CDN serves them (up to 10 minutes), and report what you saw.
 
 **Done when** the changed pages show the new content live.
