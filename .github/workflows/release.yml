@@ -5,20 +5,55 @@ name: Release
 # the live smoke tests), then the recorded comparison of that dashboard (basic
 # has none). A `site-v*` tag ships the site (ADR 0001, decision 5): check, the
 # site job, deploy; the first one switches the site on (assemble-site.sh).
+# Those tags ship isoloop.dev, so they're refused unless their commit is on a
+# `release/*` branch, the live line (ADR 0001, the branch model amendment).
+#
+# A `next-v<version>-<build>` tag (next-v0.2.0-1) ships the preview,
+# next.isoloop.dev (ADR 0007): refused unless its commit is on `main`; then
+# check, and a dispatch of isoloop/next's deploy with the tag as its ref, using
+# the NEXT_DEPLOY_TOKEN secret (only isoloop/next, only Actions: write).
 on:
   push:
-    tags: ['markets-v*', 'plant-v*', 'basic-v*', 'processor-v*', 'site-v*']
+    tags: ['markets-v*', 'plant-v*', 'basic-v*', 'processor-v*', 'site-v*', 'next-v*']
 
 permissions:
   contents: read
 
 jobs:
+  # The tag's commit must be on the branch its kind deploys from.
+  branch:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: The tag is on its branch
+        run: |
+          sha=$(git rev-parse HEAD)
+          case "$TAG" in
+            next-v*)
+              if ! git merge-base --is-ancestor "$sha" origin/main; then
+                echo "::error title=Release::$TAG is not on main. A next-v* tag ships next.isoloop.dev from main only."
+                exit 1
+              fi ;;
+            *)
+              on=$(git branch -r --contains "$sha" --format='%(refname:short)' | grep -E '^origin/release/' || true)
+              if [ -z "$on" ]; then
+                echo "::error title=Release::$TAG is not on a release/* branch. Site and app tags ship isoloop.dev from the live line only; put the fix on main, cherry-pick it to release/0.N, and tag there."
+                exit 1
+              fi
+              echo "On: $on" ;;
+          esac
+
   check:
+    needs: branch
     uses: ./.github/workflows/check.yml
 
   e2e:
     needs: check
-    if: ${{ !startsWith(github.ref_name, 'site-v') }}
+    if: ${{ !startsWith(github.ref_name, 'site-v') && !startsWith(github.ref_name, 'next-v') }}
     uses: ./.github/workflows/e2e.yml
     with:
       # The tag's prefix names the app: plant-v0.1.0 -> dashboards/plant.
@@ -39,6 +74,25 @@ jobs:
       pages: write
       id-token: write
     uses: ./.github/workflows/deploy.yml
+
+  # next.isoloop.dev is isoloop/next's Pages, so its deploy runs there: a
+  # workflow can't start one in another repo without a token.
+  preview:
+    needs: check
+    if: startsWith(github.ref_name, 'next-v')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.NEXT_DEPLOY_TOKEN }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Dispatch the preview deploy
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error title=Preview::The NEXT_DEPLOY_TOKEN secret is missing or empty. Create a fine-grained token (only isoloop/next, only Actions: write, one year) and store it in this repo's Actions secrets."
+            exit 1
+          fi
+          gh workflow run deploy.yml -R isoloop/next -f ref="$TAG"
+          echo "Dispatched isoloop/next's Deploy preview for $TAG: https://github.com/isoloop/next/actions/workflows/deploy.yml" >> "$GITHUB_STEP_SUMMARY"
 
   compare:
     needs: deploy
