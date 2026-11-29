@@ -74,11 +74,17 @@ for (const [build, extra] of OTHERS) {
   test(`${build}${extra} renders the same data as native from the replay source`, async ({
     browser,
   }) => {
+    test.setTimeout(90_000);
     const [native, other] = await Promise.all([browser.newPage(), browser.newPage()]);
     const q = `?size=lite&speed=10&seed=7&for=${FOR_MS}`;
     await Promise.all([native.goto(`/native/${q}`), other.goto(`/${build}/${q}${extra}`)]);
-    const [a, b] = await Promise.all([settledTable(native), settledTable(other)]);
+    const a = await settledTable(native);
     expect(a.total).toBeGreaterThan(50);
-    expect(b).toEqual(a);
+    // A worker many isolates share can be held up for a second or two on a
+    // slow machine (web#352), and a table that stops growing for that long
+    // reads as settled. So the other build is read again until it matches.
+    await expect(async () => {
+      expect(await settledTable(other)).toEqual(a);
+    }).toPass({ timeout: 45_000, intervals: [1_000] });
   });
 }
