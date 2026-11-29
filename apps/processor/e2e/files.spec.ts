@@ -184,12 +184,14 @@ test('with Restarts at none, a crashed processor is given up at once, and Restar
   await expect(gaveUp).toContainText('restarts off', { timeout: 30_000 });
   const card = page.locator('.card:has([data-testid="gave-up"])').first();
   const id = (await card.locator('.card-head strong').textContent()) ?? '';
-  await page.evaluate(() => window.files.setDials({ corrupt: 0 }));
-  await card.getByRole('button', { name: 'Restart' }).click();
-  await expect(page.locator('.log li[data-kind="restart"]').first()).toContainText(id);
-  // That processor's card loses its gave-up line once it runs again.
+  // The card by its name from here on: `card` resolves again at each use, and
+  // another processor giving up in between would make it a different card.
   const same = page.locator('.card').filter({
     has: page.locator('.card-head strong', { hasText: new RegExp(`^${id}$`) }),
   });
+  await page.evaluate(() => window.files.setDials({ corrupt: 0 }));
+  await same.getByRole('button', { name: 'Restart' }).click();
+  await expect(page.locator('.log li[data-kind="restart"]').first()).toContainText(id);
+  // That processor's card loses its gave-up line once it runs again.
   await expect(same.getByTestId('gave-up')).toHaveCount(0, { timeout: 15_000 });
 });
