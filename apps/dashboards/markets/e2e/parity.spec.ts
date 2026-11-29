@@ -77,8 +77,62 @@ for (const [build, extra] of OTHERS) {
     const [native, other] = await Promise.all([browser.newPage(), browser.newPage()]);
     const q = `?size=lite&speed=10&seed=7&for=${FOR_MS}`;
     await Promise.all([native.goto(`/native/${q}`), other.goto(`/${build}/${q}${extra}`)]);
+    // DIAGNOSTICS for web#352 (draft PR, not to merge): sample the inspection
+    // feed and the trades table every 250 ms on the Isoloop page.
+    const diag = build === 'isoloop';
+    if (diag) {
+      await other.waitForFunction(() => 'kernel' in window);
+      await other.evaluate(() => {
+        const ins = window.kernel.inspect();
+        const samples: unknown[] = [];
+        const events: unknown[] = [];
+        window.diag352 = { samples, events };
+        ins.on((m) => {
+          if (m.t !== 'beats') events.push({ at: Math.round(performance.now()), m });
+        });
+        const t0 = performance.now();
+        const tick = (): void => {
+          const s = ins.snapshot();
+          const inner = document.querySelector('[data-slot="trades"] .trades .trades-inner');
+          samples.push({
+            t: Math.round(performance.now() - t0),
+            rows: inner ? Math.round(inner.getBoundingClientRect().height / 22) : -1,
+            isolates: s.isolates.map((i) => [
+              i.id,
+              i.state,
+              i.pool ?? '',
+              Math.round(performance.now() - i.lastBeatAt),
+            ]),
+            bus: s.bus.state,
+            metrics: s.bus.metrics,
+          });
+          if (samples.length < 160) setTimeout(tick, 250);
+        };
+        tick();
+      });
+    }
     const [a, b] = await Promise.all([settledTable(native), settledTable(other)]);
+    if (diag) {
+      const data = await other.evaluate(() => window.diag352);
+      const json = JSON.stringify({
+        extra,
+        ok: JSON.stringify(a) === JSON.stringify(b),
+        total: [a.total, b.total],
+        ...data,
+      });
+      await test
+        .info()
+        .attach(`diag${extra || '-default'}.json`, { body: json, contentType: 'application/json' });
+      console.log(`DIAG352 ${extra || 'default'} ${json}`);
+    }
     expect(a.total).toBeGreaterThan(50);
     expect(b).toEqual(a);
   });
+}
+
+declare global {
+  interface Window {
+    /** web#352 diagnostics, set by the parity test only. */
+    diag352: { samples: unknown[]; events: unknown[] };
+  }
 }
