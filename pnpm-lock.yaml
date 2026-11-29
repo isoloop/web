@@ -208,41 +208,41 @@ catalogs:
       version: 4.6.7
   isoloop:
     '@isoloop/balancer':
-      specifier: 0.2.0-next.0
-      version: 0.2.0-next.0
+      specifier: 0.2.0-next.1
+      version: 0.2.0-next.1
     '@isoloop/bus':
-      specifier: 0.2.0-next.0
-      version: 0.2.0-next.0
+      specifier: 0.2.0-next.1
+      version: 0.2.0-next.1
     '@isoloop/codec':
-      specifier: 0.2.0-next.0
-      version: 0.2.0-next.0
+      specifier: 0.2.0-next.1
+      version: 0.2.0-next.1
     '@isoloop/devtools':
-      specifier: 0.2.0-next.0
-      version: 0.2.0-next.0
+      specifier: 0.2.0-next.1
+      version: 0.2.0-next.1
     '@isoloop/host':
-      specifier: 0.2.0-next.0
-      version: 0.2.0-next.0
+      specifier: 0.2.0-next.1
+      version: 0.2.0-next.1
     '@isoloop/preact':
-      specifier: 0.2.0-next.0
-      version: 0.2.0-next.0
+      specifier: 0.2.0-next.1
+      version: 0.2.0-next.1
     '@isoloop/protocol':
-      specifier: 0.2.0-next.0
-      version: 0.2.0-next.0
+      specifier: 0.2.0-next.1
+      version: 0.2.0-next.1
     '@isoloop/react':
-      specifier: 0.2.0-next.0
-      version: 0.2.0-next.0
+      specifier: 0.2.0-next.1
+      version: 0.2.0-next.1
     '@isoloop/runtime':
-      specifier: 0.2.0-next.0
-      version: 0.2.0-next.0
+      specifier: 0.2.0-next.1
+      version: 0.2.0-next.1
     '@isoloop/vite':
-      specifier: 0.2.0-next.0
-      version: 0.2.0-next.0
+      specifier: 0.2.0-next.1
+      version: 0.2.0-next.1
     '@isoloop/webmcp':
-      specifier: 0.2.0-next.0
-      version: 0.2.0-next.0
+      specifier: 0.2.0-next.1
+      version: 0.2.0-next.1
     isoloop:
-      specifier: 0.2.0-next.0
-      version: 0.2.0-next.0
+      specifier: 0.2.0-next.1
+      version: 0.2.0-next.1
   preact:
     preact:
       specifier: 11.2.0
@@ -291,20 +291,20 @@ importers:
     dependencies:
       '@isoloop/bus':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0
+        version: 0.2.0-next.1
       '@isoloop/host':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       '@isoloop/runtime':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       zod:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
       '@isoloop/vite':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1))
+        version: 0.2.0-next.1(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1))
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.0
@@ -414,31 +414,31 @@ importers:
     dependencies:
       '@isoloop/balancer':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       '@isoloop/bus':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0
+        version: 0.2.0-next.1
       '@isoloop/devtools':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       '@isoloop/host':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       '@isoloop/preact':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(preact@11.2.0)(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(preact@11.2.0)(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       '@isoloop/protocol':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0
+        version: 0.2.0-next.1
       '@isoloop/react':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       '@isoloop/runtime':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       '@isoloop/webmcp':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       preact:
         specifier: catalog:preact
         version: 11.2.0(preact-render-to-string@6.8.3)
@@ -454,7 +454,7 @@ importers:
     devDependencies:
       '@isoloop/vite':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1))
+        version: 0.2.0-next.1(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1))
       '@modelcontextprotocol/sdk':
         specifier: 'catalog:'
         version: 1.32.2(zod@4.6.7)
@@ -475,7 +475,7 @@ importers:
         version: link:../../../packages/creator
       isoloop:
         specifier: catalog:isoloop
-        version: 0.2.0-next.0
+        version: 0.2.0-next.1
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -493,25 +493,25 @@ importers:
     dependencies:
       '@isoloop/balancer':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       '@isoloop/bus':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0
+        version: 0.2.0-next.1
       '@isoloop/devtools':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       '@isoloop/host':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       '@isoloop/protocol':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0
+        version: 0.2.0-next.1
       '@isoloop/react':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       '@isoloop/runtime':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       react:
         specifier: catalog:react
         version: 19.3.1
@@ -524,10 +524,10 @@ importers:
     devDependencies:
       '@isoloop/codec':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0
+        version: 0.2.0-next.1
       '@isoloop/vite':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1))
+        version: 0.2.0-next.1(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1))
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.0
@@ -560,19 +560,19 @@ importers:
     dependencies:
       '@isoloop/balancer':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       '@isoloop/bus':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0
+        version: 0.2.0-next.1
       '@isoloop/devtools':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       '@isoloop/host':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       '@isoloop/runtime':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       react:
         specifier: catalog:react
         version: 19.3.1
@@ -585,7 +585,7 @@ importers:
     devDependencies:
       '@isoloop/vite':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1))
+        version: 0.2.0-next.1(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1))
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.0
@@ -618,31 +618,31 @@ importers:
     devDependencies:
       '@isoloop/balancer':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       '@isoloop/bus':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0
+        version: 0.2.0-next.1
       '@isoloop/devtools':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       '@isoloop/host':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       '@isoloop/preact':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(preact@11.2.0)(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(preact@11.2.0)(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       '@isoloop/react':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       '@isoloop/runtime':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       '@isoloop/vite':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1))
+        version: 0.2.0-next.1(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1))
       '@isoloop/webmcp':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       '@types/react':
         specifier: catalog:react
         version: 19.3.0
@@ -718,19 +718,19 @@ importers:
     dependencies:
       '@isoloop/bus':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0
+        version: 0.2.0-next.1
       '@isoloop/host':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       '@isoloop/protocol':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0
+        version: 0.2.0-next.1
       '@isoloop/react':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       '@isoloop/runtime':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+        version: 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       react:
         specifier: catalog:react
         version: 19.3.1
@@ -743,7 +743,7 @@ importers:
     devDependencies:
       '@isoloop/vite':
         specifier: catalog:isoloop
-        version: 0.2.0-next.0(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1))
+        version: 0.2.0-next.1(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1))
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.0
@@ -886,23 +886,23 @@ packages:
   '@isoloop/balancer@0.1.0':
     resolution: {integrity: sha512-nO75AJMG0+Xj49yddSvE1/cLboANmHCazyU6LI8pN3zcWdex0ZFh3R8zjsSfW1K+VDMCXNXUWJbl7poNTFcw6g==}
 
-  '@isoloop/balancer@0.2.0-next.0':
-    resolution: {integrity: sha512-vTtQ5n21lG/Y0O6sVBzlMfX01UFYSJJ2bir567V7GBWKn5oUYFLQ+rXzvvd6Yo6KnRYQrgH7HjHtXFt4q6Z5+g==}
+  '@isoloop/balancer@0.2.0-next.1':
+    resolution: {integrity: sha512-Eidqinu4/DY6rKko1r4oylCtzxgxHYJ9a1RraTo0O9sQDtYGPyPc/R9q6xqrlFJBYL5dvPaT3MHTY6RJWGRvhQ==}
 
   '@isoloop/bus@0.1.0':
     resolution: {integrity: sha512-/2gLtX/pA2YCr8E+2Uu+A5x59LlzN2JqXyM+VJs+mPo33jzk2k++ppOqjIjOFCgUPRc+tFCF+ENAI8XR5LcbXw==}
 
-  '@isoloop/bus@0.2.0-next.0':
-    resolution: {integrity: sha512-i5yCYfohE8qc0tFCwosFp+1xZR5Cv+7itWw3KG/lYrWUQz/svCWXaZsevOg0gaG9zFIeLet1ZZcEmPjEhv767Q==}
+  '@isoloop/bus@0.2.0-next.1':
+    resolution: {integrity: sha512-X8Nf/hbSHmAYoFD2XF45E3lmcSzd9uL5yVOmCRNw5klnoJxKvMtz/MrM1uK5ZvrR5563qnPPXTaG5x57YNAFVg==}
 
   '@isoloop/codec@0.1.0':
     resolution: {integrity: sha512-AbaqR2dULw2Hwqyh1q3KJncrMPAGm7XBzTbTVdetcOrC5M2pDNsMVO6md9xazqWvN3JHDvfWe01yM9g+rR8vmQ==}
 
-  '@isoloop/codec@0.2.0-next.0':
-    resolution: {integrity: sha512-3M8+Du20XwQ72d0JMrvdv+R813RaIGJWg2ScnqdNC9TcMnJ6vI4gFWwY5WL6KNWzSZ8S6R67+DGlOfEtQBQODg==}
+  '@isoloop/codec@0.2.0-next.1':
+    resolution: {integrity: sha512-ealHmN53ox8saEY+xuGCSHrKBiK6JUsXMv4O9FG/UeqKirPxcm3BOTyTxFzB2TuX77x2icOLRF9ITqeycMggbQ==}
 
-  '@isoloop/devtools@0.2.0-next.0':
-    resolution: {integrity: sha512-jcd8rL4Eg5MHholXqZlAXM5yCDxuEmWPtQ0BK3qGvEqVofvEechKPo4/zNidx79l2b04zZnc6J3A87N1idJlmA==}
+  '@isoloop/devtools@0.2.0-next.1':
+    resolution: {integrity: sha512-SN5mRPCmARpKSImKoGRLWHZvXD5TqmyA6bA7V+XdO3IrIgIf7dkX7cv6C2MQg5fJ62pQP3f4wUBkU4OH5RrXtQ==}
 
   '@isoloop/dom@0.1.0':
     resolution: {integrity: sha512-Zwx1beDvdNWypEWVLgbMobf78OS7n/Ip4qwNskUwLDyFcIbloQmnkdV9U1s2OYBvJWEe3GfVuorXcexwVIFZQg==}
@@ -912,8 +912,8 @@ packages:
       vitest:
         optional: true
 
-  '@isoloop/dom@0.2.0-next.0':
-    resolution: {integrity: sha512-hgqw57Oai6H4hH5J0bVJEXb+51bRl/LzflapYQxatd+Wsra0T1E3Kw/D6XxOxE6jIrsnZnPy/whRNFptxl3Xpw==}
+  '@isoloop/dom@0.2.0-next.1':
+    resolution: {integrity: sha512-NlTsohM3L4z2DkHY5b6EGfpo4yvOGQDbji3YMSKPNBRsPUwv+EkB8IlAsdZRlyc0ZMM5v80ZABfmcnxRXULihA==}
     peerDependencies:
       vitest: 5.0.5
     peerDependenciesMeta:
@@ -923,19 +923,19 @@ packages:
   '@isoloop/host@0.1.0':
     resolution: {integrity: sha512-9M3LwzLMBg2ie3wnlLm4Tfy1X1UBf7cWZuO9P2eUjReVU5XOIOyLEqVcp+NYn8Q+p8ttU/ZmOvWEsDPu9/SjPQ==}
 
-  '@isoloop/host@0.2.0-next.0':
-    resolution: {integrity: sha512-D7lZefyiolhm597Fgh777kyBjZOzdI/XyG6grFTCSJCKhQ8iXtOBf7zqCn1bANEjDCyJZGUoywRvwGeMInMKJQ==}
+  '@isoloop/host@0.2.0-next.1':
+    resolution: {integrity: sha512-bmTbiMJjkA2ImOrKngqM46dYpWCrQKo+wD1KPY+URnKKUGhoNo0cKGiUHHhqM9Hrs6uq75c3m4YbNA9bLf3fJg==}
 
-  '@isoloop/preact@0.2.0-next.0':
-    resolution: {integrity: sha512-/TV34coWfQxGu1T8qcS+ejrK2U+oRSP5ziD6IEkEMuc+n4t3nRfONZjjEi6ED8DcQkaFJanyRYGEuAqMcyhrrg==}
+  '@isoloop/preact@0.2.0-next.1':
+    resolution: {integrity: sha512-hP8C1zYZDs4iIRIn+WGGTYFmPtLDukV9xyg4R2E0sbKboG7NsI/1faOXPseq47do26Kw/JdpiLqAjzgtSCcMEQ==}
     peerDependencies:
       preact: ^10 || ^11
 
   '@isoloop/protocol@0.1.0':
     resolution: {integrity: sha512-ISd6tJgMhx9kSrLOdSUPPLeOg9qU8VOluOyzeDWyhMiWhW17zgj3QzKdoFX+k1fro/cIoPacpIPi4BpV3P6E8A==}
 
-  '@isoloop/protocol@0.2.0-next.0':
-    resolution: {integrity: sha512-cmses063ac9AtcPFBtva39Vu/uohLK+YqGUp4lvLaSDNybRMoyPaDJ83VCZLeaPXC8Q32BMj0fjuT0RVw442oQ==}
+  '@isoloop/protocol@0.2.0-next.1':
+    resolution: {integrity: sha512-CV3zOvxQDabHjariXSKwDA4PeCQwxKx3k2GnhOttaBD8kEm6mOAqHczTQHNFFsLoh3cdaX8D5NUJew7zp3vh/Q==}
 
   '@isoloop/react@0.1.0':
     resolution: {integrity: sha512-nZcvOd5sMKlNMKIykUjuVm/lUjFumko1jMxwdZtNFJI3JLqG7TBGvgHLNPDGQ/zd6rpP73iZf6TExS0YBtPJwQ==}
@@ -943,8 +943,8 @@ packages:
       react: ^18 || ^19
       react-dom: ^18 || ^19
 
-  '@isoloop/react@0.2.0-next.0':
-    resolution: {integrity: sha512-6+GbQTZskFBWWUEn1TgEt68XB7Vt3aIxDTNencnjbn/VPCo7Tv4cNKbUjN4EVN8TtmgkFI/8cBDHn2/0dnGJQg==}
+  '@isoloop/react@0.2.0-next.1':
+    resolution: {integrity: sha512-kz19s2N8LrDU3UvosU1l/xJAMJChPyFFbWgkHsMr1TB+VL5yH8lyfQ2GKOmOu3JttbNHtZdIWaXj3bEp9Mv9/g==}
     peerDependencies:
       react: ^18 || ^19
       react-dom: ^18 || ^19
@@ -952,21 +952,21 @@ packages:
   '@isoloop/runtime@0.1.0':
     resolution: {integrity: sha512-jQwFpg1zRdbCOZy/afGEtfLoro6ZPiQFEXx7QSbuwLv0/yYxu1m6T/a7RHLMf/xkM84x4M26ZniyVQMBI15O/g==}
 
-  '@isoloop/runtime@0.2.0-next.0':
-    resolution: {integrity: sha512-xidPx6d31PKmDU9FklLtUWm4lM1c3qBxyAdklt1rMTdKKM1r09cMuRRBtQtS5JcfMIe//05U8sshScY7UTKkuw==}
+  '@isoloop/runtime@0.2.0-next.1':
+    resolution: {integrity: sha512-NBNSNkHy7tVNLVfepdAkS5wdwqTV1lPGwXvQxt87J2koft8Fw3/p12+EUXZGFqRHGeCLPbM3RLlb7f63I7AppQ==}
 
   '@isoloop/vite@0.1.0':
     resolution: {integrity: sha512-or38+bM+eVEt89EC8VRxtkJGr5dK1sJ70WbNqNiLfPnG/EbIec0Lnd0PtDHjiJNgR7+NCISwwXN6o6sym0pi6w==}
     peerDependencies:
       vite: ^8
 
-  '@isoloop/vite@0.2.0-next.0':
-    resolution: {integrity: sha512-B8M0H6EpezuGN5xF0yOp8BLetK5Y/5QcZSnc5jzRcWZqq4MScL4lfwTj+AduQ+OaLDhL6UzVUoHzKiLXtvMtIA==}
+  '@isoloop/vite@0.2.0-next.1':
+    resolution: {integrity: sha512-R6W82gZpHWAkIAhXyHaQBp4ZVDI65BFbJkvzN3aqR8IwP8iocad58wyXZi2WTMNsegkB8+OYoHp1yVPk/QNgKg==}
     peerDependencies:
       vite: ^8
 
-  '@isoloop/webmcp@0.2.0-next.0':
-    resolution: {integrity: sha512-SHrcRfpr//fNIZQfnHZ3DgFSmzs/+cQ0ZLdzt9kXgf+eIg8ksM5GNnDFKL+lsz3pjWdWGDrZyepIV5rrIP70JQ==}
+  '@isoloop/webmcp@0.2.0-next.1':
+    resolution: {integrity: sha512-eSBHvX1Ir3rUKsf4TOfcaKAznnXPJVtvhoZHgAVdbxv/6ccPkqYIbRseyl/V5K4xPWpnv4oW4MsxBSXmwtqxNQ==}
 
   '@jridgewell/resolve-uri@3.1.2':
     resolution: {integrity: sha512-bRISgCIjP20/tbWSPWMEi54QVPRZExkuD9lJL+UIxUKtwVJA8wW1Trb1jMs1RFXo1CBTNZ/5hpC9QvmKWdopKw==}
@@ -1939,8 +1939,8 @@ packages:
   isexe@2.0.0:
     resolution: {integrity: sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw==}
 
-  isoloop@0.2.0-next.0:
-    resolution: {integrity: sha512-QsV8ADB/RIaYZPhSxB/o4cBbFABBpLioElEmhbYS1+d4UM6wdzuSgqJUlbWeQG7DUFUArilHCwn/WUYkC7hzzw==}
+  isoloop@0.2.0-next.1:
+    resolution: {integrity: sha512-JmDgnuYy0zXT5KzsgrDX9+NDn+I08cT0wGPFqJJD5oAHfPbN2I67bBMbc+hwRXwhsGK92GuIF9PzUSzkw9xpcg==}
     engines: {node: '>=24'}
     hasBin: true
 
@@ -2602,9 +2602,9 @@ snapshots:
     transitivePeerDependencies:
       - vitest
 
-  '@isoloop/balancer@0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))':
+  '@isoloop/balancer@0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))':
     dependencies:
-      '@isoloop/host': 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+      '@isoloop/host': 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
     transitivePeerDependencies:
       - vitest
 
@@ -2613,18 +2613,18 @@ snapshots:
       '@isoloop/codec': 0.1.0
       '@isoloop/protocol': 0.1.0
 
-  '@isoloop/bus@0.2.0-next.0':
+  '@isoloop/bus@0.2.0-next.1':
     dependencies:
-      '@isoloop/codec': 0.2.0-next.0
-      '@isoloop/protocol': 0.2.0-next.0
+      '@isoloop/codec': 0.2.0-next.1
+      '@isoloop/protocol': 0.2.0-next.1
 
   '@isoloop/codec@0.1.0': {}
 
-  '@isoloop/codec@0.2.0-next.0': {}
+  '@isoloop/codec@0.2.0-next.1': {}
 
-  '@isoloop/devtools@0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))':
+  '@isoloop/devtools@0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))':
     dependencies:
-      '@isoloop/host': 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+      '@isoloop/host': 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
     transitivePeerDependencies:
       - vitest
 
@@ -2632,7 +2632,7 @@ snapshots:
     optionalDependencies:
       vitest: 5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1))
 
-  '@isoloop/dom@0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))':
+  '@isoloop/dom@0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))':
     optionalDependencies:
       vitest: 5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1))
 
@@ -2643,24 +2643,24 @@ snapshots:
     transitivePeerDependencies:
       - vitest
 
-  '@isoloop/host@0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))':
+  '@isoloop/host@0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))':
     dependencies:
-      '@isoloop/dom': 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
-      '@isoloop/protocol': 0.2.0-next.0
+      '@isoloop/dom': 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+      '@isoloop/protocol': 0.2.0-next.1
     transitivePeerDependencies:
       - vitest
 
-  '@isoloop/preact@0.2.0-next.0(preact@11.2.0)(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))':
+  '@isoloop/preact@0.2.0-next.1(preact@11.2.0)(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))':
     dependencies:
-      '@isoloop/protocol': 0.2.0-next.0
-      '@isoloop/runtime': 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+      '@isoloop/protocol': 0.2.0-next.1
+      '@isoloop/runtime': 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       preact: 11.2.0(preact-render-to-string@6.8.3)
     transitivePeerDependencies:
       - vitest
 
   '@isoloop/protocol@0.1.0': {}
 
-  '@isoloop/protocol@0.2.0-next.0': {}
+  '@isoloop/protocol@0.2.0-next.1': {}
 
   '@isoloop/react@0.1.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))':
     dependencies:
@@ -2671,10 +2671,10 @@ snapshots:
     transitivePeerDependencies:
       - vitest
 
-  '@isoloop/react@0.2.0-next.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))':
+  '@isoloop/react@0.2.0-next.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))':
     dependencies:
-      '@isoloop/protocol': 0.2.0-next.0
-      '@isoloop/runtime': 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+      '@isoloop/protocol': 0.2.0-next.1
+      '@isoloop/runtime': 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
     transitivePeerDependencies:
@@ -2687,10 +2687,10 @@ snapshots:
     transitivePeerDependencies:
       - vitest
 
-  '@isoloop/runtime@0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))':
+  '@isoloop/runtime@0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))':
     dependencies:
-      '@isoloop/dom': 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
-      '@isoloop/protocol': 0.2.0-next.0
+      '@isoloop/dom': 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+      '@isoloop/protocol': 0.2.0-next.1
     transitivePeerDependencies:
       - vitest
 
@@ -2698,13 +2698,13 @@ snapshots:
     dependencies:
       vite: 8.3.8(@types/node@26.6.6)(yaml@2.9.1)
 
-  '@isoloop/vite@0.2.0-next.0(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1))':
+  '@isoloop/vite@0.2.0-next.1(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1))':
     dependencies:
       vite: 8.3.8(@types/node@26.6.6)(yaml@2.9.1)
 
-  '@isoloop/webmcp@0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))':
+  '@isoloop/webmcp@0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))':
     dependencies:
-      '@isoloop/host': 0.2.0-next.0(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
+      '@isoloop/host': 0.2.0-next.1(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(yaml@2.9.1)))
     transitivePeerDependencies:
       - vitest
 
@@ -3365,10 +3365,10 @@ snapshots:
 
   isexe@2.0.0: {}
 
-  isoloop@0.2.0-next.0:
+  isoloop@0.2.0-next.1:
     dependencies:
-      '@isoloop/bus': 0.2.0-next.0
-      '@isoloop/protocol': 0.2.0-next.0
+      '@isoloop/bus': 0.2.0-next.1
+      '@isoloop/protocol': 0.2.0-next.1
       oxc-parser: 0.159.0
 
   jju@1.4.0: {}
