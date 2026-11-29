@@ -106,8 +106,19 @@ The differences:
 By [ADR 0007](0007-site-preview.md), Proposed. This changes decisions 4 and 5:
 
 - **Sections are still paths, not subdomains.** The site, the hub, the examples and the docs stay under `isoloop.dev`.
-- **A preview is not a section.** It's a whole second copy of the site and the examples, built from the `next` branch on the library's latest preview. It's served at `next.isoloop.dev` from a small repo, `isoloop/next`, since one Pages site has one domain.
+- **A preview is not a section.** It's a whole second copy of the site and the examples, built from the `next` branch on the library's latest preview (`main`, since [the branch model](#amended-the-branch-model-2026-11-28)). It's served at `next.isoloop.dev` from a small repo, `isoloop/next`, since one Pages site has one domain.
 - **The preview's deploy is a manual run in that repo,** with a web ref that defaults to `next`, not a tagged commit. It calls this repo's `deploy.yml`, so both sites share one build. It has no tag.
+
+### Amended: the branch model (2026-11-28)
+
+From the branch-model grilling of 2026-11-28, Proposed. This changes decision 5 and the site preview amendment above:
+
+- **`main` is always the next version,** with the apps and the docs on the library's latest preview. Every PR targets `main` unless it's a cherry-pick.
+- **The live line is `release/0.N`,** cut at the minor's release commit: `release/0.1` at `site-v0.11.2`. At the next minor, `release/0.N+1` is cut from `main`.
+- **Fixes go to `main` first,** then are cherry-picked into `release/0.N`, or redone there by hand when the pick doesn't apply, in a PR that links the `main` PR. They go live when the maintainer tags.
+- **`isoloop.dev` deploys only from `site-v*` and app tags on `release/0.N`.** `release.yml` refuses one on any other commit.
+- **`next.isoloop.dev` deploys from `next-v<upcoming version>-<build>` tags on `main`** (`next-v0.2.0-1`, `-2`, …), and `release.yml` refuses one anywhere else. The tag's run dispatches `isoloop/next`'s deploy with a fine-grained token, `NEXT_DEPLOY_TOKEN`: only `isoloop/next`, only *Actions: write*, valid for one year from creation; renew it before it expires.
+- **Only the maintainer pushes these tags,** as before.
 
 ## Consequences
 
