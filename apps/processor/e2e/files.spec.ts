@@ -113,9 +113,9 @@ test('a poison file sends its processor to the quarantine', async ({ page, brows
   // After a bisect, the isolates it moved in are only being measured (a
   // measuring column) until it names the culprit, which is then quarantined
   // (isoloop/isoloop#346): give it the same time as the spike above.
-  await expect(
-    page.locator('section.column[data-kind="quarantine"] li.card').first(),
-  ).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('section.column[data-kind="quarantine"] li.card').first()).toBeVisible({
+    timeout: 30_000,
+  });
   // Ten poison files hold their processors 2 s each, and a first spike no
   // longer moves its processor out: on a 2-core runner the backlog takes a
   // while to drain.
