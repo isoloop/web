@@ -193,3 +193,7 @@ found`), so it can't be applied to them either. A throttled run would slow
 native's widgets and not Isoloop's, so it isn't a like-for-like slower device,
 and the comparison doesn't include one. The same applies to throttled runs in
 DevTools by hand.
+
+## Later recordings
+
+- [`m8-watch/`](m8-watch/README.md): the price tables and alert rules on `useWatch` against subscriptions (M8 Watchers W1, task 11), 2026-11-30.

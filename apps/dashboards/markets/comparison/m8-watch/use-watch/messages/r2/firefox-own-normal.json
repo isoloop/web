@@ -1,0 +1,113 @@
+{
+  "engine": "firefox",
+  "placement": "own",
+  "size": "normal",
+  "secs": 11.156,
+  "threads": 24,
+  "messagesPerSec": 2657.4,
+  "messagesPerSecByType": {
+    "boot": 0,
+    "publish": 413.7,
+    "attach": 0,
+    "subscribe": 0,
+    "init": 0,
+    "other": 226.8,
+    "result": 415.7,
+    "event": 0,
+    "commits": 121.5,
+    "beat": 206.6,
+    "ready": 0,
+    "deliver": 1193,
+    "view": 30.8,
+    "metrics": 0.9,
+    "patch": 47.5,
+    "call": 0.9,
+    "watch": 0
+  },
+  "bus0": {
+    "watched": [
+      {
+        "topic": "prices.v1",
+        "recordsPerSec": 160,
+        "watch": {
+          "watches": 2,
+          "liveKeys": 80,
+          "transport": "messages",
+          "records": 2101,
+          "values": 2088
+        }
+      },
+      {
+        "topic": "alert-rules.v1",
+        "recordsPerSec": 0,
+        "watch": {
+          "watches": 1,
+          "liveKeys": 0,
+          "transport": "messages",
+          "records": 0,
+          "values": 0
+        }
+      }
+    ],
+    "recordsPerSec": 451,
+    "subscriptions": 41,
+    "subsByTopic": {
+      "timings.v1": 2,
+      "filters.v1": 12,
+      "trades.v1": 5,
+      "prices.v1": 4,
+      "markets.quote.v1": 1,
+      "alert-rules.v1": 1,
+      "alerts.v1": 3,
+      "aggregates.v1": 3,
+      "markets.alerts.create.v1": 1,
+      "book.v1": 1,
+      "stats.v1": 6,
+      "correlations.v1": 1,
+      "depth.v1": 1
+    }
+  },
+  "bus1": {
+    "watched": [
+      {
+        "topic": "prices.v1",
+        "recordsPerSec": 159,
+        "watch": {
+          "watches": 2,
+          "liveKeys": 80,
+          "transport": "messages",
+          "records": 5619,
+          "values": 5609
+        }
+      },
+      {
+        "topic": "alert-rules.v1",
+        "recordsPerSec": 0,
+        "watch": {
+          "watches": 1,
+          "liveKeys": 0,
+          "transport": "messages",
+          "records": 0,
+          "values": 0
+        }
+      }
+    ],
+    "recordsPerSec": 466,
+    "subscriptions": 41,
+    "subsByTopic": {
+      "timings.v1": 2,
+      "filters.v1": 12,
+      "trades.v1": 5,
+      "prices.v1": 4,
+      "markets.quote.v1": 1,
+      "alert-rules.v1": 1,
+      "alerts.v1": 3,
+      "aggregates.v1": 3,
+      "markets.alerts.create.v1": 1,
+      "book.v1": 1,
+      "stats.v1": 6,
+      "correlations.v1": 1,
+      "depth.v1": 1
+    }
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "engine": "webkit",
+  "placement": "one",
+  "size": "normal",
+  "secs": 11.053,
+  "threads": 3,
+  "messagesPerSec": 2507,
+  "messagesPerSecByType": {
+    "boot": 0,
+    "publish": 412.4,
+    "attach": 0,
+    "subscribe": 0,
+    "init": 0,
+    "other": 55.6,
+    "result": 415.3,
+    "event": 0,
+    "commits": 71.1,
+    "beat": 16.5,
+    "ready": 0,
+    "deliver": 1480.9,
+    "metrics": 0.9,
+    "patch": 53.5,
+    "call": 0.9
+  },
+  "bus0": {
+    "watched": [],
+    "recordsPerSec": 467,
+    "subscriptions": 44,
+    "subsByTopic": {
+      "timings.v1": 2,
+      "filters.v1": 12,
+      "trades.v1": 5,
+      "prices.v1": 6,
+      "markets.quote.v1": 1,
+      "alert-rules.v1": 2,
+      "alerts.v1": 3,
+      "aggregates.v1": 3,
+      "markets.alerts.create.v1": 1,
+      "book.v1": 1,
+      "stats.v1": 6,
+      "correlations.v1": 1,
+      "depth.v1": 1
+    }
+  },
+  "bus1": {
+    "watched": [],
+    "recordsPerSec": 467,
+    "subscriptions": 44,
+    "subsByTopic": {
+      "timings.v1": 2,
+      "filters.v1": 12,
+      "trades.v1": 5,
+      "prices.v1": 6,
+      "markets.quote.v1": 1,
+      "alert-rules.v1": 2,
+      "alerts.v1": 3,
+      "aggregates.v1": 3,
+      "markets.alerts.create.v1": 1,
+      "book.v1": 1,
+      "stats.v1": 6,
+      "correlations.v1": 1,
+      "depth.v1": 1
+    }
+  }
+}
