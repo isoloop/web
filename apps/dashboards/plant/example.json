@@ -2,7 +2,7 @@
   "title": "Plant dashboard",
   "tab": "Plant",
   "summary": "A telemetry dashboard for a fictional plant: 8 machines, 72 widgets, and vibration data sampled at up to 5 kHz, with spectra, percentiles, correlations and persistent alarms. The same widgets are built three ways, native, native with workers, and on Isoloop in six placements, so you can switch between them and compare. An interactive page lets you build your own widgets from a drawer.",
-  "shows": ["containment", "placement", "restart", "durable", "devtools", "cost"],
+  "shows": ["containment", "placement", "watchers", "restart", "durable", "devtools", "cost"],
   "try": [
     "Press a widget's block button. On the native builds the whole page stalls. On Isoloop's default placement all 72 widgets share a pool, so they all stall, but no data is lost and the pool restarts after 2 s. Switch to `split` and only that machine's 8 widgets stall.",
     "Switch between Native and Isoloop in the header, and between placements, and block the same widget again.",
@@ -279,6 +279,18 @@
           "The feed is `@experimental`, and nothing but the ring buffer runs until something reads it. “No change” marks a gap whose spread crosses zero."
         ],
         "results": "https://github.com/isoloop/isoloop/blob/main/docs/investigations/inspect-feed-cost.md"
+      },
+      {
+        "id": "watchers",
+        "heading": "Health scores on a watcher",
+        "findings": [
+          "With the health score of each machine read through a watcher instead of a subscription, every health record reached its watcher on Chromium, Firefox and WebKit, and nothing stalled.",
+          "No cost showed beyond the spread between rounds on any figure or engine. One gap leans one way and isn't explained: on Firefox at 5 kHz, recovery after a 3 s block was slower with the watcher in 4 of 5 rounds (a median of +694 ms).",
+          "At one record a second per machine there's nothing to skip, so the message count stays the same by design; it wasn't counted on this run."
+        ],
+        "caption": "Plant in the default placement, `matched`, on subscriptions against the same build with its health scores on a watcher, on bench machine 1 (x64 CPU, 4 cores capped at 2.0 GHz), Chromium, Firefox and WebKit at 1 and 5 kHz, 5 interleaved rounds, `@isoloop/*@0.2.0-next.0`, 2026-11-29.",
+        "tag": "plant-v0.4.4",
+        "results": "https://github.com/isoloop/web/tree/main/apps/dashboards/plant/comparison/m8-watch-probe"
       }
     ]
   },

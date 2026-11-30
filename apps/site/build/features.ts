@@ -47,21 +47,23 @@ export const featureSchema = z.strictObject({
    * paragraph, an array of strings a list. Empty where the section is all figures.
    */
   text: z.array(z.union([z.string().min(1), z.array(z.string().min(1)).min(2)])),
-  /** Which figure or demo the section shows (src/pages/features.tsx). */
-  demo: z.enum([
-    'recording',
-    'restart-still',
-    'bus',
-    'replay',
-    'durable-still',
-    'placement-still',
-    'balancer-table',
-    'agents-code',
-    'devtools-code',
-    'framework-tabs',
-    'safety-facts',
-    'cost-table',
-  ]),
+  /** Which figure or demo the section shows (src/pages/features.tsx); none for a section that's text only. */
+  demo: z
+    .enum([
+      'recording',
+      'restart-still',
+      'bus',
+      'replay',
+      'durable-still',
+      'placement-still',
+      'balancer-table',
+      'agents-code',
+      'devtools-code',
+      'framework-tabs',
+      'safety-facts',
+      'cost-table',
+    ])
+    .optional(),
   /**
    * The release that first shipped or showed it: a library version once the
    * library has releases, else the site tag that first showed it.
