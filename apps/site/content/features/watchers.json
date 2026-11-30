@@ -1,0 +1,52 @@
+{
+  "id": "watchers",
+  "order": 55,
+  "part": "bus",
+  "tab": "bus",
+  "name": "Watchers.",
+  "experimental": true,
+  "line": "The current value per key, sent as fast as the page paints rather than once per record.",
+  "text": [
+    "`useWatch(topic)` in React and Preact returns a topic’s current value for every key, and `useWatch(topic, { key })` one key’s. Outside a component, `ctx.bus.watch` in an isolate and `kernel.watch` on the page take a callback with the same view. A watch needs the same grant as a subscription.",
+    "The bus builds each view from its log when it sends it, the newest value per key, and sends the next one once the last is on screen. When records arrive faster than the page paints, the values in between are skipped, so a component gets about one view a frame. A key goes away when retention removes its last record. After a bus restart a watch gets only the keys that changed, or starts empty on a topic kept in memory.",
+    "On the markets example, with its price tables and alert rules on watchers, the page and its workers send 8 to 12% fewer messages than with the same widgets on subscriptions, for the same records published, on Chromium, Firefox and WebKit. On the plant example, the health scores on a watcher cost no more than on a subscription. Both were measured on bench machine 1.",
+    "A watcher isn’t a stream: code that needs every value, such as a sparkline, a sum or a count, uses `subscribe`. Watchers need a 0.2 host, and they’re experimental, so the API may still change."
+  ],
+  "demo": "bus",
+  "since": "0.2.0-next.0",
+  "proof": [
+    {
+      "repo": "isoloop",
+      "path": "packages/react/src/hooks/watch.ts",
+      "symbol": "useWatch"
+    },
+    {
+      "repo": "isoloop",
+      "path": "packages/protocol/src/topics/watches.ts",
+      "symbol": "createWatches"
+    },
+    {
+      "repo": "isoloop",
+      "path": "packages/react/src/hooks/watch.browser.test.tsx",
+      "test": "two components on one topic both show every key, through one watch"
+    },
+    {
+      "repo": "isoloop",
+      "path": "packages/bus/src/broker/watch-equivalence.test.ts",
+      "test": "holds it across bus restarts and wakes"
+    },
+    {
+      "repo": "isoloop",
+      "path": "packages/bus/src/broker/watch-equivalence.test.ts",
+      "test": "holds what a replay ends with, on every retention kind, with watches coming and going"
+    },
+    {
+      "repo": "web",
+      "path": "apps/dashboards/markets/comparison/m8-watch/README.md"
+    },
+    {
+      "repo": "web",
+      "path": "apps/dashboards/plant/comparison/m8-watch-probe/README.md"
+    }
+  ]
+}

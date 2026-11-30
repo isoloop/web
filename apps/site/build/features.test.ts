@@ -151,6 +151,7 @@ describe('loadFeatures', () => {
       'bus',
       'replay',
       'durable',
+      'watchers',
       'placement',
       'balancer',
       'agents',
