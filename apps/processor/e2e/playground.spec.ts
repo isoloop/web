@@ -32,6 +32,25 @@ test('it boots, and five light tasks share one balancer pool', async ({ page }) 
   });
 });
 
+test('a task with no known load is measured in the quarantine, then placed', async ({ page }) => {
+  test.setTimeout(45_000);
+  const id = await page.evaluate(() => window.playground.add(5, 0, false, true, false));
+  if (!id) throw new Error('no room for a task');
+  // Never measured: it starts in the quarantine, shown as measuring, not as an offender (isoloop/isoloop#346).
+  await expect(card(page, id).locator('.badge[data-reason="measuring"]')).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(columnOf(page, id)).toHaveAttribute('data-kind', 'measuring');
+  // Once measured it moves out, logged as measured, not as a quarantine leaving.
+  await expect(page.locator('.log li[data-kind="measured"]').first()).toContainText(id, {
+    timeout: 30_000,
+  });
+  await expect(page.locator('.log li[data-kind="measured"]').first()).toContainText(
+    'measured, placed',
+  );
+  await expect(columnOf(page, id)).toHaveAttribute('data-kind', 'pool');
+});
+
 test('a task that blocks once stays; blocking again within 60 s sends it to quarantine', async ({
   page,
 }) => {
@@ -56,6 +75,8 @@ test('a task that blocks once stays; blocking again within 60 s sends it to quar
   // The kernel's beat names the culprit, so nothing else moves (no bisect).
   await expect(page.locator('.log li[data-kind="bisect"]')).toHaveCount(0);
   await expect(page.locator('.log li').first()).toContainText(heavy);
+  // An offender is quarantined, not measuring (isoloop/isoloop#346).
+  await expect(card(page, heavy).locator('.badge[data-reason="measuring"]')).toHaveCount(0);
 });
 
 test('a blocked task leaves quarantine once it has been steady for 30 s', async ({
