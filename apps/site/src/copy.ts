@@ -228,10 +228,10 @@ export const home = {
     platform: 'Isoloop runs in the browser.',
     // ADR 0019 at the pin: a 0.x minor may break, a patch doesn't, and only
     // the latest release is supported.
-    label:
-      'Isoloop 0.1 is out. On 0.x a minor release may contain breaking changes and a patch doesn’t; the parts marked experimental may change in any minor.',
-    command:
-      'pnpm add @isoloop/host @isoloop/runtime @isoloop/bus\n# the topics’ schemas (zod here; any Standard Schema library works):\npnpm add zod\npnpm add -D @isoloop/vite\n# for React or Preact isolates:\npnpm add @isoloop/react   # or @isoloop/preact\n# for automatic placement (experimental):\npnpm add @isoloop/balancer\n# for tools a browser agent can call (experimental):\npnpm add @isoloop/webmcp\n# for the devtools panel (experimental):\npnpm add @isoloop/devtools',
+    // Built from the docs pin's version: `release/0.N` pins a release, `main`
+    // a preview (x.y.z-next.N), served at next.isoloop.dev (ADR 0007).
+    label: installLabel,
+    command: installCommand,
     guide: 'The hosting guide',
     /** The docs' first page (/docs/getting-started/), from an empty Vite app to a running isolate. */
     start: 'Getting started',
@@ -1254,3 +1254,46 @@ export const notFound = {
 export const marks = {
   experimental: 'Experimental',
 };
+
+const INSTALL_RULES =
+  'On 0.x a minor release may contain breaking changes and a patch doesn’t; the parts marked experimental may change in any minor.';
+
+/** `0.2` from `0.2.0` or `0.2.0-next.1`. */
+function minorOf(version: string): string {
+  const m = /^(\d+)\.(\d+)\./.exec(version);
+  if (!m) throw new Error(`install: not a version: ${version}`);
+  return `${m[1]}.${m[2]}`;
+}
+
+/** A preview is `x.y.z-next.N`, published under npm's `next` tag. */
+function isPreviewVersion(version: string): boolean {
+  return /-next\.\d+$/.test(version);
+}
+
+/** The install section's line: a release is out, a preview names its version. */
+export function installLabel(version: string): string {
+  const minor = minorOf(version);
+  return isPreviewVersion(version)
+    ? `Isoloop ${minor} is in preview (${version}): the next release, published under npm’s next tag. ${INSTALL_RULES}`
+    : `Isoloop ${minor} is out. ${INSTALL_RULES}`;
+}
+
+/** The install commands; on a preview every `@isoloop/*` package is taken at `@next`. */
+export function installCommand(version: string): string {
+  const at = isPreviewVersion(version) ? '@next' : '';
+  const pkg = (name: string): string => `@isoloop/${name}${at}`;
+  return [
+    `pnpm add ${pkg('host')} ${pkg('runtime')} ${pkg('bus')}`,
+    '# the topics’ schemas (zod here; any Standard Schema library works):',
+    'pnpm add zod',
+    `pnpm add -D ${pkg('vite')}`,
+    '# for React or Preact isolates:',
+    `pnpm add ${pkg('react')}   # or ${pkg('preact')}`,
+    '# for automatic placement (experimental):',
+    `pnpm add ${pkg('balancer')}`,
+    '# for tools a browser agent can call (experimental):',
+    `pnpm add ${pkg('webmcp')}`,
+    '# for the devtools panel (experimental):',
+    `pnpm add ${pkg('devtools')}`,
+  ].join('\n');
+}

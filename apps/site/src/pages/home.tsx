@@ -75,7 +75,7 @@ function Costs({ run }: { run: BenchRun }): VNode {
 }
 
 /** The landing page, in the order ADR 0002's amendments set. */
-function Home({ features, samples, alternatives, benchmarks }: SiteData): VNode {
+function Home({ features, samples, alternatives, benchmarks, libraryVersion }: SiteData): VNode {
   return (
     <main class="ui-shell">
       <PageIntro title={home.intro.heading} id="intro" image="home">
@@ -209,8 +209,8 @@ function Home({ features, samples, alternatives, benchmarks }: SiteData): VNode 
         <h2 id="install-h">{home.install.heading}</h2>
         <div class="ui-body">
           <p>{home.install.platform}</p>
-          <p>{home.install.label}</p>
-          <Code lang="sh">{home.install.command}</Code>
+          <p>{home.install.label(libraryVersion)}</p>
+          <Code lang="sh">{home.install.command(libraryVersion)}</Code>
           <p>
             <a href="/docs/getting-started/">{home.install.start}</a>
           </p>
