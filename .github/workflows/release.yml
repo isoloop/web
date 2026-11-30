@@ -68,7 +68,8 @@ jobs:
   deploy:
     needs: [e2e, site]
     # One of the two runs, the other is skipped.
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && contains(needs.*.result, 'success') }}
+    # Never for a next-v* tag: the preview deploys from isoloop/next (preview job), and this job deploys isoloop.dev.
+    if: ${{ !cancelled() && !startsWith(github.ref_name, 'next-v') && !contains(needs.*.result, 'failure') && contains(needs.*.result, 'success') }}
     permissions:
       contents: read
       pages: write
