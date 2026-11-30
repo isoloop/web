@@ -1,0 +1,19 @@
+import { defineConfig, devices } from '@playwright/test';
+export default defineConfig({
+  testDir: '.',
+  testMatch: /m8-msgs\.spec\.ts$/,
+  workers: 1,
+  retries: 0,
+  use: { baseURL: 'http://localhost:4793' },
+  webServer: {
+    command: 'pnpm build && pnpm preview --port 4793 --strictPort',
+    port: 4793,
+    reuseExistingServer: true,
+    timeout: 300_000,
+  },
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
+    { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+  ],
+});

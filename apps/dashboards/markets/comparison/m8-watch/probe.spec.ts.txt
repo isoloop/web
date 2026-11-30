@@ -1,0 +1,98 @@
+// Scratch probe (M8 Watchers W1 task 11, markets half; not committed as app code):
+// counts the messages every thread posts, by bus message type, and reads the
+// bus rows from the kernel's inspection feed. Test side only: every JS file the
+// page and its workers load is served with a short prelude that wraps
+// MessagePort, Worker and worker-global postMessage once per thread.
+import { test, type Page, type Worker } from '@playwright/test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+
+const OUT = process.env['M8_OUT'] ?? 'm8-results';
+const PLACEMENTS = (process.env['M8_PLACEMENTS'] ?? 'own,one').split(',');
+const SIZE = process.env['M8_SIZE'] ?? 'normal';
+const WINDOW_MS = Number(process.env['M8_WINDOW_MS'] ?? 10_000);
+const WIDGETS: Record<string, number> = { lite: 6, normal: 16, heavy: 24 };
+
+const PRELUDE = `;(()=>{const g=globalThis;if(g.__m8)return;const c=g.__m8={total:0,byType:{}};
+const n=(m)=>{c.total++;const t=m&&typeof m==='object'&&typeof m.t==='string'?m.t:'other';c.byType[t]=(c.byType[t]||0)+1;};
+const w=(o,k)=>{if(!o||!o[k])return;const f=o[k];o[k]=function(m,...r){n(m);return f.call(this,m,...r);};};
+if(g.MessagePort)w(g.MessagePort.prototype,'postMessage');
+if(g.Worker)w(g.Worker.prototype,'postMessage');
+if(typeof g.WorkerGlobalScope!=='undefined'&&typeof g.postMessage==='function'){const f=g.postMessage.bind(g);g.postMessage=(m,...r)=>{n(m);return f(m,...r);};}
+})();\n`;
+
+type Counts = { total: number; byType: Record<string, number> };
+const readAll = async (page: Page): Promise<Counts[]> => {
+  const read = (t: Page | Worker) =>
+    t.evaluate(() => (globalThis as any).__m8 ?? { total: 0, byType: {} }).catch(() => ({ total: 0, byType: {} }));
+  return Promise.all([read(page), ...page.workers().map(read)]);
+};
+const sum = (xs: Counts[]): Counts => {
+  const out: Counts = { total: 0, byType: {} };
+  for (const x of xs) {
+    out.total += x.total;
+    for (const [k, v] of Object.entries(x.byType)) out.byType[k] = (out.byType[k] ?? 0) + v;
+  }
+  return out;
+};
+const metrics = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<any>((res) => {
+        const insp = (window as any).kernel.inspect();
+        const off = insp.on((m: any) => {
+          if (m.t === 'metrics') {
+            off?.();
+            res(m.p);
+          }
+        });
+      }),
+  );
+
+for (const placement of PLACEMENTS) {
+  test(`messages and bus rows, isoloop:${placement}, ${SIZE}`, async ({ page, browserName }) => {
+    test.setTimeout(180_000);
+    await page.route('**/*.js', async (route) => {
+      const res = await route.fetch();
+      const body = await res.text();
+      await route.fulfill({ response: res, body: PRELUDE + body });
+    });
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await page.goto(`/isoloop/?size=${SIZE}&speed=1&seed=7&placement=${placement}`);
+    await page.waitForFunction((n) => (window as any).slotsWithData?.() >= n, WIDGETS[SIZE], { timeout: 90_000 });
+    await page.waitForTimeout(6_000);
+    const m0 = await metrics(page);
+    const c0 = sum(await readAll(page));
+    const t0 = Date.now();
+    await page.waitForTimeout(WINDOW_MS);
+    const c1 = sum(await readAll(page));
+    const m1 = await metrics(page);
+    const secs = (Date.now() - t0) / 1000;
+    const perSec: Record<string, number> = {};
+    for (const [k, v] of Object.entries(c1.byType)) perSec[k] = Math.round(((v - (c0.byType[k] ?? 0)) / secs) * 10) / 10;
+    const pick = (m: any) => ({
+      watched: m.topics.filter((t: any) => t.watch).map((t: any) => ({ topic: t.topic, recordsPerSec: t.recordsPerSec, watch: t.watch })),
+      recordsPerSec: Math.round(m.topics.reduce((n: number, t: any) => n + t.recordsPerSec, 0)),
+      subscriptions: m.subscriptions.length,
+      subsByTopic: m.subscriptions.reduce((o: any, s: any) => ((o[s.topic] = (o[s.topic] ?? 0) + 1), o), {}),
+    });
+    mkdirSync(OUT, { recursive: true });
+    writeFileSync(
+      `${OUT}/${browserName}-${placement}-${SIZE}.json`,
+      `${JSON.stringify(
+        {
+          engine: browserName,
+          placement,
+          size: SIZE,
+          secs,
+          threads: page.workers().length + 1,
+          messagesPerSec: Math.round(((c1.total - c0.total) / secs) * 10) / 10,
+          messagesPerSecByType: perSec,
+          bus0: pick(m0),
+          bus1: pick(m1),
+        },
+        null,
+        2,
+      )}\n`,
+    );
+  });
+}
