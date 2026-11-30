@@ -51,7 +51,7 @@ function Feature({ entry, children }: { entry: Entry; children: ComponentChildre
 }
 
 function Features({ samples, features, examples, alternatives }: SiteData): VNode {
-  const demos: Record<Entry['demo'], VNode> = {
+  const demos: Record<NonNullable<Entry['demo']>, VNode> = {
     recording: (
       <>
         <Recording
@@ -339,7 +339,7 @@ function Features({ samples, features, examples, alternatives }: SiteData): VNod
             .filter((x) => x.tab === tab)
             .map((entry) => (
               <Feature key={entry.id} entry={entry}>
-                {demos[entry.demo]}
+                {entry.demo ? demos[entry.demo] : null}
               </Feature>
             ))}
         </>
