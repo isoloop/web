@@ -238,13 +238,15 @@ export class Playground {
     return this.#dials.size;
   }
 
-  add(load: number, rate = 0, hidden = false, reports = true): string | undefined {
+  add(load: number, rate = 0, hidden = false, reports = true, declared = true): string | undefined {
     if (this.#dials.size >= MAX_TASKS) return undefined;
     const id = `task-${this.#next++}`;
     this.#dials.set(id, { load, rate, hidden, reports, base: 0, since: Date.now() });
     // The dial is the task's declared load until the balancer has measured
-    // it, so it's placed at once instead of waiting in quarantine.
-    this.#loads.set(id, load);
+    // it, so it's placed at once instead of waiting in quarantine. Without a
+    // declared load (`declared: false`, for the tests) it starts in the
+    // quarantine as measuring and leaves once measured (isoloop/isoloop#346).
+    if (declared) this.#loads.set(id, load);
     this.#publish(id);
     this.#spawn(id);
     return id;
