@@ -1,0 +1,22 @@
+{
+  "name": "m9-editor-opfs-spike",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "gen": "node gen.mjs",
+    "probe": "node probe.mjs"
+  },
+  "dependencies": {
+    "@isoloop/bus": "0.2.0-next.1",
+    "@isoloop/host": "0.2.0-next.1",
+    "@isoloop/runtime": "0.2.0-next.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@isoloop/vite": "0.2.0-next.1",
+    "@playwright/test": "1.65.0",
+    "typescript": "7.0.2",
+    "vite": "8.3.8"
+  }
+}

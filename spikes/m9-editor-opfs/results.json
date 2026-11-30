@@ -1,0 +1,2537 @@
+[
+ {
+  "engine": "chromium",
+  "version": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.18 Safari/537.36",
+  "round": 0,
+  "clear": {
+   "error": "Cannot read properties of undefined (reading 'slice')"
+  },
+  "mb60": {
+   "writeMain": {
+    "ms": 170.7000000178814,
+    "bytes": 62919543,
+    "mbps": 351.5216880658053
+   },
+   "writeMainPipe": {
+    "ms": 254,
+    "bytes": 62919543,
+    "mbps": 236.23918172881358
+   },
+   "rmPipe": {
+    "removed": "drop-pipe-60.ndjson"
+   },
+   "publishFile": {
+    "publishMs": 9.300000011920929,
+    "deliveredMs": 10.5,
+    "info": {
+     "id": "f1796029209726",
+     "isFile": true,
+     "isBlob": true,
+     "ctor": "File",
+     "size": 62919543,
+     "name": "log-60.ndjson"
+    }
+   },
+   "readBlob1M": {
+    "ms": 232.10000002384186,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 258.529737841253
+   },
+   "copyToOpfs": {
+    "ms": 245.2000000178814,
+    "bytes": 62919543,
+    "mbps": 244.71758627545987
+   },
+   "rmCopy": {
+    "removed": "copy-60.ndjson"
+   },
+   "gen": {
+    "ms": 294.09999999403954,
+    "bytes": 62919543,
+    "lines": 398809
+   },
+   "readSync256K": {
+    "ms": 25.900000005960464,
+    "openMs": 2.100000023841858,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 2316.7857971161984
+   },
+   "readSync1M": {
+    "ms": 25.80000001192093,
+    "openMs": 2,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 2325.765586488115
+   },
+   "readSync4M": {
+    "ms": 27.599999994039536,
+    "openMs": 2.300000011920929,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 2174.085223625986
+   },
+   "readSyncDrop1M": {
+    "ms": 27.399999976158142,
+    "openMs": 2.699999988079071,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 2189.9544602675633
+   },
+   "pages10": {
+    "parseMs": 290.40000000596046,
+    "status": {
+     "bytes": 62919543,
+     "lines": 398809,
+     "ms": 286.2000000178814,
+     "done": true,
+     "errors": 0,
+     "slices": 22,
+     "maxSliceMs": 14.599999994039536,
+     "lineStarts": 398809
+    },
+    "reads": 8,
+    "errors": 0,
+    "p50": 25.299999982118607,
+    "p95": 31.69999998807907,
+    "max": 31.69999998807907,
+    "serveP50": 0.09999999403953552,
+    "chars": 78500,
+    "idleP50": 0.7000000178813934,
+    "idleP95": 2.800000011920929,
+    "worstLateMs": 0.09999999403953552,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   },
+   "pages100": {
+    "parseMs": 263.19999998807907,
+    "status": {
+     "bytes": 62919543,
+     "lines": 398809,
+     "ms": 259.09999999403954,
+     "done": true,
+     "errors": 0,
+     "slices": 2,
+     "maxSliceMs": 102.90000000596046,
+     "lineStarts": 398809
+    },
+    "reads": 1,
+    "errors": 0,
+    "p50": 155.09999999403954,
+    "p95": 155.09999999403954,
+    "max": 155.09999999403954,
+    "serveP50": 0.10000002384185791,
+    "chars": 78490,
+    "idleP50": 0.699999988079071,
+    "idleP95": 2,
+    "worstLateMs": 0.19999998807907104,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   }
+  },
+  "mb200": {
+   "writeMain": {
+    "ms": 1034.5,
+    "bytes": 209730640,
+    "mbps": 193.3443448346499
+   },
+   "writeMainPipe": {
+    "ms": 864.5,
+    "bytes": 209730640,
+    "mbps": 231.36463242503794
+   },
+   "rmPipe": {
+    "removed": "drop-pipe-200.ndjson"
+   },
+   "publishFile": {
+    "publishMs": 0.29999998211860657,
+    "deliveredMs": 0.699999988079071,
+    "info": {
+     "id": "f1796029213168",
+     "isFile": true,
+     "isBlob": true,
+     "ctor": "File",
+     "size": 209730640,
+     "name": "log-200.ndjson"
+    }
+   },
+   "readBlob1M": {
+    "ms": 745.1999999880791,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 268.40408579528304
+   },
+   "copyToOpfs": {
+    "ms": 841,
+    "bytes": 209730640,
+    "mbps": 237.82963701717637
+   },
+   "rmCopy": {
+    "removed": "copy-200.ndjson"
+   },
+   "gen": {
+    "ms": 1063.7000000178814,
+    "bytes": 209730640,
+    "lines": 1325666
+   },
+   "readSync256K": {
+    "ms": 88.60000002384186,
+    "openMs": 2.4000000059604645,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 2257.502535864811
+   },
+   "readSync1M": {
+    "ms": 86.80000001192093,
+    "openMs": 2.4000000059604645,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 2304.317104884513
+   },
+   "readSync4M": {
+    "ms": 94.69999998807907,
+    "openMs": 2.5999999940395355,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 2112.087906616931
+   },
+   "readSyncDrop1M": {
+    "ms": 87.90000000596046,
+    "openMs": 2.5,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 2275.4803722170923
+   },
+   "pages10": {
+    "parseMs": 959.5999999940395,
+    "status": {
+     "bytes": 209730640,
+     "lines": 1325666,
+     "ms": 955.7000000178814,
+     "done": true,
+     "errors": 0,
+     "slices": 73,
+     "maxSliceMs": 17.299999982118607,
+     "lineStarts": 1325666
+    },
+    "reads": 33,
+    "errors": 0,
+    "p50": 26,
+    "p95": 30.5,
+    "max": 31.80000001192093,
+    "serveP50": 0.09999999403953552,
+    "chars": 78523,
+    "idleP50": 0.5,
+    "idleP95": 5.4000000059604645,
+    "worstLateMs": 0.20000001788139343,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   },
+   "pages100": {
+    "parseMs": 826.3000000119209,
+    "status": {
+     "bytes": 209730640,
+     "lines": 1325666,
+     "ms": 821.9000000059605,
+     "done": true,
+     "errors": 0,
+     "slices": 7,
+     "maxSliceMs": 105.30000001192093,
+     "lineStarts": 1325666
+    },
+    "reads": 4,
+    "errors": 0,
+    "p50": 205.2999999821186,
+    "p95": 209.7000000178814,
+    "max": 209.7000000178814,
+    "serveP50": 0,
+    "chars": 78522,
+    "idleP50": 0.5,
+    "idleP95": 3.5999999940395355,
+    "worstLateMs": 0.5,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   }
+  },
+  "secondTab": {
+   "sameFile": {
+    "error": "NoModificationAllowedError: Failed to execute 'createSyncAccessHandle' on 'FileSystemFileHandle': Access Handles cannot be created if there is another open Access Handle or Writable stream associated with the same file."
+   },
+   "otherFile": {
+    "ms": 32.69999998807907,
+    "openMs": 2.0999999940395355,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 1835.0077119569924
+   },
+   "events": [
+    "durability_degraded another_tab"
+   ]
+  },
+  "disk": {
+   "error": "not_encodable: file.opened.disk.v1: not_encodable: an instance of File can't be encoded"
+  },
+  "storage": {
+   "usage": 545301538,
+   "quota": 11282719778,
+   "persisted": false
+  },
+  "events": [],
+  "msgs": []
+ },
+ {
+  "engine": "chromium",
+  "version": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.18 Safari/537.36",
+  "round": 1,
+  "clear": {
+   "error": "Cannot read properties of undefined (reading 'slice')"
+  },
+  "mb60": {
+   "writeMain": {
+    "ms": 170.5,
+    "bytes": 62919543,
+    "mbps": 351.9340302587604
+   },
+   "writeMainPipe": {
+    "ms": 266.90000000596046,
+    "bytes": 62919543,
+    "mbps": 224.8211021273084
+   },
+   "rmPipe": {
+    "removed": "drop-pipe-60.ndjson"
+   },
+   "publishFile": {
+    "publishMs": 1.5,
+    "deliveredMs": 2.7999999821186066,
+    "info": {
+     "id": "f1796029218906",
+     "isFile": true,
+     "isBlob": true,
+     "ctor": "File",
+     "size": 62919543,
+     "name": "log-60.ndjson"
+    }
+   },
+   "readBlob1M": {
+    "ms": 229.90000000596046,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 261.00370664446694
+   },
+   "copyToOpfs": {
+    "ms": 235.80000001192093,
+    "bytes": 62919543,
+    "mbps": 254.47307954234563
+   },
+   "rmCopy": {
+    "removed": "copy-60.ndjson"
+   },
+   "gen": {
+    "ms": 314.7999999821186,
+    "bytes": 62919543,
+    "lines": 398809
+   },
+   "readSync256K": {
+    "ms": 31,
+    "openMs": 2.9000000059604645,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 1935.6371664231824
+   },
+   "readSync1M": {
+    "ms": 30.400000005960464,
+    "openMs": 2.0999999940395355,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 1973.8405311629488
+   },
+   "readSync4M": {
+    "ms": 30.80000001192093,
+    "openMs": 2.100000023841858,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 1948.2062381783837
+   },
+   "readSyncDrop1M": {
+    "ms": 26.80000001192093,
+    "openMs": 2.5,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 2238.9832885234287
+   },
+   "pages10": {
+    "parseMs": 289.90000000596046,
+    "status": {
+     "bytes": 62919543,
+     "lines": 398809,
+     "ms": 286.5,
+     "done": true,
+     "errors": 0,
+     "slices": 21,
+     "maxSliceMs": 15.300000011920929,
+     "lineStarts": 398809
+    },
+    "reads": 7,
+    "errors": 0,
+    "p50": 27.099999994039536,
+    "p95": 28.100000023841858,
+    "max": 28.100000023841858,
+    "serveP50": 0.09999999403953552,
+    "chars": 78022,
+    "idleP50": 0.699999988079071,
+    "idleP95": 4.699999988079071,
+    "worstLateMs": 0.09999999403953552,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   },
+   "pages100": {
+    "parseMs": 291.59999999403954,
+    "status": {
+     "bytes": 62919543,
+     "lines": 398809,
+     "ms": 287.89999997615814,
+     "done": true,
+     "errors": 0,
+     "slices": 2,
+     "maxSliceMs": 104.69999998807907,
+     "lineStarts": 398809
+    },
+    "reads": 1,
+    "errors": 0,
+    "p50": 179.40000000596046,
+    "p95": 179.40000000596046,
+    "max": 179.40000000596046,
+    "serveP50": 0.09999999403953552,
+    "chars": 77969,
+    "idleP50": 0.699999988079071,
+    "idleP95": 1,
+    "worstLateMs": 0.19999998807907104,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   }
+  },
+  "mb200": {
+   "writeMain": {
+    "ms": 540.5,
+    "bytes": 209730640,
+    "mbps": 370.0549948777897
+   },
+   "writeMainPipe": {
+    "ms": 850.5,
+    "bytes": 209730640,
+    "mbps": 235.17310374067642
+   },
+   "rmPipe": {
+    "removed": "drop-pipe-200.ndjson"
+   },
+   "publishFile": {
+    "publishMs": 0.30000001192092896,
+    "deliveredMs": 0.7000000178813934,
+    "info": {
+     "id": "f1796029221871",
+     "isFile": true,
+     "isBlob": true,
+     "ctor": "File",
+     "size": 209730640,
+     "name": "log-200.ndjson"
+    }
+   },
+   "readBlob1M": {
+    "ms": 742.0999999940395,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 269.5252994651015
+   },
+   "copyToOpfs": {
+    "ms": 852.1999999880791,
+    "bytes": 209730640,
+    "mbps": 234.7039717604356
+   },
+   "rmCopy": {
+    "removed": "copy-200.ndjson"
+   },
+   "gen": {
+    "ms": 1181.7999999821186,
+    "bytes": 209730640,
+    "lines": 1325666
+   },
+   "readSync256K": {
+    "ms": 84.90000000596046,
+    "openMs": 2.5999999940395355,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 2355.886039074242
+   },
+   "readSync1M": {
+    "ms": 86.80000001192093,
+    "openMs": 2.4000000059604645,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 2304.317104884513
+   },
+   "readSync4M": {
+    "ms": 80.7000000178814,
+    "openMs": 2.300000011920929,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 2478.4972080189136
+   },
+   "readSyncDrop1M": {
+    "ms": 82.80000001192093,
+    "openMs": 2.5,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 2415.636771771119
+   },
+   "pages10": {
+    "parseMs": 904.2000000178814,
+    "status": {
+     "bytes": 209730640,
+     "lines": 1325666,
+     "ms": 899.2000000178814,
+     "done": true,
+     "errors": 0,
+     "slices": 71,
+     "maxSliceMs": 14.900000005960464,
+     "lineStarts": 1325666
+    },
+    "reads": 32,
+    "errors": 0,
+    "p50": 25.30000001192093,
+    "p95": 29.099999994039536,
+    "max": 29.799999982118607,
+    "serveP50": 0.09999999403953552,
+    "chars": 78517,
+    "idleP50": 0.5,
+    "idleP95": 2.7000000178813934,
+    "worstLateMs": 0.699999988079071,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   },
+   "pages100": {
+    "parseMs": 810.2999999821186,
+    "status": {
+     "bytes": 209730640,
+     "lines": 1325666,
+     "ms": 798.0999999940395,
+     "done": true,
+     "errors": 0,
+     "slices": 7,
+     "maxSliceMs": 104.2999999821186,
+     "lineStarts": 1325666
+    },
+    "reads": 4,
+    "errors": 0,
+    "p50": 208.59999999403954,
+    "p95": 210.80000001192093,
+    "max": 210.80000001192093,
+    "serveP50": 0.19999998807907104,
+    "chars": 78540,
+    "idleP50": 0.5999999940395355,
+    "idleP95": 2.2000000178813934,
+    "worstLateMs": 0.19999998807907104,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   }
+  },
+  "secondTab": {
+   "sameFile": {
+    "error": "NoModificationAllowedError: Failed to execute 'createSyncAccessHandle' on 'FileSystemFileHandle': Access Handles cannot be created if there is another open Access Handle or Writable stream associated with the same file."
+   },
+   "otherFile": {
+    "ms": 33.69999998807907,
+    "openMs": 2.5999999940395355,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 1780.5564445206094
+   },
+   "events": [
+    "durability_degraded another_tab"
+   ]
+  },
+  "disk": {
+   "error": "not_encodable: file.opened.disk.v1: not_encodable: an instance of File can't be encoded"
+  },
+  "storage": {
+   "usage": 545301538,
+   "quota": 11282719778,
+   "persisted": false
+  },
+  "events": [],
+  "msgs": []
+ },
+ {
+  "engine": "chromium",
+  "version": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.18 Safari/537.36",
+  "round": 2,
+  "clear": {
+   "error": "Cannot read properties of undefined (reading 'slice')"
+  },
+  "mb60": {
+   "writeMain": {
+    "ms": 172.59999999403954,
+    "bytes": 62919543,
+    "mbps": 347.65209826877646
+   },
+   "writeMainPipe": {
+    "ms": 268.5,
+    "bytes": 62919543,
+    "mbps": 223.481386067481
+   },
+   "rmPipe": {
+    "removed": "drop-pipe-60.ndjson"
+   },
+   "publishFile": {
+    "publishMs": 1.7000000178813934,
+    "deliveredMs": 3,
+    "info": {
+     "id": "f1796029230608",
+     "isFile": true,
+     "isBlob": true,
+     "ctor": "File",
+     "size": 62919543,
+     "name": "log-60.ndjson"
+    }
+   },
+   "readBlob1M": {
+    "ms": 241.19999998807907,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 248.77592107000123
+   },
+   "copyToOpfs": {
+    "ms": 268.90000000596046,
+    "bytes": 62919543,
+    "mbps": 223.14894815094303
+   },
+   "rmCopy": {
+    "removed": "copy-60.ndjson"
+   },
+   "gen": {
+    "ms": 357.69999998807907,
+    "bytes": 62919543,
+    "lines": 398809
+   },
+   "readSync256K": {
+    "ms": 27.80000001192093,
+    "openMs": 2.5,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 2158.4443213448917
+   },
+   "readSync1M": {
+    "ms": 27.799999982118607,
+    "openMs": 2.699999988079071,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 2158.4443236588
+   },
+   "readSync4M": {
+    "ms": 28.69999998807907,
+    "openMs": 2.300000011920929,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 2090.757915820294
+   },
+   "readSyncDrop1M": {
+    "ms": 28.599999994039536,
+    "openMs": 2.800000011920929,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 2098.0682577490948
+   },
+   "pages10": {
+    "parseMs": 292.10000002384186,
+    "status": {
+     "bytes": 62919543,
+     "lines": 398809,
+     "ms": 288.40000000596046,
+     "done": true,
+     "errors": 0,
+     "slices": 21,
+     "maxSliceMs": 14.800000011920929,
+     "lineStarts": 398809
+    },
+    "reads": 7,
+    "errors": 0,
+    "p50": 25.200000017881393,
+    "p95": 29.69999998807907,
+    "max": 29.69999998807907,
+    "serveP50": 0.09999999403953552,
+    "chars": 78000,
+    "idleP50": 0.699999988079071,
+    "idleP95": 1,
+    "worstLateMs": 0.699999988079071,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   },
+   "pages100": {
+    "parseMs": 260.40000000596046,
+    "status": {
+     "bytes": 62919543,
+     "lines": 398809,
+     "ms": 256.39999997615814,
+     "done": true,
+     "errors": 0,
+     "slices": 2,
+     "maxSliceMs": 107.19999998807907,
+     "lineStarts": 398809
+    },
+    "reads": 1,
+    "errors": 0,
+    "p50": 148.7000000178814,
+    "p95": 148.7000000178814,
+    "max": 148.7000000178814,
+    "serveP50": 0.09999999403953552,
+    "chars": 78538,
+    "idleP50": 0.5999999940395355,
+    "idleP95": 3.0999999940395355,
+    "worstLateMs": 0.4000000059604645,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   }
+  },
+  "mb200": {
+   "writeMain": {
+    "ms": 576,
+    "bytes": 209730640,
+    "mbps": 347.2477859920926
+   },
+   "writeMainPipe": {
+    "ms": 942.5,
+    "bytes": 209730640,
+    "mbps": 212.21721456917274
+   },
+   "rmPipe": {
+    "removed": "drop-pipe-200.ndjson"
+   },
+   "publishFile": {
+    "publishMs": 0.30000001192092896,
+    "deliveredMs": 0.7000000178813934,
+    "info": {
+     "id": "f1796029233755",
+     "isFile": true,
+     "isBlob": true,
+     "ctor": "File",
+     "size": 209730640,
+     "name": "log-200.ndjson"
+    }
+   },
+   "readBlob1M": {
+    "ms": 786.4000000059605,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 254.34222371557644
+   },
+   "copyToOpfs": {
+    "ms": 913.0999999940395,
+    "bytes": 209730640,
+    "mbps": 219.0501858862676
+   },
+   "rmCopy": {
+    "removed": "copy-200.ndjson"
+   },
+   "gen": {
+    "ms": 995.1000000238419,
+    "bytes": 209730640,
+    "lines": 1325666
+   },
+   "readSync256K": {
+    "ms": 81.7000000178814,
+    "openMs": 2.5,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 2448.1606448919065
+   },
+   "readSync1M": {
+    "ms": 91.40000000596046,
+    "openMs": 2.2999999821186066,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 2188.3449093917043
+   },
+   "readSync4M": {
+    "ms": 81,
+    "openMs": 2.199999988079071,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 2469.3175892771023
+   },
+   "readSyncDrop1M": {
+    "ms": 82.90000000596046,
+    "openMs": 2.2000000178813934,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 2412.7228554531284
+   },
+   "pages10": {
+    "parseMs": 918.5,
+    "status": {
+     "bytes": 209730640,
+     "lines": 1325666,
+     "ms": 915.1999999880791,
+     "done": true,
+     "errors": 0,
+     "slices": 73,
+     "maxSliceMs": 14.199999988079071,
+     "lineStarts": 1325666
+    },
+    "reads": 32,
+    "errors": 0,
+    "p50": 24.69999998807907,
+    "p95": 29.799999982118607,
+    "max": 31.599999994039536,
+    "serveP50": 0.09999999403953552,
+    "chars": 78506,
+    "idleP50": 0.5,
+    "idleP95": 1.4000000059604645,
+    "worstLateMs": 0.09999999403953552,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   },
+   "pages100": {
+    "parseMs": 817.5999999940395,
+    "status": {
+     "bytes": 209730640,
+     "lines": 1325666,
+     "ms": 809,
+     "done": true,
+     "errors": 0,
+     "slices": 7,
+     "maxSliceMs": 103.30000001192093,
+     "lineStarts": 1325666
+    },
+    "reads": 4,
+    "errors": 0,
+    "p50": 207.09999999403954,
+    "p95": 207.40000000596046,
+    "max": 207.40000000596046,
+    "serveP50": 0.09999999403953552,
+    "chars": 78595,
+    "idleP50": 0.6000000238418579,
+    "idleP95": 2.800000011920929,
+    "worstLateMs": 0.19999998807907104,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   }
+  },
+  "secondTab": {
+   "sameFile": {
+    "error": "NoModificationAllowedError: Failed to execute 'createSyncAccessHandle' on 'FileSystemFileHandle': Access Handles cannot be created if there is another open Access Handle or Writable stream associated with the same file."
+   },
+   "otherFile": {
+    "ms": 33.400000005960464,
+    "openMs": 2.5,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 1796.5494655212688
+   },
+   "events": [
+    "durability_degraded another_tab"
+   ]
+  },
+  "disk": {
+   "error": "not_encodable: file.opened.disk.v1: not_encodable: an instance of File can't be encoded"
+  },
+  "storage": {
+   "usage": 545301538,
+   "quota": 11282719778,
+   "persisted": false
+  },
+  "events": [],
+  "msgs": []
+ },
+ {
+  "engine": "firefox",
+  "version": "Mozilla/5.0 (X11; Linux x86_64; rv:159.0) Gecko/20100101 Firefox/159.0",
+  "round": 0,
+  "clear": {
+   "error": "Cannot read properties of undefined (reading 'slice')"
+  },
+  "mb60": {
+   "writeMain": {
+    "ms": 3087,
+    "bytes": 62919543,
+    "mbps": 19.437885377103548
+   },
+   "writeMainPipe": {
+    "ms": 462,
+    "bytes": 62919543,
+    "mbps": 129.88041592882826
+   },
+   "rmPipe": {
+    "removed": "drop-pipe-60.ndjson"
+   },
+   "publishFile": {
+    "publishMs": 0,
+    "deliveredMs": 1,
+    "info": {
+     "id": "f1796029243818",
+     "isFile": true,
+     "isBlob": true,
+     "ctor": "File",
+     "size": 62919543,
+     "name": "log-60.ndjson"
+    }
+   },
+   "readBlob1M": {
+    "ms": 126,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 476.2281917390369
+   },
+   "copyToOpfs": {
+    "ms": 227,
+    "bytes": 62919543,
+    "mbps": 264.33811523840814
+   },
+   "rmCopy": {
+    "removed": "copy-60.ndjson"
+   },
+   "gen": {
+    "ms": 391,
+    "bytes": 62919543,
+    "lines": 398809
+   },
+   "readSync256K": {
+    "ms": 66,
+    "openMs": 9,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 909.1629115017977
+   },
+   "readSync1M": {
+    "ms": 50,
+    "openMs": 10,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 1200.095043182373
+   },
+   "readSync4M": {
+    "ms": 45,
+    "openMs": 9,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 1333.4389368693035
+   },
+   "readSyncDrop1M": {
+    "ms": 52,
+    "openMs": 9,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 1153.9375415215127
+   },
+   "pages10": {
+    "parseMs": 394,
+    "status": {
+     "bytes": 62919543,
+     "lines": 398809,
+     "ms": 381,
+     "done": true,
+     "errors": 0,
+     "slices": 28,
+     "maxSliceMs": 33,
+     "lineStarts": 398809
+    },
+    "reads": 7,
+    "errors": 0,
+    "p50": 36,
+    "p95": 63,
+    "max": 63,
+    "serveP50": 0,
+    "chars": 78024,
+    "idleP50": 2,
+    "idleP95": 6,
+    "worstLateMs": 1,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   },
+   "pages100": {
+    "parseMs": 336,
+    "status": {
+     "bytes": 62919543,
+     "lines": 398809,
+     "ms": 315,
+     "done": true,
+     "errors": 0,
+     "slices": 3,
+     "maxSliceMs": 104,
+     "lineStarts": 398809
+    },
+    "reads": 1,
+    "errors": 0,
+    "p50": 213,
+    "p95": 213,
+    "max": 213,
+    "serveP50": 1,
+    "chars": 77992,
+    "idleP50": 2,
+    "idleP95": 6,
+    "worstLateMs": 2,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   }
+  },
+  "mb200": {
+   "writeMain": {
+    "ms": 10229,
+    "bytes": 209730640,
+    "mbps": 19.55369290560615
+   },
+   "writeMainPipe": {
+    "ms": 1387,
+    "bytes": 209730640,
+    "mbps": 144.20672294985243
+   },
+   "rmPipe": {
+    "removed": "drop-pipe-200.ndjson"
+   },
+   "publishFile": {
+    "publishMs": 1,
+    "deliveredMs": 2,
+    "info": {
+     "id": "f1796029257326",
+     "isFile": true,
+     "isBlob": true,
+     "ctor": "File",
+     "size": 209730640,
+     "name": "log-200.ndjson"
+    }
+   },
+   "readBlob1M": {
+    "ms": 498,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 401.6359934366372
+   },
+   "copyToOpfs": {
+    "ms": 666,
+    "bytes": 209730640,
+    "mbps": 300.3224095066746
+   },
+   "rmCopy": {
+    "removed": "copy-200.ndjson"
+   },
+   "gen": {
+    "ms": 1057,
+    "bytes": 209730640,
+    "lines": 1325666
+   },
+   "readSync256K": {
+    "ms": 186,
+    "openMs": 10,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 1075.3479824271253
+   },
+   "readSync1M": {
+    "ms": 129,
+    "openMs": 9,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 1550.501742104227
+   },
+   "readSync4M": {
+    "ms": 118,
+    "openMs": 10,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 1695.0400400969943
+   },
+   "readSyncDrop1M": {
+    "ms": 164,
+    "openMs": 9,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 1219.6019800697884
+   },
+   "pages10": {
+    "parseMs": 1180,
+    "status": {
+     "bytes": 209730640,
+     "lines": 1325666,
+     "ms": 1161,
+     "done": true,
+     "errors": 0,
+     "slices": 92,
+     "maxSliceMs": 17,
+     "lineStarts": 1325666
+    },
+    "reads": 28,
+    "errors": 0,
+    "p50": 38,
+    "p95": 47,
+    "max": 51,
+    "serveP50": 0,
+    "chars": 78521,
+    "idleP50": 2,
+    "idleP95": 3,
+    "worstLateMs": 1,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   },
+   "pages100": {
+    "parseMs": 1164,
+    "status": {
+     "bytes": 209730640,
+     "lines": 1325666,
+     "ms": 1139,
+     "done": true,
+     "errors": 0,
+     "slices": 11,
+     "maxSliceMs": 105,
+     "lineStarts": 1325666
+    },
+    "reads": 3,
+    "errors": 0,
+    "p50": 321,
+    "p95": 413,
+    "max": 413,
+    "serveP50": 0,
+    "chars": 78546,
+    "idleP50": 2,
+    "idleP95": 9,
+    "worstLateMs": 7,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   }
+  },
+  "secondTab": {
+   "sameFile": {
+    "error": "NoModificationAllowedError: No modification allowed"
+   },
+   "otherFile": {
+    "ms": 65,
+    "openMs": 10,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 923.15003321721
+   },
+   "events": [
+    "durability_degraded another_tab"
+   ]
+  },
+  "disk": {
+   "error": "not_encodable: file.opened.disk.v1: not_encodable: an instance of File can't be encoded"
+  },
+  "storage": {
+   "usage": 545791886,
+   "quota": 10737418240,
+   "persisted": false
+  },
+  "events": [],
+  "msgs": [
+   "[JavaScript Error: \"Content-Security-Policy: The page’s settings blocked a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'u"
+  ]
+ },
+ {
+  "engine": "firefox",
+  "version": "Mozilla/5.0 (X11; Linux x86_64; rv:159.0) Gecko/20100101 Firefox/159.0",
+  "round": 1,
+  "clear": {
+   "error": "Cannot read properties of undefined (reading 'slice')"
+  },
+  "mb60": {
+   "writeMain": {
+    "ms": 3106,
+    "bytes": 62919543,
+    "mbps": 19.318980089864343
+   },
+   "writeMainPipe": {
+    "ms": 450,
+    "bytes": 62919543,
+    "mbps": 133.34389368693033
+   },
+   "rmPipe": {
+    "removed": "drop-pipe-60.ndjson"
+   },
+   "publishFile": {
+    "publishMs": 1,
+    "deliveredMs": 2,
+    "info": {
+     "id": "f1796029271263",
+     "isFile": true,
+     "isBlob": true,
+     "ctor": "File",
+     "size": 62919543,
+     "name": "log-60.ndjson"
+    }
+   },
+   "readBlob1M": {
+    "ms": 133,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 451.1635500685613
+   },
+   "copyToOpfs": {
+    "ms": 236,
+    "bytes": 62919543,
+    "mbps": 254.25742440304515
+   },
+   "rmCopy": {
+    "removed": "copy-60.ndjson"
+   },
+   "gen": {
+    "ms": 372,
+    "bytes": 62919543,
+    "lines": 398809
+   },
+   "readSync256K": {
+    "ms": 69,
+    "openMs": 8,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 869.6340892625891
+   },
+   "readSync1M": {
+    "ms": 51,
+    "openMs": 7,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 1176.563767825856
+   },
+   "readSync4M": {
+    "ms": 48,
+    "openMs": 9,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 1250.099003314972
+   },
+   "readSyncDrop1M": {
+    "ms": 63,
+    "openMs": 13,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 952.4563834780738
+   },
+   "pages10": {
+    "parseMs": 418,
+    "status": {
+     "bytes": 62919543,
+     "lines": 398809,
+     "ms": 403,
+     "done": true,
+     "errors": 0,
+     "slices": 30,
+     "maxSliceMs": 32,
+     "lineStarts": 398809
+    },
+    "reads": 8,
+    "errors": 0,
+    "p50": 36,
+    "p95": 64,
+    "max": 64,
+    "serveP50": 0,
+    "chars": 78033,
+    "idleP50": 3,
+    "idleP95": 5,
+    "worstLateMs": 1,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   },
+   "pages100": {
+    "parseMs": 387,
+    "status": {
+     "bytes": 62919543,
+     "lines": 398809,
+     "ms": 366,
+     "done": true,
+     "errors": 0,
+     "slices": 3,
+     "maxSliceMs": 103,
+     "lineStarts": 398809
+    },
+    "reads": 1,
+    "errors": 0,
+    "p50": 264,
+    "p95": 264,
+    "max": 264,
+    "serveP50": 0,
+    "chars": 78554,
+    "idleP50": 3,
+    "idleP95": 7,
+    "worstLateMs": 4,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   }
+  },
+  "mb200": {
+   "writeMain": {
+    "ms": 11517,
+    "bytes": 209730640,
+    "mbps": 17.366911932920495
+   },
+   "writeMainPipe": {
+    "ms": 1447,
+    "bytes": 209730640,
+    "mbps": 138.22717673216675
+   },
+   "rmPipe": {
+    "removed": "drop-pipe-200.ndjson"
+   },
+   "publishFile": {
+    "publishMs": 1,
+    "deliveredMs": 3,
+    "info": {
+     "id": "f1796029286235",
+     "isFile": true,
+     "isBlob": true,
+     "ctor": "File",
+     "size": 209730640,
+     "name": "log-200.ndjson"
+    }
+   },
+   "readBlob1M": {
+    "ms": 629,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 317.9884335953026
+   },
+   "copyToOpfs": {
+    "ms": 747,
+    "bytes": 209730640,
+    "mbps": 267.7573289577581
+   },
+   "rmCopy": {
+    "removed": "copy-200.ndjson"
+   },
+   "gen": {
+    "ms": 1219,
+    "bytes": 209730640,
+    "lines": 1325666
+   },
+   "readSync256K": {
+    "ms": 218,
+    "openMs": 13,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 917.4987373002078
+   },
+   "readSync1M": {
+    "ms": 160,
+    "openMs": 14,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 1250.0920295715332
+   },
+   "readSync4M": {
+    "ms": 138,
+    "openMs": 14,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 1449.3820632713428
+   },
+   "readSyncDrop1M": {
+    "ms": 176,
+    "openMs": 13,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 1136.4472996104848
+   },
+   "pages10": {
+    "parseMs": 1309,
+    "status": {
+     "bytes": 209730640,
+     "lines": 1325666,
+     "ms": 1285,
+     "done": true,
+     "errors": 0,
+     "slices": 101,
+     "maxSliceMs": 20,
+     "lineStarts": 1325666
+    },
+    "reads": 31,
+    "errors": 0,
+    "p50": 38,
+    "p95": 54,
+    "max": 58,
+    "serveP50": 0,
+    "chars": 78487,
+    "idleP50": 3,
+    "idleP95": 5,
+    "worstLateMs": 1,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   },
+   "pages100": {
+    "parseMs": 1386,
+    "status": {
+     "bytes": 209730640,
+     "lines": 1325666,
+     "ms": 1361,
+     "done": true,
+     "errors": 0,
+     "slices": 13,
+     "maxSliceMs": 107,
+     "lineStarts": 1325666
+    },
+    "reads": 3,
+    "errors": 0,
+    "p50": 327,
+    "p95": 510,
+    "max": 510,
+    "serveP50": 0,
+    "chars": 78537,
+    "idleP50": 3,
+    "idleP95": 7,
+    "worstLateMs": 1,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   }
+  },
+  "secondTab": {
+   "sameFile": {
+    "error": "NoModificationAllowedError: No modification allowed"
+   },
+   "otherFile": {
+    "ms": 84,
+    "openMs": 16,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 714.3422876085554
+   },
+   "events": [
+    "durability_degraded another_tab"
+   ]
+  },
+  "disk": {
+   "error": "not_encodable: file.opened.disk.v1: not_encodable: an instance of File can't be encoded"
+  },
+  "storage": {
+   "usage": 545791886,
+   "quota": 10737418240,
+   "persisted": false
+  },
+  "events": [],
+  "msgs": [
+   "[JavaScript Error: \"Content-Security-Policy: The page’s settings blocked a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'u"
+  ]
+ },
+ {
+  "engine": "firefox",
+  "version": "Mozilla/5.0 (X11; Linux x86_64; rv:159.0) Gecko/20100101 Firefox/159.0",
+  "round": 2,
+  "clear": {
+   "error": "Cannot read properties of undefined (reading 'slice')"
+  },
+  "mb60": {
+   "writeMain": {
+    "ms": 3315,
+    "bytes": 62919543,
+    "mbps": 18.100981043474707
+   },
+   "writeMainPipe": {
+    "ms": 498,
+    "bytes": 62919543,
+    "mbps": 120.49147019903344
+   },
+   "rmPipe": {
+    "removed": "drop-pipe-60.ndjson"
+   },
+   "publishFile": {
+    "publishMs": 1,
+    "deliveredMs": 2,
+    "info": {
+     "id": "f1796029302089",
+     "isFile": true,
+     "isBlob": true,
+     "ctor": "File",
+     "size": 62919543,
+     "name": "log-60.ndjson"
+    }
+   },
+   "readBlob1M": {
+    "ms": 153,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 392.18792260861863
+   },
+   "copyToOpfs": {
+    "ms": 263,
+    "bytes": 62919543,
+    "mbps": 228.15495117535608
+   },
+   "rmCopy": {
+    "removed": "copy-60.ndjson"
+   },
+   "gen": {
+    "ms": 459,
+    "bytes": 62919543,
+    "lines": 398809
+   },
+   "readSync256K": {
+    "ms": 106,
+    "openMs": 30,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 566.0825675388552
+   },
+   "readSync1M": {
+    "ms": 72,
+    "openMs": 13,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 833.3993355433147
+   },
+   "readSync4M": {
+    "ms": 57,
+    "openMs": 9,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 1052.7149501599763
+   },
+   "readSyncDrop1M": {
+    "ms": 63,
+    "openMs": 8,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 952.4563834780738
+   },
+   "pages10": {
+    "parseMs": 404,
+    "status": {
+     "bytes": 62919543,
+     "lines": 398809,
+     "ms": 391,
+     "done": true,
+     "errors": 0,
+     "slices": 30,
+     "maxSliceMs": 16,
+     "lineStarts": 398809
+    },
+    "reads": 8,
+    "errors": 0,
+    "p50": 38,
+    "p95": 53,
+    "max": 53,
+    "serveP50": 1,
+    "chars": 78049,
+    "idleP50": 3,
+    "idleP95": 6,
+    "worstLateMs": 1,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   },
+   "pages100": {
+    "parseMs": 362,
+    "status": {
+     "bytes": 62919543,
+     "lines": 398809,
+     "ms": 341,
+     "done": true,
+     "errors": 0,
+     "slices": 3,
+     "maxSliceMs": 106,
+     "lineStarts": 398809
+    },
+    "reads": 1,
+    "errors": 0,
+    "p50": 233,
+    "p95": 233,
+    "max": 233,
+    "serveP50": 0,
+    "chars": 78064,
+    "idleP50": 2,
+    "idleP95": 5,
+    "worstLateMs": 1,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   }
+  },
+  "mb200": {
+   "writeMain": {
+    "ms": 10448,
+    "bytes": 209730640,
+    "mbps": 19.143828936776924
+   },
+   "writeMainPipe": {
+    "ms": 1375,
+    "bytes": 209730640,
+    "mbps": 145.46525435014203
+   },
+   "rmPipe": {
+    "removed": "drop-pipe-200.ndjson"
+   },
+   "publishFile": {
+    "publishMs": 1,
+    "deliveredMs": 3,
+    "info": {
+     "id": "f1796029316068",
+     "isFile": true,
+     "isBlob": true,
+     "ctor": "File",
+     "size": 209730640,
+     "name": "log-200.ndjson"
+    }
+   },
+   "readBlob1M": {
+    "ms": 553,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 361.69027980369856
+   },
+   "copyToOpfs": {
+    "ms": 738,
+    "bytes": 209730640,
+    "mbps": 271.0226622377308
+   },
+   "rmCopy": {
+    "removed": "copy-200.ndjson"
+   },
+   "gen": {
+    "ms": 1339,
+    "bytes": 209730640,
+    "lines": 1325666
+   },
+   "readSync256K": {
+    "ms": 203,
+    "openMs": 9,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 985.2942104997305
+   },
+   "readSync1M": {
+    "ms": 146,
+    "openMs": 13,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 1369.963868023598
+   },
+   "readSync4M": {
+    "ms": 122,
+    "openMs": 11,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 1639.4649568151256
+   },
+   "readSyncDrop1M": {
+    "ms": 154,
+    "openMs": 8,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 1298.796913840554
+   },
+   "pages10": {
+    "parseMs": 1179,
+    "status": {
+     "bytes": 209730640,
+     "lines": 1325666,
+     "ms": 1160,
+     "done": true,
+     "errors": 0,
+     "slices": 96,
+     "maxSliceMs": 17,
+     "lineStarts": 1325666
+    },
+    "reads": 29,
+    "errors": 0,
+    "p50": 36,
+    "p95": 44,
+    "max": 48,
+    "serveP50": 0,
+    "chars": 78526,
+    "idleP50": 2,
+    "idleP95": 3,
+    "worstLateMs": 1,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   },
+   "pages100": {
+    "parseMs": 1183,
+    "status": {
+     "bytes": 209730640,
+     "lines": 1325666,
+     "ms": 1157,
+     "done": true,
+     "errors": 0,
+     "slices": 11,
+     "maxSliceMs": 105,
+     "lineStarts": 1325666
+    },
+    "reads": 3,
+    "errors": 0,
+    "p50": 306,
+    "p95": 520,
+    "max": 520,
+    "serveP50": 0,
+    "chars": 78009,
+    "idleP50": 2,
+    "idleP95": 7,
+    "worstLateMs": 1,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   }
+  },
+  "secondTab": {
+   "sameFile": {
+    "error": "NoModificationAllowedError: No modification allowed"
+   },
+   "otherFile": {
+    "ms": 71,
+    "openMs": 14,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 845.137354353784
+   },
+   "events": [
+    "durability_degraded another_tab"
+   ]
+  },
+  "disk": {
+   "error": "not_encodable: file.opened.disk.v1: not_encodable: an instance of File can't be encoded"
+  },
+  "storage": {
+   "usage": 545791886,
+   "quota": 10737418240,
+   "persisted": false
+  },
+  "events": [],
+  "msgs": [
+   "[JavaScript Error: \"Content-Security-Policy: The page’s settings blocked a JavaScript eval (script-src) from being executed because it violates the following directive: “script-src 'self'” (Missing 'u"
+  ]
+ },
+ {
+  "engine": "webkit",
+  "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+  "round": 0,
+  "clear": {
+   "error": "Cannot read properties of undefined (reading 'slice')"
+  },
+  "mb60": {
+   "writeMain": {
+    "ms": 230,
+    "bytes": 62919543,
+    "mbps": 260.89022677877676
+   },
+   "writeMainPipe": {
+    "ms": 218,
+    "bytes": 62919543,
+    "mbps": 275.25115669320485
+   },
+   "rmPipe": {
+    "removed": "drop-pipe-60.ndjson"
+   },
+   "publishFile": {
+    "publishMs": 2,
+    "deliveredMs": 7,
+    "info": {
+     "id": "f1796029323733",
+     "isFile": true,
+     "isBlob": true,
+     "ctor": "File",
+     "size": 62919543,
+     "name": "log-60.ndjson"
+    }
+   },
+   "readBlob1M": {
+    "ms": 172,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 348.8648381344108
+   },
+   "copyToOpfs": {
+    "ms": 196,
+    "bytes": 62919543,
+    "mbps": 306.14669468938087
+   },
+   "rmCopy": {
+    "removed": "copy-60.ndjson"
+   },
+   "gen": {
+    "ms": 303,
+    "bytes": 62919543,
+    "lines": 398809
+   },
+   "readSync256K": {
+    "ms": 18,
+    "openMs": 1,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 3333.5973421732588
+   },
+   "readSync1M": {
+    "ms": 20,
+    "openMs": 2,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 3000.2376079559326
+   },
+   "readSync4M": {
+    "ms": 21,
+    "openMs": 2,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 2857.3691504342214
+   },
+   "readSyncDrop1M": {
+    "ms": 20,
+    "openMs": 1,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 3000.2376079559326
+   },
+   "pages10": {
+    "parseMs": 319,
+    "status": {
+     "bytes": 62919543,
+     "lines": 398809,
+     "ms": 316,
+     "done": true,
+     "errors": 0,
+     "slices": 24,
+     "maxSliceMs": 18,
+     "lineStarts": 398809
+    },
+    "reads": 4,
+    "errors": 0,
+    "p50": 52,
+    "p95": 60,
+    "max": 60,
+    "serveP50": 1,
+    "chars": 78525,
+    "idleP50": 2,
+    "idleP95": 5,
+    "worstLateMs": 3,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   },
+   "pages100": {
+    "parseMs": 320,
+    "status": {
+     "bytes": 62919543,
+     "lines": 398809,
+     "ms": 315,
+     "done": true,
+     "errors": 0,
+     "slices": 3,
+     "maxSliceMs": 107,
+     "lineStarts": 398809
+    },
+    "reads": 1,
+    "errors": 0,
+    "p50": 200,
+    "p95": 200,
+    "max": 200,
+    "serveP50": 0,
+    "chars": 78079,
+    "idleP50": 2,
+    "idleP95": 3,
+    "worstLateMs": 3,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   }
+  },
+  "mb200": {
+   "writeMain": {
+    "ms": 802,
+    "bytes": 209730640,
+    "mbps": 249.39491861776222
+   },
+   "writeMainPipe": {
+    "ms": 714,
+    "bytes": 209730640,
+    "mbps": 280.13266769109987
+   },
+   "rmPipe": {
+    "removed": "drop-pipe-200.ndjson"
+   },
+   "publishFile": {
+    "publishMs": 1,
+    "deliveredMs": 3,
+    "info": {
+     "id": "f1796029326800",
+     "isFile": true,
+     "isBlob": true,
+     "ctor": "File",
+     "size": 209730640,
+     "name": "log-200.ndjson"
+    }
+   },
+   "readBlob1M": {
+    "ms": 504,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 396.8546125623915
+   },
+   "copyToOpfs": {
+    "ms": 597,
+    "bytes": 209730640,
+    "mbps": 335.03303975116467
+   },
+   "rmCopy": {
+    "removed": "copy-200.ndjson"
+   },
+   "gen": {
+    "ms": 957,
+    "bytes": 209730640,
+    "lines": 1325666
+   },
+   "readSync256K": {
+    "ms": 60,
+    "openMs": 2,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 3333.578745524089
+   },
+   "readSync1M": {
+    "ms": 69,
+    "openMs": 2,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 2898.7641265426855
+   },
+   "readSync4M": {
+    "ms": 59,
+    "openMs": 2,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 3390.0800801939886
+   },
+   "readSyncDrop1M": {
+    "ms": 63,
+    "openMs": 2,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 3174.836900499132
+   },
+   "pages10": {
+    "parseMs": 1063,
+    "status": {
+     "bytes": 209730640,
+     "lines": 1325666,
+     "ms": 1058,
+     "done": true,
+     "errors": 0,
+     "slices": 82,
+     "maxSliceMs": 20,
+     "lineStarts": 1325666
+    },
+    "reads": 20,
+    "errors": 0,
+    "p50": 50,
+    "p95": 61,
+    "max": 61,
+    "serveP50": 0,
+    "chars": 78509,
+    "idleP50": 2,
+    "idleP95": 10,
+    "worstLateMs": 3,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   },
+   "pages100": {
+    "parseMs": 1167,
+    "status": {
+     "bytes": 209730640,
+     "lines": 1325666,
+     "ms": 1162,
+     "done": true,
+     "errors": 0,
+     "slices": 11,
+     "maxSliceMs": 104,
+     "lineStarts": 1325666
+    },
+    "reads": 4,
+    "errors": 0,
+    "p50": 309,
+    "p95": 312,
+    "max": 312,
+    "serveP50": 0,
+    "chars": 78038,
+    "idleP50": 2,
+    "idleP95": 12,
+    "worstLateMs": 3,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   }
+  },
+  "secondTab": {
+   "sameFile": {
+    "error": "InvalidStateError: The object is in an invalid state."
+   },
+   "otherFile": {
+    "ms": 28,
+    "openMs": 2,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 2143.0268628256663
+   },
+   "events": [
+    "durability_degraded another_tab"
+   ]
+  },
+  "disk": {
+   "error": "not_encodable: file.opened.disk.v1: not_encodable: an instance of File can't be encoded"
+  },
+  "storage": {
+   "usage": 872440638,
+   "quota": 1048576000,
+   "persisted": false
+  },
+  "events": [],
+  "msgs": []
+ },
+ {
+  "engine": "webkit",
+  "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+  "round": 1,
+  "clear": {
+   "error": "Cannot read properties of undefined (reading 'slice')"
+  },
+  "mb60": {
+   "writeMain": {
+    "ms": 194,
+    "bytes": 62919543,
+    "mbps": 309.302846181024
+   },
+   "writeMainPipe": {
+    "ms": 213,
+    "bytes": 62919543,
+    "mbps": 281.7124514512613
+   },
+   "rmPipe": {
+    "removed": "drop-pipe-60.ndjson"
+   },
+   "publishFile": {
+    "publishMs": 3,
+    "deliveredMs": 7,
+    "info": {
+     "id": "f1796029336371",
+     "isFile": true,
+     "isBlob": true,
+     "ctor": "File",
+     "size": 62919543,
+     "name": "log-60.ndjson"
+    }
+   },
+   "readBlob1M": {
+    "ms": 152,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 394.76810630999114
+   },
+   "copyToOpfs": {
+    "ms": 188,
+    "bytes": 62919543,
+    "mbps": 319.17421361233323
+   },
+   "rmCopy": {
+    "removed": "copy-60.ndjson"
+   },
+   "gen": {
+    "ms": 287,
+    "bytes": 62919543,
+    "lines": 398809
+   },
+   "readSync256K": {
+    "ms": 18,
+    "openMs": 1,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 3333.5973421732588
+   },
+   "readSync1M": {
+    "ms": 18,
+    "openMs": 2,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 3333.5973421732588
+   },
+   "readSync4M": {
+    "ms": 19,
+    "openMs": 1,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 3158.144850479929
+   },
+   "readSyncDrop1M": {
+    "ms": 19,
+    "openMs": 1,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 3158.144850479929
+   },
+   "pages10": {
+    "parseMs": 322,
+    "status": {
+     "bytes": 62919543,
+     "lines": 398809,
+     "ms": 317,
+     "done": true,
+     "errors": 0,
+     "slices": 25,
+     "maxSliceMs": 17,
+     "lineStarts": 398809
+    },
+    "reads": 5,
+    "errors": 0,
+    "p50": 44,
+    "p95": 50,
+    "max": 50,
+    "serveP50": 0,
+    "chars": 78520,
+    "idleP50": 2,
+    "idleP95": 9,
+    "worstLateMs": 2,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   },
+   "pages100": {
+    "parseMs": 394,
+    "status": {
+     "bytes": 62919543,
+     "lines": 398809,
+     "ms": 389,
+     "done": true,
+     "errors": 0,
+     "slices": 3,
+     "maxSliceMs": 104,
+     "lineStarts": 398809
+    },
+    "reads": 1,
+    "errors": 0,
+    "p50": 283,
+    "p95": 283,
+    "max": 283,
+    "serveP50": 0,
+    "chars": 78004,
+    "idleP50": 2,
+    "idleP95": 7,
+    "worstLateMs": 3,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   }
+  },
+  "mb200": {
+   "writeMain": {
+    "ms": 797,
+    "bytes": 209730640,
+    "mbps": 250.95950405451106
+   },
+   "writeMainPipe": {
+    "ms": 820,
+    "bytes": 209730640,
+    "mbps": 243.9203960139577
+   },
+   "rmPipe": {
+    "removed": "drop-pipe-200.ndjson"
+   },
+   "publishFile": {
+    "publishMs": 1,
+    "deliveredMs": 3,
+    "info": {
+     "id": "f1796029339589",
+     "isFile": true,
+     "isBlob": true,
+     "ctor": "File",
+     "size": 209730640,
+     "name": "log-200.ndjson"
+    }
+   },
+   "readBlob1M": {
+    "ms": 541,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 369.71298471616507
+   },
+   "copyToOpfs": {
+    "ms": 607,
+    "bytes": 209730640,
+    "mbps": 329.5135498046875
+   },
+   "rmCopy": {
+    "removed": "copy-200.ndjson"
+   },
+   "gen": {
+    "ms": 982,
+    "bytes": 209730640,
+    "lines": 1325666
+   },
+   "readSync256K": {
+    "ms": 63,
+    "openMs": 3,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 3174.836900499132
+   },
+   "readSync1M": {
+    "ms": 60,
+    "openMs": 2,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 3333.578745524089
+   },
+   "readSync4M": {
+    "ms": 71,
+    "openMs": 2,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 2817.1087990344413
+   },
+   "readSyncDrop1M": {
+    "ms": 97,
+    "openMs": 2,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 2062.0074714581992
+   },
+   "pages10": {
+    "parseMs": 1302,
+    "status": {
+     "bytes": 209730640,
+     "lines": 1325666,
+     "ms": 1296,
+     "done": true,
+     "errors": 0,
+     "slices": 99,
+     "maxSliceMs": 21,
+     "lineStarts": 1325666
+    },
+    "reads": 25,
+    "errors": 0,
+    "p50": 50,
+    "p95": 61,
+    "max": 61,
+    "serveP50": 0,
+    "chars": 78525,
+    "idleP50": 2,
+    "idleP95": 2,
+    "worstLateMs": 2,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   },
+   "pages100": {
+    "parseMs": 1070,
+    "status": {
+     "bytes": 209730640,
+     "lines": 1325666,
+     "ms": 1063,
+     "done": true,
+     "errors": 0,
+     "slices": 10,
+     "maxSliceMs": 106,
+     "lineStarts": 1325666
+    },
+    "reads": 4,
+    "errors": 0,
+    "p50": 305,
+    "p95": 311,
+    "max": 311,
+    "serveP50": 0,
+    "chars": 78515,
+    "idleP50": 2,
+    "idleP95": 4,
+    "worstLateMs": 3,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   }
+  },
+  "secondTab": {
+   "sameFile": {
+    "error": "InvalidStateError: The object is in an invalid state."
+   },
+   "otherFile": {
+    "ms": 30,
+    "openMs": 1,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 2000.158405303955
+   },
+   "events": [
+    "durability_degraded another_tab"
+   ]
+  },
+  "disk": {
+   "error": "not_encodable: file.opened.disk.v1: not_encodable: an instance of File can't be encoded"
+  },
+  "storage": {
+   "usage": 872440638,
+   "quota": 1048576000,
+   "persisted": false
+  },
+  "events": [],
+  "msgs": []
+ },
+ {
+  "engine": "webkit",
+  "version": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+  "round": 2,
+  "clear": {
+   "error": "Cannot read properties of undefined (reading 'slice')"
+  },
+  "mb60": {
+   "writeMain": {
+    "ms": 237,
+    "bytes": 62919543,
+    "mbps": 253.18460826632344
+   },
+   "writeMainPipe": {
+    "ms": 228,
+    "bytes": 62919543,
+    "mbps": 263.1787375399941
+   },
+   "rmPipe": {
+    "removed": "drop-pipe-60.ndjson"
+   },
+   "publishFile": {
+    "publishMs": 2,
+    "deliveredMs": 6,
+    "info": {
+     "id": "f1796029346491",
+     "isFile": true,
+     "isBlob": true,
+     "ctor": "File",
+     "size": 62919543,
+     "name": "log-60.ndjson"
+    }
+   },
+   "readBlob1M": {
+    "ms": 148,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 405.43751458863954
+   },
+   "copyToOpfs": {
+    "ms": 181,
+    "bytes": 62919543,
+    "mbps": 331.5179677299373
+   },
+   "rmCopy": {
+    "removed": "copy-60.ndjson"
+   },
+   "gen": {
+    "ms": 295,
+    "bytes": 62919543,
+    "lines": 398809
+   },
+   "readSync256K": {
+    "ms": 19,
+    "openMs": 2,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 3158.144850479929
+   },
+   "readSync1M": {
+    "ms": 18,
+    "openMs": 1,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 3333.5973421732588
+   },
+   "readSync4M": {
+    "ms": 20,
+    "openMs": 2,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 3000.2376079559326
+   },
+   "readSyncDrop1M": {
+    "ms": 19,
+    "openMs": 1,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 3158.144850479929
+   },
+   "pages10": {
+    "parseMs": 301,
+    "status": {
+     "bytes": 62919543,
+     "lines": 398809,
+     "ms": 296,
+     "done": true,
+     "errors": 0,
+     "slices": 24,
+     "maxSliceMs": 16,
+     "lineStarts": 398809
+    },
+    "reads": 4,
+    "errors": 0,
+    "p50": 47,
+    "p95": 49,
+    "max": 49,
+    "serveP50": 0,
+    "chars": 78042,
+    "idleP50": 2,
+    "idleP95": 6,
+    "worstLateMs": 2,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   },
+   "pages100": {
+    "parseMs": 319,
+    "status": {
+     "bytes": 62919543,
+     "lines": 398809,
+     "ms": 315,
+     "done": true,
+     "errors": 0,
+     "slices": 3,
+     "maxSliceMs": 106,
+     "lineStarts": 398809
+    },
+    "reads": 1,
+    "errors": 0,
+    "p50": 209,
+    "p95": 209,
+    "max": 209,
+    "serveP50": 0,
+    "chars": 77971,
+    "idleP50": 2,
+    "idleP95": 3,
+    "worstLateMs": 2,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   }
+  },
+  "mb200": {
+   "writeMain": {
+    "ms": 886,
+    "bytes": 209730640,
+    "mbps": 225.75025364722947
+   },
+   "writeMainPipe": {
+    "ms": 730,
+    "bytes": 209730640,
+    "mbps": 273.9927736047196
+   },
+   "rmPipe": {
+    "removed": "drop-pipe-200.ndjson"
+   },
+   "publishFile": {
+    "publishMs": 0,
+    "deliveredMs": 2,
+    "info": {
+     "id": "f1796029349598",
+     "isFile": true,
+     "isBlob": true,
+     "ctor": "File",
+     "size": 209730640,
+     "name": "log-200.ndjson"
+    }
+   },
+   "readBlob1M": {
+    "ms": 484,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 413.25356349472173
+   },
+   "copyToOpfs": {
+    "ms": 612,
+    "bytes": 209730640,
+    "mbps": 326.8214456396165
+   },
+   "rmCopy": {
+    "removed": "copy-200.ndjson"
+   },
+   "gen": {
+    "ms": 908,
+    "bytes": 209730640,
+    "lines": 1325666
+   },
+   "readSync256K": {
+    "ms": 72,
+    "openMs": 2,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 2777.9822879367407
+   },
+   "readSync1M": {
+    "ms": 69,
+    "openMs": 2,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 2898.7641265426855
+   },
+   "readSync4M": {
+    "ms": 60,
+    "openMs": 1,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 3333.578745524089
+   },
+   "readSyncDrop1M": {
+    "ms": 58,
+    "openMs": 2,
+    "bytes": 209730640,
+    "lines": 1325666,
+    "mbps": 3448.529736749057
+   },
+   "pages10": {
+    "parseMs": 1064,
+    "status": {
+     "bytes": 209730640,
+     "lines": 1325666,
+     "ms": 1058,
+     "done": true,
+     "errors": 0,
+     "slices": 81,
+     "maxSliceMs": 17,
+     "lineStarts": 1325666
+    },
+    "reads": 20,
+    "errors": 0,
+    "p50": 51,
+    "p95": 58,
+    "max": 58,
+    "serveP50": 0,
+    "chars": 78522,
+    "idleP50": 2,
+    "idleP95": 2,
+    "worstLateMs": 6,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   },
+   "pages100": {
+    "parseMs": 1041,
+    "status": {
+     "bytes": 209730640,
+     "lines": 1325666,
+     "ms": 1036,
+     "done": true,
+     "errors": 0,
+     "slices": 10,
+     "maxSliceMs": 104,
+     "lineStarts": 1325666
+    },
+    "reads": 3,
+    "errors": 0,
+    "p50": 303,
+    "p95": 412,
+    "max": 412,
+    "serveP50": 0,
+    "chars": 78509,
+    "idleP50": 2,
+    "idleP95": 3,
+    "worstLateMs": 3,
+    "longTasks": 0,
+    "longestTaskMs": 0
+   }
+  },
+  "secondTab": {
+   "sameFile": {
+    "error": "InvalidStateError: The object is in an invalid state."
+   },
+   "otherFile": {
+    "ms": 21,
+    "openMs": 1,
+    "bytes": 62919543,
+    "lines": 398809,
+    "mbps": 2857.3691504342214
+   },
+   "events": [
+    "durability_degraded another_tab"
+   ]
+  },
+  "disk": {
+   "error": "not_encodable: file.opened.disk.v1: not_encodable: an instance of File can't be encoded"
+  },
+  "storage": {
+   "usage": 872440638,
+   "quota": 1048576000,
+   "persisted": false
+  },
+  "events": [],
+  "msgs": []
+ }
+]
