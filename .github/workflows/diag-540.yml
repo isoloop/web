@@ -27,8 +27,13 @@ jobs:
       - uses: ./.github/actions/install-browsers
         with:
           browsers: ${{ matrix.browser }}
-      - run: (vmstat -t 1 > "$RUNNER_TEMP/vmstat.log" &) ; nproc
+      - run: (vmstat -t 1 > "$RUNNER_TEMP/vmstat.log" &) ; (top -b -H -d 1 -w 200 | grep --line-buffered -A 25 "^top -" > "$RUNNER_TEMP/top.log" &) ; nproc
       - run: pnpm --filter ./apps/dashboards/markets e2e --project=${{ matrix.browser }} e2e/parity.spec.ts --grep " isoloop(&placement=[a-z]+)? renders" --workers=1 --repeat-each=5 --retries=0
+      - run: pnpm --filter ./apps/dashboards/markets e2e --project=${{ matrix.browser }} e2e/parity.spec.ts --grep "diag solo" --workers=1 --repeat-each=3 --retries=0
+        env:
+          DIAG_SOLO: '1'
+      - if: always()
+        run: cp "$RUNNER_TEMP/top.log" apps/dashboards/markets/playwright-report/ || true
       - if: always()
         run: cp "$RUNNER_TEMP/vmstat.log" apps/dashboards/markets/playwright-report/ || true
       - if: always()

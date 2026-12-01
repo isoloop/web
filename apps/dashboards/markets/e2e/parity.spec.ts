@@ -121,3 +121,22 @@ for (const [build, extra] of OTHERS) {
     }
   });
 }
+
+// DIAGNOSTICS for isoloop#540: one page alone, to see which one fills the runner's CPU.
+for (const path of ['native/', 'isoloop/', 'isoloop/&placement=one'] as const) {
+  test(`diag solo ${path}`, async ({ page }) => {
+    test.skip(!process.env['DIAG_SOLO'], 'diagnostics only');
+    test.setTimeout(60_000);
+    const [p, extra = ''] = path.split('/');
+    await instrument(page);
+    const t0 = Date.now();
+    await page.goto(`/${p}/?size=lite&speed=10&seed=7&for=${FOR_MS}${extra}`);
+    if (p === 'isoloop') await sample(page);
+    const a = await settledTable(page);
+    await page.waitForTimeout(Math.max(0, t0 + 8_000 - Date.now()));
+    const { summary } = await collect(page);
+    console.log(
+      `DIAG540 solo:${path}-r${test.info().retry} ${JSON.stringify({ ok: true, startedAt: t0, total: [a.total], summary })}`,
+    );
+  });
+}
