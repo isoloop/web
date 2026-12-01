@@ -10,6 +10,14 @@ describe('the measuring step told apart from a quarantine stay (isoloop/isoloop#
     expect(isMeasuring(undefined)).toBe(false);
   });
 
+  it('an isolate a bisect is still moving in is being measured, not quarantined (web#372)', () => {
+    expect(isMeasuring('moving', 'bisect')).toBe(true);
+    for (const r of ['spike', 'crash', 'sustained', 'measured'] as const)
+      expect(isMeasuring('moving', r)).toBe(false);
+    // Arrived and named the culprit: an offender, whatever moved it.
+    expect(isMeasuring('quarantined', 'bisect')).toBe(false);
+  });
+
   it('a quarantine pool is a measuring column until an offender is in it', () => {
     expect(quarantineKind([{ measuring: true }, { measuring: true }])).toBe('measuring');
     expect(quarantineKind([{ measuring: true }, { measuring: false }])).toBe('quarantine');

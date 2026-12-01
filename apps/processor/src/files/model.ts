@@ -577,7 +577,7 @@ export class FileProcessor {
         done: this.#doneBy.get(id) ?? 0,
         moved:
           moved && now - moved.at < 6_000 ? { reason: moved.reason, from: moved.from } : undefined,
-        measuring: this.#mode === 'balancer' && isMeasuring(placement?.state),
+        measuring: this.#mode === 'balancer' && isMeasuring(placement?.state, moved?.reason),
         gaveUp:
           snap?.state === 'failed'
             ? gaveUpText(

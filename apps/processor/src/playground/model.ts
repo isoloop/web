@@ -385,7 +385,7 @@ export class Playground {
           moved && now - moved.at < BADGE_MS
             ? { reason: moved.reason, from: moved.from }
             : undefined,
-        measuring: this.#mode === 'balancer' && isMeasuring(placement?.state),
+        measuring: this.#mode === 'balancer' && isMeasuring(placement?.state, moved?.reason),
       });
     }
     // A quarantine holding only tasks being measured is the measuring step, not a quarantine.

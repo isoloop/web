@@ -93,32 +93,34 @@ test('a poison file sends its processor to the quarantine', async ({ page, brows
   // engine constraint the plant dashboard records too): the balancer reads
   // those as spikes and moves processors before the poison file comes.
   test.skip(browserName === 'webkit', 'Playwright WebKit stalls workers, which the balancer moves');
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   await page.evaluate(() => window.files.setDials({ running: true, rate: 20 }));
   // Placed out of the quarantine first.
   await expect(page.locator('section[data-pool="balancer-1"] li.card')).toHaveCount(8, {
     timeout: 20_000,
   });
-  // Long enough that a processor gets a second poison file: a first spike is
-  // only noted, a second within 60 s quarantines (ADR 0017, amended for M3i).
-  await page.evaluate(() => window.files.setDials({ poison: 100 }));
-  await page.waitForTimeout(500);
-  await page.evaluate(() => window.files.setDials({ poison: 0 }));
-  // The beat names the blocked processor (a spike), or, when the beat can't
-  // tell (Playwright's WebKit stalls workers now and then), the balancer
-  // bisects; either way a processor goes to the quarantine.
-  await expect(
-    page.locator('.log li[data-kind="spike"], .log li[data-kind="bisect"]').first(),
-  ).toBeVisible({ timeout: 30_000 });
-  // After a bisect, the isolates it moved in are only being measured (a
-  // measuring column) until it names the culprit, which is then quarantined
-  // (isoloop/isoloop#346): give it the same time as the spike above.
+  // A trickle of poison files, about one a second, until the balancer names
+  // an offender. A first spike is only noted, and a second within 60 s
+  // quarantines (ADR 0017, amended for M3i): which processor gets two depends
+  // on how the files fall, and a short burst often gives none two (web#372).
+  // Its bisects move the others in only to be measured, shown as a Measuring
+  // column, never as the quarantine. On bench machine 1 (Firefox), the first
+  // offender showed 17–40 s after the poison started (web#372).
+  await page.evaluate(() => window.files.setDials({ poison: 5 }));
   await expect(page.locator('section.column[data-kind="quarantine"] li.card').first()).toBeVisible({
-    timeout: 30_000,
+    timeout: 90_000,
   });
-  // Ten poison files hold their processors 2 s each, and a first spike no
-  // longer moves its processor out: on a 2-core runner the backlog takes a
-  // while to drain.
+  await page.evaluate(() => window.files.setDials({ poison: 0 }));
+  // What the column shows is the balancer's word: an offender.
+  const offenders = await page.evaluate(
+    () =>
+      (Reflect.get(window, 'balancer') as { placements(): { state: string }[] })
+        .placements()
+        .filter((p) => p.state === 'quarantined' || p.state === 'kept-apart').length,
+  );
+  expect(offenders).toBeGreaterThan(0);
+  // Each poison file held its processor 2 s, and a first spike doesn't move
+  // its processor out: on a 2-core runner the backlog takes a while to drain.
   await drained(page, 120_000);
 });
 
