@@ -13,9 +13,15 @@ const inputs = (s: unknown): string =>
   );
 
 describe.each(WORKLOADS.map((w) => [w.id, w] as const))('%s', (_id, w) => {
-  it('gives the same first result from the same seed', () => {
-    expect(w.op(w.setup(7), 0)).toBe(w.op(w.setup(7), 0));
-  });
+  // Heavy workloads build and sort twice. On CI runners the 1M-number sort took
+  // 0.6 to 4.7 s here and 5.2 s once (web#334), against vitest's 5 s default.
+  it(
+    'gives the same first result from the same seed',
+    () => {
+      expect(w.op(w.setup(7), 0)).toBe(w.op(w.setup(7), 0));
+    },
+    w.tier === 'heavy' ? 30_000 : undefined,
+  );
 
   it('returns a finite number', () => {
     expect(Number.isFinite(w.op(w.setup(1), 3))).toBe(true);
