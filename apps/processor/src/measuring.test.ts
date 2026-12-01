@@ -16,6 +16,24 @@ describe('the measuring step told apart from a quarantine stay (isoloop/isoloop#
     expect(quarantineKind([{ measuring: false }])).toBe('quarantine');
   });
 
+  it('a member still moving in leaves the column as it was (web#372)', () => {
+    // A bisect's move-in, reported as moving before its move event.
+    expect(quarantineKind([{ measuring: false, state: 'moving' }])).toBe('measuring');
+    expect(
+      quarantineKind([
+        { measuring: true, state: 'running' },
+        { measuring: false, state: 'moving' },
+      ]),
+    ).toBe('measuring');
+    // An offender that has arrived makes it a quarantine.
+    expect(
+      quarantineKind([
+        { measuring: false, state: 'running' },
+        { measuring: false, state: 'moving' },
+      ]),
+    ).toBe('quarantine');
+  });
+
   it('a measured move and a steady move read as their own reasons', () => {
     expect(REASONS.measured).toBe('measured, placed');
     expect(REASONS.steady).toBe('steady again');

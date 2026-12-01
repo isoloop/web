@@ -10,8 +10,13 @@ export const isMeasuring = (state: PlacementState | undefined): boolean => state
 
 /**
  * What a quarantine pool's column is called: `measuring` while every member is
- * only being measured, `quarantine` once an offender is in it.
+ * only being measured, `quarantine` once an offender is in it. A member still
+ * moving in (`moving`) doesn't decide it: the balancer reports a bisect's
+ * move-in as `moving` before its `move` event, and the column read as a
+ * quarantine for that moment (web#372). An offender's own move-in shows once
+ * it arrives.
  */
 export const quarantineKind = (
-  members: readonly { measuring: boolean }[],
-): 'quarantine' | 'measuring' => (members.every((m) => m.measuring) ? 'measuring' : 'quarantine');
+  members: readonly { measuring: boolean; state?: string }[],
+): 'quarantine' | 'measuring' =>
+  members.every((m) => m.measuring || m.state === 'moving') ? 'measuring' : 'quarantine';
