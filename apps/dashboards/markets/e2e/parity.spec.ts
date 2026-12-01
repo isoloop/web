@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { inScope } from './scope';
+import { allRows, collect, instrument, sample } from './diag';
 
 const ROW = 22;
 /** Recording time to replay: at 10× it plays in 2 s, then the table stops growing. */
@@ -77,14 +78,37 @@ for (const [build, extra] of OTHERS) {
     test.setTimeout(90_000);
     const [native, other] = await Promise.all([browser.newPage(), browser.newPage()]);
     const q = `?size=lite&speed=10&seed=7&for=${FOR_MS}`;
+    // DIAGNOSTICS for isoloop#540 and web#366 (draft PR, not to merge).
+    const diag = build === 'isoloop';
+    if (diag) await instrument(other);
+    const t0 = Date.now();
     await Promise.all([native.goto(`/native/${q}`), other.goto(`/${build}/${q}${extra}`)]);
+    if (diag) await sample(other);
     const a = await settledTable(native);
     expect(a.total).toBeGreaterThan(50);
-    // A worker many isolates share can be held up for a second or two on a
-    // slow machine (web#352), and a table that stops growing for that long
-    // reads as settled. So the other build is read again until it matches.
-    await expect(async () => {
-      expect(await settledTable(other)).toEqual(a);
-    }).toPass({ timeout: 45_000, intervals: [1_000] });
+    let ok = false;
+    try {
+      // A worker many isolates share can be held up for a second or two on a
+      // slow machine (web#352), and a table that stops growing for that long
+      // reads as settled. So the other build is read again until it matches.
+      await expect(async () => {
+        expect(await settledTable(other)).toEqual(a);
+      }).toPass({ timeout: 45_000, intervals: [1_000] });
+      ok = true;
+    } finally {
+      if (diag) {
+        const { data, summary } = await collect(other);
+        const b = await settledTable(other).catch(() => ({ total: -1 }));
+        const rows = ok ? null : { native: await allRows(native, a.total), other: await allRows(other, b.total) };
+        const name = `${extra || 'own'}-r${test.info().retry}`;
+        const info = { extra, ok, retry: test.info().retry, startedAt: t0, total: [a.total, b.total], summary };
+        await test.info().attach(`diag-${name}.json`, {
+          body: JSON.stringify({ ...info, rows, data }),
+          contentType: 'application/json',
+        });
+        console.log(`DIAG540 ${name} ${JSON.stringify(info)}`);
+        if (rows) console.log(`DIAG366ROWS ${name} ${JSON.stringify(rows)}`);
+      }
+    }
   });
 }
