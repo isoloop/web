@@ -1,3 +1,4 @@
+/* oxlint-disable no-await-in-loop, typescript/no-non-null-assertion -- diagnostics, not to merge */
 // DIAGNOSTICS for web#366 (draft PR, not to merge): block the replay's worker
 // while it plays, then count what reached trades.v1.
 import { expect, test } from '@playwright/test';
