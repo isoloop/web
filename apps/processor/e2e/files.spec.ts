@@ -104,8 +104,9 @@ test('a poison file sends its processor to the quarantine', async ({ page, brows
   // quarantines (ADR 0017, amended for M3i): which processor gets two depends
   // on how the files fall, and a short burst often gives none two (web#372).
   // Its bisects move the others in only to be measured, shown as a Measuring
-  // column, never as the quarantine. On bench machine 1 (Firefox), the first
-  // offender showed 17–40 s after the poison started (web#372).
+  // column, never as the quarantine. On bench machine 1 (Firefox, 20 runs),
+  // the first offender came 17–44 s after the poison started, median 20 s
+  // (web#372): 90 s is twice the slowest.
   await page.evaluate(() => window.files.setDials({ poison: 5 }));
   await expect(page.locator('section.column[data-kind="quarantine"] li.card').first()).toBeVisible({
     timeout: 90_000,
