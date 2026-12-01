@@ -2,4 +2,4 @@
 "processor": patch
 ---
 
-While a bisect moves isolates into the quarantine to measure them, the File processor and the Playground show that column as **Measuring** from the start. Before, it read as Quarantine until they arrived, as if the balancer had found an offender.
+A quarantine column in the File processor and the Playground no longer reads as Quarantine while isolates are still moving in. A bisect's move-ins show as **Measuring** from the start. Before, the column read as Quarantine until they arrived, as if the balancer had found an offender. An offender shows as Quarantine once it arrives.
