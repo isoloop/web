@@ -1,4 +1,5 @@
 // DIAGNOSTICS for isoloop/isoloop#540 and isoloop/web#366 (draft PR, not to merge).
+/* oxlint-disable no-await-in-loop, typescript/no-unsafe-type-assertion -- diagnostics, not to merge */
 import type { Page } from '@playwright/test';
 
 type Diag = {
@@ -32,7 +33,8 @@ export async function instrument(page: Page): Promise<void> {
     }, 50);
     try {
       new PerformanceObserver((l) => {
-        for (const e of l.getEntries()) d.long.push([Math.round(e.startTime), Math.round(e.duration)]);
+        for (const e of l.getEntries())
+          d.long.push([Math.round(e.startTime), Math.round(e.duration)]);
       }).observe({ type: 'longtask', buffered: true });
     } catch {
       // no long tasks in this engine
@@ -51,7 +53,12 @@ export async function instrument(page: Page): Promise<void> {
           };
           const ms = p.members ? Object.values(p.members) : p.idle ? [p.idle] : [];
           const busy = ms.reduce((s, x) => s + (x.busyMs ?? 0), 0);
-          d.beats.push([Math.round(performance.now()), Math.round(p.lagMs), Math.round(busy), ms.length]);
+          d.beats.push([
+            Math.round(performance.now()),
+            Math.round(p.lagMs),
+            Math.round(busy),
+            ms.length,
+          ]);
         });
       }
     };
@@ -85,7 +92,9 @@ export async function sample(page: Page): Promise<void> {
         ]),
         bus: [s.bus.state, s.bus.restarts],
         head: tr ? [tr.head, tr.retained] : null,
-        subs: met?.subscriptions.filter((x) => x.topic === 'trades.v1').map((x) => [x.consumer, x.lag, x.credit]),
+        subs: met?.subscriptions
+          .filter((x) => x.topic === 'trades.v1')
+          .map((x) => [x.consumer, x.lag, x.credit]),
         rejected: met?.rejected,
       });
       if (d.samples.length < 400) setTimeout(tick, 250);
@@ -130,11 +139,18 @@ export async function collect(page: Page): Promise<{ data: Diag; summary: unknow
     .filter(([, lag]) => lag > 300)
     .map(([t, lag, busy, n]) => {
       const from = t - lag;
-      const mainLate = data.main.filter(([mt]) => mt >= from && mt <= t).reduce((s, [, l]) => s + l, 0);
-      const mainMax = Math.max(0, ...data.main.filter(([mt]) => mt >= from && mt <= t).map(([, l]) => l));
+      const mainLate = data.main
+        .filter(([mt]) => mt >= from && mt <= t)
+        .reduce((s, [, l]) => s + l, 0);
+      const mainMax = Math.max(
+        0,
+        ...data.main.filter(([mt]) => mt >= from && mt <= t).map(([, l]) => l),
+      );
       return { at: t, lag, busy, members: n, mainLate, mainMax };
     });
-  const last = data.samples.at(-1) as { head?: unknown; subs?: unknown; rejected?: unknown } | undefined;
+  const last = data.samples.at(-1) as
+    | { head?: unknown; subs?: unknown; rejected?: unknown }
+    | undefined;
   return {
     data,
     summary: {
@@ -142,7 +158,9 @@ export async function collect(page: Page): Promise<{ data: Diag; summary: unknow
       mainMaxLate: Math.max(0, ...data.main.map(([, l]) => l)),
       mainLateTotal: data.main.reduce((s, [, l]) => s + l, 0),
       longTasks: data.long.length,
-      restarts: data.events.filter((e) => /crash|restart|kill/.test(String(Reflect.get(e as object, 'event')))),
+      restarts: data.events.filter((e) =>
+        /crash|restart|kill/.test(String(Reflect.get(e as object, 'event'))),
+      ),
       head: last?.head,
       subs: last?.subs,
       rejected: last?.rejected,

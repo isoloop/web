@@ -28,7 +28,7 @@ jobs:
         with:
           browsers: ${{ matrix.browser }}
       - run: (vmstat -t 1 > "$RUNNER_TEMP/vmstat.log" &) ; nproc
-      - run: pnpm --filter ./apps/dashboards/markets e2e --project=${{ matrix.browser }} e2e/parity.spec.ts --grep "^isoloop" --workers=1 --repeat-each=5 --retries=0
+      - run: pnpm --filter ./apps/dashboards/markets e2e --project=${{ matrix.browser }} e2e/parity.spec.ts --grep " isoloop(&placement=[a-z]+)? renders" --workers=1 --repeat-each=5 --retries=0
       - if: always()
         run: cp "$RUNNER_TEMP/vmstat.log" apps/dashboards/markets/playwright-report/ || true
       - if: always()

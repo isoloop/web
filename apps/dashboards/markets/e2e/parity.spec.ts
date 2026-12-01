@@ -99,9 +99,18 @@ for (const [build, extra] of OTHERS) {
       if (diag) {
         const { data, summary } = await collect(other);
         const b = await settledTable(other).catch(() => ({ total: -1 }));
-        const rows = ok ? null : { native: await allRows(native, a.total), other: await allRows(other, b.total) };
+        const rows = ok
+          ? null
+          : { native: await allRows(native, a.total), other: await allRows(other, b.total) };
         const name = `${extra || 'own'}-r${test.info().retry}`;
-        const info = { extra, ok, retry: test.info().retry, startedAt: t0, total: [a.total, b.total], summary };
+        const info = {
+          extra,
+          ok,
+          retry: test.info().retry,
+          startedAt: t0,
+          total: [a.total, b.total],
+          summary,
+        };
         await test.info().attach(`diag-${name}.json`, {
           body: JSON.stringify({ ...info, rows, data }),
           contentType: 'application/json',
