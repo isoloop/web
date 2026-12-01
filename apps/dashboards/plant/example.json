@@ -285,7 +285,7 @@
         "heading": "Health scores on a watcher",
         "findings": [
           "With the health score of each machine read through a watcher instead of a subscription, every health record reached its watcher on Chromium, Firefox and WebKit, and nothing stalled.",
-          "No cost showed beyond the spread between rounds on any figure or engine. One gap leans one way and isn't explained: on Firefox at 5 kHz, recovery after a 3 s block was slower with the watcher in 4 of 5 rounds (a median of +694 ms).",
+          "No cost showed beyond the spread between rounds on any figure or engine. On Firefox at 5 kHz, recovery after a 3 s block was slower with the watcher in 4 of 5 rounds (a median of +694 ms), but 30 more rounds of only that figure on `0.2.0-next.1` showed no gap: medians of 3797 ms on subscriptions and 3978 ms on the watcher, with the watcher slower in 15 of 30 rounds.",
           "At one record a second per machine there's nothing to skip, so the message count stays the same by design; it wasn't counted on this run."
         ],
         "caption": "Plant in the default placement, `matched`, on subscriptions against the same build with its health scores on a watcher, on bench machine 1 (x64 CPU, 4 cores capped at 2.0 GHz), Chromium, Firefox and WebKit at 1 and 5 kHz, 5 interleaved rounds, `@isoloop/*@0.2.0-next.0`, 2026-11-29.",
