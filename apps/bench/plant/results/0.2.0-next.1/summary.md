@@ -5,6 +5,7 @@
 - **Browsers:** Chromium 158.0.8127.18, Firefox 159.0, WebKit 27.2.
 - **Run:** started 2026-12-02T03:47:31.302Z, 5 interleaved rounds per configuration.
 - **Adapted for this release:** `isoloop migrate 0.2` (from `isoloop@0.2.0-next.1`, run with `--write`) changed two files. In `src/isoloop/source.ts` it rewrote the bus call to the 0.2 shape, `bus.publish(handle(stream), value, key === undefined ? {} : { key })`. It left the file's own `BusLike` interface on the 0.1 shape, so `tsc` reports `source.ts(47,47): TS2554`; the build doesn't type-check and the call is right at runtime, so the run isn't affected. In `src/core/engines.ts` it added a "check this call by hand" comment above two `src.publish('alarms', …)` calls, which are the app's own `Source`, not the bus; comments only. Nothing was fixed by hand. Both gaps are isoloop/isoloop#551.
+- **Firefox recovery:** Isoloop's recovery after the block is 0.5 to 0.9 s slower than on 0.1.0. The cause is how the runner measures, not a slower restart (isoloop/isoloop#552). From isoloop 62713d1, the heartbeat kill leaves out the time the page's main thread ran late, and on Firefox the runner's 50 ms poll makes it run late during the block, so the kill comes about 400 ms later. Without the poll during the block, the kill times match 0.1.0's.
 
 ## What we found
 
