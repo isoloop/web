@@ -1,0 +1,104 @@
+{
+  "engine": "webkit",
+  "build": "isoloop",
+  "placement": "matched",
+  "rate": 5,
+  "stopped": false,
+  "url": "/isoloop/?rate=5&seed=7&placement=matched",
+  "workers": 10,
+  "firstDataMs": 981,
+  "allWidgetsMs": 1882,
+  "frames": 282,
+  "fps": 28.2,
+  "frameP95Ms": 86,
+  "framesLate": 150,
+  "longTasks": 0,
+  "typingMedianMs": 268,
+  "typing": [
+    219,
+    339,
+    274,
+    268,
+    128
+  ],
+  "mainThreadCpuPct": null,
+  "rendererCpuPct": null,
+  "gpuCpuPct": null,
+  "rendererPssMb": null,
+  "rendererPssGcMb": null,
+  "memAtMs": 17917,
+  "holdMs": null,
+  "rendererPssHoldMb": null,
+  "rendererPssHoldGcMb": null,
+  "recoveryMs": 4191,
+  "dataGapT3S": 0,
+  "dataGapOthersS": 0,
+  "categories": [
+    {
+      "category": "raw · canvas",
+      "slots": 16,
+      "workMsPerSec": 57.4,
+      "applyMsPerSec": 0,
+      "updatesPerSec": 144
+    },
+    {
+      "category": "raw · dom",
+      "slots": 8,
+      "workMsPerSec": 0,
+      "applyMsPerSec": 1.09217999126256,
+      "updatesPerSec": 36
+    },
+    {
+      "category": "filtered · dom",
+      "slots": 16,
+      "workMsPerSec": 0,
+      "applyMsPerSec": 0,
+      "updatesPerSec": 0
+    },
+    {
+      "category": "aggregated · canvas",
+      "slots": 8,
+      "workMsPerSec": 20,
+      "applyMsPerSec": 0,
+      "updatesPerSec": 85
+    },
+    {
+      "category": "aggregated · dom",
+      "slots": 16,
+      "workMsPerSec": 0.2,
+      "applyMsPerSec": 0.218435998252512,
+      "updatesPerSec": 9
+    },
+    {
+      "category": "combined · canvas",
+      "slots": 2,
+      "workMsPerSec": 1.4,
+      "applyMsPerSec": 0,
+      "updatesPerSec": 2
+    },
+    {
+      "category": "combined · dom",
+      "slots": 6,
+      "workMsPerSec": 0.2,
+      "applyMsPerSec": 0.873743993010048,
+      "updatesPerSec": 5
+    },
+    {
+      "category": "engines",
+      "slots": 25,
+      "workMsPerSec": 30.6,
+      "applyMsPerSec": 0,
+      "updatesPerSec": 0
+    }
+  ],
+  "crossOriginIsolated": false,
+  "inspect": {
+    "open": false,
+    "messages": {},
+    "memoryFigures": 0,
+    "ringEvents": 200,
+    "ringJsonBytes": 15714
+  },
+  "ringJsonKb": 15.3,
+  "bundle": "185 KB"
+}
