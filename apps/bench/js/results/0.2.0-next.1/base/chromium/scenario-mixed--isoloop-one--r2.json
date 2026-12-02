@@ -1,0 +1,179 @@
+{
+  "engine": "chromium",
+  "browserVersion": "158.0.8127.18",
+  "round": 2,
+  "started": "2026-12-02T00:45:00.486Z",
+  "job": {
+    "key": "scenario-mixed",
+    "tier": "scenario",
+    "workloads": [
+      "sort-typed-1m",
+      "structured-clone-5mb",
+      "map-get-set",
+      "set-add-has-delete",
+      "array-push-pop-indexof",
+      "object-read-write",
+      "small-filter-map"
+    ],
+    "copies": "sort-typed-1m,structured-clone-5mb,map-get-set,set-add-has-delete,array-push-pop-indexof,object-read-write,small-filter-map,map-get-set",
+    "n": 8,
+    "placement": "isoloop-one",
+    "warmMs": 30000,
+    "windowMs": 120000
+  },
+  "profile": "base",
+  "maxWorkers": 4,
+  "state": "done",
+  "result": {
+    "placement": "isoloop-one",
+    "window": {
+      "startAt": 1796172331122.1,
+      "endAt": 1796172451122.1
+    },
+    "copies": [
+      {
+        "id": "c1-sort-typed-1m",
+        "workload": "sort-typed-1m",
+        "seed": 1,
+        "batch": 1,
+        "result": {
+          "ops": 180,
+          "opsPerMin": 90,
+          "opP50Us": 211400.146484375,
+          "opP95Us": 212599.853515625,
+          "batches": 180,
+          "checksum": 499989693.2858974
+        },
+        "lives": 1
+      },
+      {
+        "id": "c2-structured-clone-5mb",
+        "workload": "structured-clone-5mb",
+        "seed": 2,
+        "batch": 1,
+        "result": {
+          "ops": 180,
+          "opsPerMin": 90,
+          "opP50Us": 143199.951171875,
+          "opP95Us": 186400.146484375,
+          "batches": 180,
+          "checksum": 20008.745700400323
+        },
+        "lives": 1
+      },
+      {
+        "id": "c3-map-get-set",
+        "workload": "map-get-set",
+        "seed": 3,
+        "batch": 531,
+        "result": {
+          "ops": 5881356,
+          "opsPerMin": 2940678,
+          "opP50Us": 1.5066832921374764,
+          "opP95Us": 1.6951911193502824,
+          "batches": 11076,
+          "checksum": 53048508
+        },
+        "lives": 1
+      },
+      {
+        "id": "c4-set-add-has-delete",
+        "workload": "set-add-has-delete",
+        "seed": 4,
+        "batch": 200,
+        "result": {
+          "ops": 1888800,
+          "opsPerMin": 944400,
+          "opP50Us": 5,
+          "opP95Us": 5.499267578125,
+          "batches": 9444,
+          "checksum": 1025
+        },
+        "lives": 1
+      },
+      {
+        "id": "c5-array-push-pop-indexof",
+        "workload": "array-push-pop-indexof",
+        "seed": 5,
+        "batch": 1142,
+        "result": {
+          "ops": 16198128,
+          "opsPerMin": 8099064,
+          "opP50Us": 0.525479558887916,
+          "opP95Us": 0.613130746497373,
+          "batches": 14184,
+          "checksum": 3195
+        },
+        "lives": 1
+      },
+      {
+        "id": "c6-object-read-write",
+        "workload": "object-read-write",
+        "seed": 6,
+        "batch": 408,
+        "result": {
+          "ops": 4317048,
+          "opsPerMin": 2158524,
+          "opP50Us": 2.205642999387255,
+          "opP95Us": 2.206241383272059,
+          "batches": 10581,
+          "checksum": 26359
+        },
+        "lives": 1
+      },
+      {
+        "id": "c7-small-filter-map",
+        "workload": "small-filter-map",
+        "seed": 7,
+        "batch": 553,
+        "result": {
+          "ops": 5937561,
+          "opsPerMin": 2968780.5,
+          "opP50Us": 1.4467429080018084,
+          "opP95Us": 1.6277513279837252,
+          "batches": 10737,
+          "checksum": 47732
+        },
+        "lives": 1
+      },
+      {
+        "id": "c8-map-get-set",
+        "workload": "map-get-set",
+        "seed": 8,
+        "batch": 531,
+        "result": {
+          "ops": 5850558,
+          "opsPerMin": 2925279,
+          "opP50Us": 1.5066832921374764,
+          "opP95Us": 1.6951911193502824,
+          "batches": 11018,
+          "checksum": 55028247
+        },
+        "lives": 1
+      }
+    ],
+    "totalOpsPerMin": 20036905.5,
+    "checksumsMatch": true,
+    "lateness": {
+      "p50Ms": 0,
+      "p95Ms": 0.10009765625,
+      "maxMs": 2.5,
+      "samples": 1200
+    },
+    "events": [],
+    "poolsAtEnd": {
+      "c1-sort-typed-1m": "bench-one",
+      "c2-structured-clone-5mb": "bench-one",
+      "c3-map-get-set": "bench-one",
+      "c4-set-add-has-delete": "bench-one",
+      "c5-array-push-pop-indexof": "bench-one",
+      "c6-object-read-write": "bench-one",
+      "c7-small-filter-map": "bench-one",
+      "c8-map-get-set": "bench-one"
+    },
+    "setupMs": 572.3000001907349,
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.18 Safari/537.36",
+    "hardwareConcurrency": 4
+  },
+  "console": []
+}

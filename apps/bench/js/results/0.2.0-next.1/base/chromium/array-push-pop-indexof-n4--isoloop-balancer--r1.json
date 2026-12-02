@@ -1,0 +1,450 @@
+{
+  "engine": "chromium",
+  "browserVersion": "158.0.8127.18",
+  "round": 1,
+  "started": "2026-12-01T19:31:12.731Z",
+  "job": {
+    "key": "array-push-pop-indexof-n4",
+    "tier": "cheap",
+    "workloads": [
+      "array-push-pop-indexof"
+    ],
+    "copies": "array-push-pop-indexof*4",
+    "n": 4,
+    "placement": "isoloop-balancer",
+    "warmMs": 30000,
+    "windowMs": 60000
+  },
+  "profile": "base",
+  "maxWorkers": 4,
+  "state": "done",
+  "result": {
+    "placement": "isoloop-balancer",
+    "window": {
+      "startAt": 1796153502856.2,
+      "endAt": 1796153562856.2
+    },
+    "copies": [
+      {
+        "id": "c1-array-push-pop-indexof",
+        "workload": "array-push-pop-indexof",
+        "seed": 1,
+        "batch": 1142,
+        "result": {
+          "ops": 71401266,
+          "opsPerMin": 71401266,
+          "opP50Us": 0.7880055549474606,
+          "opP95Us": 0.8756567425569177,
+          "batches": 62523,
+          "checksum": 3195
+        },
+        "lives": 5
+      },
+      {
+        "id": "c2-array-push-pop-indexof",
+        "workload": "array-push-pop-indexof",
+        "seed": 2,
+        "batch": 1142,
+        "result": {
+          "ops": 79884042,
+          "opsPerMin": 79884042,
+          "opP50Us": 0.7003543673380035,
+          "opP95Us": 0.8756567425569177,
+          "batches": 64349,
+          "checksum": 3195
+        },
+        "lives": 5
+      },
+      {
+        "id": "c3-array-push-pop-indexof",
+        "workload": "array-push-pop-indexof",
+        "seed": 3,
+        "batch": 1142,
+        "result": {
+          "ops": 81546794,
+          "opsPerMin": 81546794,
+          "opP50Us": 0.613130746497373,
+          "opP95Us": 0.8756567425569177,
+          "batches": 64950,
+          "checksum": 3195
+        },
+        "lives": 6
+      },
+      {
+        "id": "c4-array-push-pop-indexof",
+        "workload": "array-push-pop-indexof",
+        "seed": 4,
+        "batch": 1142,
+        "result": {
+          "ops": 80380812,
+          "opsPerMin": 80380812,
+          "opP50Us": 0.613130746497373,
+          "opP95Us": 0.8756567425569177,
+          "batches": 64194,
+          "checksum": 3195
+        },
+        "lives": 5
+      }
+    ],
+    "totalOpsPerMin": 313212914,
+    "checksumsMatch": true,
+    "lateness": {
+      "p50Ms": 0,
+      "p95Ms": 1.5,
+      "maxMs": 3.39990234375,
+      "samples": 600
+    },
+    "events": [
+      {
+        "at": -28887.2998046875,
+        "kind": "move",
+        "id": "c1-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-2",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -28887,
+        "kind": "move",
+        "id": "c2-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-2",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -28655.7998046875,
+        "kind": "arrived",
+        "id": "c1-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-2",
+          "costMs": 433.5
+        }
+      },
+      {
+        "at": -28655.7998046875,
+        "kind": "arrived",
+        "id": "c2-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-2",
+          "costMs": 433.19999980926514
+        }
+      },
+      {
+        "at": -28533.2998046875,
+        "kind": "move",
+        "id": "c3-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-3",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -28351.5,
+        "kind": "arrived",
+        "id": "c3-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-3",
+          "costMs": 435.09999990463257
+        }
+      },
+      {
+        "at": -28151.199951171875,
+        "kind": "move",
+        "id": "c1-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-quarantine-2",
+          "to": "balancer-quarantine-4",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -27955.89990234375,
+        "kind": "arrived",
+        "id": "c1-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-quarantine-2",
+          "to": "balancer-quarantine-4",
+          "costMs": 296.2000002861023
+        }
+      },
+      {
+        "at": -26522.5,
+        "kind": "move",
+        "id": "c4-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-1",
+          "reason": "measured"
+        }
+      },
+      {
+        "at": -26339.199951171875,
+        "kind": "arrived",
+        "id": "c4-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-1",
+          "costMs": 206.69999980926514
+        }
+      },
+      {
+        "at": -25544,
+        "kind": "move",
+        "id": "c2-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-quarantine-2",
+          "to": "balancer-1",
+          "reason": "measured"
+        }
+      },
+      {
+        "at": -25530.2998046875,
+        "kind": "move",
+        "id": "c3-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-quarantine-3",
+          "to": "balancer-1",
+          "reason": "measured"
+        }
+      },
+      {
+        "at": -25380.2998046875,
+        "kind": "arrived",
+        "id": "c2-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-quarantine-2",
+          "to": "balancer-1",
+          "costMs": 166.69999980926514
+        }
+      },
+      {
+        "at": -25380.2998046875,
+        "kind": "arrived",
+        "id": "c3-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-quarantine-3",
+          "to": "balancer-1",
+          "costMs": 166.59999990463257
+        }
+      },
+      {
+        "at": -25227.5,
+        "kind": "move",
+        "id": "c2-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-2",
+          "reason": "spike"
+        }
+      },
+      {
+        "at": -25047.599853515625,
+        "kind": "arrived",
+        "id": "c2-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-2",
+          "costMs": 332.5
+        }
+      },
+      {
+        "at": -25028.099853515625,
+        "kind": "move",
+        "id": "c1-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-quarantine-4",
+          "to": "balancer-1",
+          "reason": "measured"
+        }
+      },
+      {
+        "at": -24873.7998046875,
+        "kind": "arrived",
+        "id": "c1-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-quarantine-4",
+          "to": "balancer-1",
+          "costMs": 173.09999990463257
+        }
+      },
+      {
+        "at": -24116.199951171875,
+        "kind": "move",
+        "id": "c3-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-1",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -24116.099853515625,
+        "kind": "move",
+        "id": "c1-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-1",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -23934.39990234375,
+        "kind": "arrived",
+        "id": "c3-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-1",
+          "costMs": 434.69999980926514
+        }
+      },
+      {
+        "at": -23934.2998046875,
+        "kind": "arrived",
+        "id": "c1-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-1",
+          "costMs": 434.90000009536743
+        }
+      },
+      {
+        "at": -20920.599853515625,
+        "kind": "move",
+        "id": "c3-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-1",
+          "reason": "measured"
+        }
+      },
+      {
+        "at": -20898.2998046875,
+        "kind": "arrived",
+        "id": "c3-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-1",
+          "costMs": 148.69999980926514
+        }
+      },
+      {
+        "at": -16059.599853515625,
+        "kind": "move",
+        "id": "c4-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-3",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -15869.7998046875,
+        "kind": "arrived",
+        "id": "c4-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-3",
+          "costMs": 240.19999980926514
+        }
+      },
+      {
+        "at": 4954.300048828125,
+        "kind": "move",
+        "id": "c2-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-quarantine-2",
+          "to": "balancer-1",
+          "reason": "steady"
+        }
+      },
+      {
+        "at": 5114.10009765625,
+        "kind": "arrived",
+        "id": "c2-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-quarantine-2",
+          "to": "balancer-1",
+          "costMs": 161
+        }
+      },
+      {
+        "at": 5165.2001953125,
+        "kind": "move",
+        "id": "c3-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-2",
+          "reason": "spike"
+        }
+      },
+      {
+        "at": 5355.300048828125,
+        "kind": "arrived",
+        "id": "c3-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-2",
+          "costMs": 241.09999990463257
+        }
+      },
+      {
+        "at": 5493.7001953125,
+        "kind": "move",
+        "id": "c4-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-quarantine-3",
+          "to": "balancer-1",
+          "reason": "measured"
+        }
+      },
+      {
+        "at": 5531.400146484375,
+        "kind": "arrived",
+        "id": "c4-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-quarantine-3",
+          "to": "balancer-1",
+          "costMs": 78.5
+        }
+      },
+      {
+        "at": 5888,
+        "kind": "move",
+        "id": "c4-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-3",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": 6078.60009765625,
+        "kind": "arrived",
+        "id": "c4-array-push-pop-indexof",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-3",
+          "costMs": 342.90000009536743
+        }
+      }
+    ],
+    "poolsAtEnd": {
+      "c1-array-push-pop-indexof": "balancer-quarantine-1",
+      "c2-array-push-pop-indexof": "balancer-1",
+      "c3-array-push-pop-indexof": "balancer-quarantine-2",
+      "c4-array-push-pop-indexof": "balancer-quarantine-3"
+    },
+    "setupMs": 64.5,
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.18 Safari/537.36",
+    "hardwareConcurrency": 4
+  },
+  "console": []
+}

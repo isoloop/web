@@ -1,0 +1,179 @@
+{
+  "engine": "chromium",
+  "browserVersion": "158.0.8127.18",
+  "round": 3,
+  "started": "2026-12-02T03:42:05.503Z",
+  "job": {
+    "key": "scenario-mixed",
+    "tier": "scenario",
+    "workloads": [
+      "sort-typed-1m",
+      "structured-clone-5mb",
+      "map-get-set",
+      "set-add-has-delete",
+      "array-push-pop-indexof",
+      "object-read-write",
+      "small-filter-map"
+    ],
+    "copies": "sort-typed-1m,structured-clone-5mb,map-get-set,set-add-has-delete,array-push-pop-indexof,object-read-write,small-filter-map,map-get-set",
+    "n": 8,
+    "placement": "isoloop-own",
+    "warmMs": 30000,
+    "windowMs": 120000
+  },
+  "profile": "base",
+  "maxWorkers": 4,
+  "state": "done",
+  "result": {
+    "placement": "isoloop-own",
+    "window": {
+      "startAt": 1796182955922.9001,
+      "endAt": 1796183075922.9001
+    },
+    "copies": [
+      {
+        "id": "c1-sort-typed-1m",
+        "workload": "sort-typed-1m",
+        "seed": 1,
+        "batch": 1,
+        "result": {
+          "ops": 296,
+          "opsPerMin": 148,
+          "opP50Us": 402599.853515625,
+          "opP95Us": 436500,
+          "batches": 296,
+          "checksum": 499989693.2858974
+        },
+        "lives": 1
+      },
+      {
+        "id": "c2-structured-clone-5mb",
+        "workload": "structured-clone-5mb",
+        "seed": 2,
+        "batch": 1,
+        "result": {
+          "ops": 382,
+          "opsPerMin": 191,
+          "opP50Us": 303399.90234375,
+          "opP95Us": 391700.1953125,
+          "batches": 382,
+          "checksum": 20008.745700400323
+        },
+        "lives": 1
+      },
+      {
+        "id": "c3-map-get-set",
+        "workload": "map-get-set",
+        "seed": 3,
+        "batch": 531,
+        "result": {
+          "ops": 36974592,
+          "opsPerMin": 18487296,
+          "opP50Us": 1.5066832921374764,
+          "opP95Us": 7.532956685499058,
+          "batches": 69632,
+          "checksum": 53048508
+        },
+        "lives": 1
+      },
+      {
+        "id": "c4-set-add-has-delete",
+        "workload": "set-add-has-delete",
+        "seed": 4,
+        "batch": 200,
+        "result": {
+          "ops": 11936400,
+          "opsPerMin": 5968200,
+          "opP50Us": 5,
+          "opP95Us": 22.5,
+          "batches": 59682,
+          "checksum": 1025
+        },
+        "lives": 1
+      },
+      {
+        "id": "c5-array-push-pop-indexof",
+        "workload": "array-push-pop-indexof",
+        "seed": 5,
+        "batch": 1142,
+        "result": {
+          "ops": 75716884,
+          "opsPerMin": 37858442,
+          "opP50Us": 0.7882193383318739,
+          "opP95Us": 3.590278157837128,
+          "batches": 66302,
+          "checksum": 3195
+        },
+        "lives": 1
+      },
+      {
+        "id": "c6-object-read-write",
+        "workload": "object-read-write",
+        "seed": 6,
+        "batch": 408,
+        "result": {
+          "ops": 27436368,
+          "opsPerMin": 13718184,
+          "opP50Us": 2.205642999387255,
+          "opP95Us": 10.538736979166666,
+          "batches": 67246,
+          "checksum": 26359
+        },
+        "lives": 1
+      },
+      {
+        "id": "c7-small-filter-map",
+        "workload": "small-filter-map",
+        "seed": 7,
+        "batch": 553,
+        "result": {
+          "ops": 72153781,
+          "opsPerMin": 36076890.5,
+          "opP50Us": 0.7235921959764918,
+          "opP95Us": 6.329113924050633,
+          "batches": 130477,
+          "checksum": 47732
+        },
+        "lives": 1
+      },
+      {
+        "id": "c8-map-get-set",
+        "workload": "map-get-set",
+        "seed": 8,
+        "batch": 531,
+        "result": {
+          "ops": 36711216,
+          "opsPerMin": 18355608,
+          "opP50Us": 1.5066832921374764,
+          "opP95Us": 7.721004737523541,
+          "batches": 69136,
+          "checksum": 55028247
+        },
+        "lives": 1
+      }
+    ],
+    "totalOpsPerMin": 130464959.5,
+    "checksumsMatch": true,
+    "lateness": {
+      "p50Ms": 0,
+      "p95Ms": 2.599853515625,
+      "maxMs": 6.699951171875,
+      "samples": 1200
+    },
+    "events": [],
+    "poolsAtEnd": {
+      "c1-sort-typed-1m": "c1-sort-typed-1m",
+      "c2-structured-clone-5mb": "c2-structured-clone-5mb",
+      "c3-map-get-set": "c3-map-get-set",
+      "c4-set-add-has-delete": "c4-set-add-has-delete",
+      "c5-array-push-pop-indexof": "c5-array-push-pop-indexof",
+      "c6-object-read-write": "c6-object-read-write",
+      "c7-small-filter-map": "c7-small-filter-map",
+      "c8-map-get-set": "c8-map-get-set"
+    },
+    "setupMs": 354.7999997138977,
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.18 Safari/537.36",
+    "hardwareConcurrency": 4
+  },
+  "console": []
+}
