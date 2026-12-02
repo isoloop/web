@@ -76,3 +76,9 @@ docker run --rm --init --cpuset-cpus=2,4,6,8 --shm-size=2g \
 | `ADAPTED.md` | only when a codemod changed the bench for this release |
 
 In the summary, Δ is B − A within each round and its median over the rounds. A difference in a % figure is in points. Durations from 1000 ms are in seconds.
+
+## For the next generation
+
+Changes decided between generations, made at the next one (1.0):
+
+- **Time recovery inside the page.** The runner reads three widgets every 50 ms from Playwright to time recovery after the block. On Firefox that keeps the main thread busy, and since isoloop 62713d1 the heartbeat kill leaves that time out, so it comes about 400 ms later (isoloop/isoloop#552). A page-side observer that records when the data is fresh again removes the load. Run the last release again on the new code before comparing.
