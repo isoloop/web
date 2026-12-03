@@ -297,15 +297,15 @@ describe('the pages', () => {
     expect(html).not.toContain('ui-delta-table');
     expect(html.match(/<figure class="ui-chart"/g)).toHaveLength(4);
     for (const words of [
-      '54 points lower, better',
-      '18 ms lower, within the spread',
-      '19 points higher, worse',
-      '46 MB higher, worse',
+      '53 points lower, better',
+      '28 ms lower, within the spread',
+      '15 points higher, worse',
+      '49 MB higher, worse',
     ]) {
       expect(html).toContain(words);
     }
     expect(html).toContain(
-      'Measured on plant-bench at <code>@isoloop/*@0.1.0</code>, 24 November 2026, on 4 cores fixed at 2.0 GHz.',
+      'Measured on plant-bench at <code>@isoloop/*@0.2.0-next.1</code>, 2 December 2026, on 4 cores fixed at 2.0 GHz.',
     );
     expect(html).toContain('href="/benchmarks/"');
     expect(html).toContain('Isoloop matched</th>');

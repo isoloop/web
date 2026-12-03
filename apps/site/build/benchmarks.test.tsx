@@ -42,11 +42,11 @@ const shift = (p: PairFigure): PairFigure =>
     : p;
 
 describe('loadBenchmarks', () => {
-  it('reads the runs the site shows today, plant-bench at 0.1.0 on the 4-core machine, after plant at next.b8ffdcf', () => {
+  it('reads the runs the site shows today, plant-bench at 0.1.0 and 0.2.0-next.1 on the 4-core machine, after plant at next.b8ffdcf', () => {
     const b = loadBenchmarks(manifest, repo);
-    expect(b.runs.map((r) => r.version)).toEqual(['0.0.0-next.b8ffdcf', '0.1.0']);
+    expect(b.runs.map((r) => r.version)).toEqual(['0.0.0-next.b8ffdcf', '0.1.0', '0.2.0-next.1']);
     expect(b.latest.name).toBe('plant-bench');
-    expect(b.latest.date).toBe('2026-11-24');
+    expect(b.latest.date).toBe('2026-12-02');
     expect(cpuCount(b.latest.environment.machine.cpus)).toBe(4);
     expect(b.latest.environment.machine.clock).toBe('2.0 GHz');
     // matched against native + workers, Chromium at 5 kHz: typing's paired Δ.
@@ -57,7 +57,7 @@ describe('loadBenchmarks', () => {
         p.b === 'isoloop:matched' &&
         p.figure === 'typingMedianMs',
     );
-    expect(typing).toMatchObject({ aMedian: 58, bMedian: 41, delta: -18 });
+    expect(typing).toMatchObject({ aMedian: 65, bMedian: 40, delta: -28 });
   });
 
   it('leaves a withheld engine off the site, figures and browser version both', () => {
@@ -89,7 +89,7 @@ describe('loadBenchmarks', () => {
   });
 });
 
-// The home page's four figures: plant-bench's results/0.1.0 summary.md, Chromium
+// The home page's four figures: plant-bench's results/0.2.0-next.1 summary.md, Chromium
 // at 5 kHz, native-workers (A) against isoloop:matched (B).
 describe('figure', () => {
   const { latest } = loadBenchmarks(manifest, repo);
@@ -100,10 +100,10 @@ describe('figure', () => {
   };
 
   it('gives the landing page’s four figures, with the paired Δ', () => {
-    expect(at('mainThreadCpuPct')).toEqual([78, 24, -54]);
-    expect(at('typingMedianMs')).toEqual([58, 41, -18]);
-    expect(at('rendererCpuPct')).toEqual([97, 112, 19]);
-    expect(at('rendererPssGcMb')).toEqual([227, 272, 46]);
+    expect(at('mainThreadCpuPct')).toEqual([78, 25, -53]);
+    expect(at('typingMedianMs')).toEqual([65, 40, -28]);
+    expect(at('rendererCpuPct')).toEqual([96, 111, 15]);
+    expect(at('rendererPssGcMb')).toEqual([227, 273, 49]);
   });
 
   it('names a figure the run doesn’t have', () => {
@@ -144,7 +144,7 @@ describe('/benchmarks/', () => {
 
   it('labels the figures with what they were measured on', () => {
     expect(page(b)).toContain(
-      'Measured on plant-bench at <code>@isoloop/*@0.1.0</code>, 24 November 2026, on 4 cores fixed at 2.0 GHz.',
+      'Measured on plant-bench at <code>@isoloop/*@0.2.0-next.1</code>, 2 December 2026, on 4 cores fixed at 2.0 GHz.',
     );
   });
 
@@ -156,44 +156,53 @@ describe('/benchmarks/', () => {
     expect(html).not.toContain(b.latest.environment.machine.cpu);
     expect(html).not.toMatch(/\b(AMD|Intel)\b/);
     expect(html).toContain(
-      '<a href="https://github.com/isoloop/web/blob/main/apps/bench/plant/results/0.1.0/environment.json">the machine and versions</a>',
+      '<a href="https://github.com/isoloop/web/blob/main/apps/bench/plant/results/0.2.0-next.1/environment.json">the machine and versions</a>',
     );
   });
 
   it('opens with what we found, then the charts with the measured paired Δ', () => {
     const html = page(b);
     expect(html.indexOf('id="found"')).toBeLessThan(html.indexOf('id="figures"'));
-    expect(html).toContain('typing, 32 ms lower');
-    expect(html).toContain('main thread busy, 54 points lower');
+    expect(html).toContain('typing, 55 ms lower');
+    expect(html).toContain('main thread busy, 53 points lower');
     expect(html).toContain('Main thread busy');
     expect(html).not.toContain('Main-thread busy');
-    expect(html).toContain('32 ms lower, better');
+    expect(html).toContain('55 ms lower, better');
     expect(html).not.toContain('17 ms lower');
     // Typing and all 72 widgets for matched: the rounds disagree, so neither better nor worse.
-    expect(html).toContain('18 ms lower, within the spread');
-    expect(html).toContain('787 ms lower, within the spread');
+    expect(html).toContain('28 ms lower, within the spread');
+    expect(html).toContain('741 ms lower, within the spread');
     expect(html).toContain('Isoloop matched, within the spread');
   });
 
   it('folds the full tables under the charts, signed, in seconds from 1000 ms', () => {
     const html = page(b);
     expect(html).toMatch(/<details class="docs-fold bench-fold">/);
-    expect(html).toContain('<td>−18 ms</td><td>−40 ms to +1 ms</td>');
+    expect(html).toContain('<td>−28 ms</td><td>−62 ms to +9 ms</td>');
     expect(html).toContain('<td>2.3 s</td><td>1.5 s</td>');
   });
 
   it('hides the history until there are two runs of the same build, then flags a change beyond the spread', () => {
     // plant at next.b8ffdcf is another build, so 0.1.0 alone has no history; it stays under Raw results.
-    expect(page(b)).not.toContain('id="history"');
-    expect(page(b)).not.toContain('href="#history"');
+    const first = { runs: b.runs.slice(0, 2), latest: b.runs[1]! };
+    expect(page(first)).not.toContain('id="history"');
+    expect(page(first)).not.toContain('href="#history"');
     expect(page(b)).toContain('plant at 0.0.0-next.b8ffdcf, 2026-11-13');
+    // plant-bench at 0.1.0 and 0.2.0-next.1: the history shows both.
+    const shown = page(b);
+    expect(shown).toContain('id="history"');
+    const across = shown.slice(shown.indexOf('id="history"'), shown.indexOf('id="method"'));
+    expect(across).toContain('0.1.0');
+    expect(across).toContain('0.2.0-next.1');
+    expect(across).not.toContain('b8ffdcf');
+    // A made-up 0.2.0 after 0.1.0, with typing moved beyond 0.1.0's spread.
     const next: BenchRun = {
-      ...b.latest,
+      ...first.latest,
       name: 'plant-bench',
       version: '0.2.0',
-      pairs: b.latest.pairs.map(shift),
+      pairs: first.latest.pairs.map(shift),
     };
-    const html = page({ runs: [...b.runs, next], latest: next });
+    const html = page({ runs: [...first.runs, next], latest: next });
     expect(html).toContain('id="history"');
     const history = html.slice(html.indexOf('id="history"'), html.indexOf('id="method"'));
     expect(history).toContain('0.1.0');
