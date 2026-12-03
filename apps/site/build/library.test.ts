@@ -1,5 +1,5 @@
 // ensureLibrary against a local repo standing in for isoloop/isoloop: the
-// pinned LIBRARY_PATHS (diagrams, guides and API pages) land on disk, and only those.
+// pinned LIBRARY_PATHS (diagrams, guides, API pages, ADRs and the rules registry) land on disk, and only those.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -69,13 +69,21 @@ describe('libraryVersion', () => {
 });
 
 describe('ensureLibrary', () => {
-  it('checks out the diagrams, the guides and the API pages at the pin, and nothing else', () => {
-    expect(LIBRARY_PATHS).toEqual(['docs/diagrams', 'docs/guide', 'docs/api']);
+  it('checks out the diagrams, the guides, the API pages, the ADRs and the registry at the pin, and nothing else', () => {
+    expect(LIBRARY_PATHS).toEqual([
+      'docs/diagrams',
+      'docs/guide',
+      'docs/api',
+      'docs/adr',
+      '.archeion',
+    ]);
     const lib = library({
       'docs/diagrams/a.json': '{}',
       'docs/guide/hosting.md': '# Hosting\n',
       'docs/api/host.md': '# @isoloop/host\n',
       'docs/adr/0001.md': '# ADR\n',
+      '.archeion/archeion.json': '{}',
+      'docs/plans/x.md': '# Plan\n',
       'packages/host/package.json': '{}',
     });
     const s = site(lib.sha);
@@ -84,7 +92,9 @@ describe('ensureLibrary', () => {
     expect(existsSync(join(diagrams, 'a.json'))).toBe(true);
     expect(existsSync(join(guidesDir(s), 'hosting.md'))).toBe(true);
     expect(existsSync(join(apiDir(s), 'host.md'))).toBe(true);
-    expect(existsSync(join(libraryDir(s), 'docs', 'adr'))).toBe(false);
+    expect(existsSync(join(libraryDir(s), 'docs', 'adr', '0001.md'))).toBe(true);
+    expect(existsSync(join(libraryDir(s), '.archeion', 'archeion.json'))).toBe(true);
+    expect(existsSync(join(libraryDir(s), 'docs', 'plans'))).toBe(false);
     expect(existsSync(join(libraryDir(s), 'packages'))).toBe(false);
   });
 
@@ -93,6 +103,8 @@ describe('ensureLibrary', () => {
       'docs/diagrams/a.json': '{}',
       'docs/guide/pools.md': '# Pools\n',
       'docs/api/host.md': '# @isoloop/host\n',
+      'docs/adr/0001.md': '# ADR\n',
+      '.archeion/archeion.json': '{}',
     });
     const s = site(lib.sha);
     ensureLibrary(s, lib.url);
@@ -118,6 +130,8 @@ describe('ensureLibrary', () => {
       'docs/diagrams/a.json': '{}',
       'docs/guide/hosting.md': '# Hosting\n',
       'docs/api/host.md': '# @isoloop/host\n',
+      'docs/adr/0001.md': '# ADR\n',
+      '.archeion/archeion.json': '{}',
     });
     git(lib.url, 'checkout', '--quiet', '-b', 'release/0.1');
     write(lib.url, 'docs/guide/patch.md', '# Patch\n');
