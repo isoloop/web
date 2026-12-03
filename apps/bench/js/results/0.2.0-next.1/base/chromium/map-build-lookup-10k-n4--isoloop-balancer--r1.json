@@ -1,0 +1,390 @@
+{
+  "engine": "chromium",
+  "browserVersion": "158.0.8127.18",
+  "round": 1,
+  "started": "2026-12-01T20:29:58.030Z",
+  "job": {
+    "key": "map-build-lookup-10k-n4",
+    "tier": "regular",
+    "workloads": [
+      "map-build-lookup-10k"
+    ],
+    "copies": "map-build-lookup-10k*4",
+    "n": 4,
+    "placement": "isoloop-balancer",
+    "warmMs": 30000,
+    "windowMs": 60000
+  },
+  "profile": "base",
+  "maxWorkers": 4,
+  "state": "done",
+  "result": {
+    "placement": "isoloop-balancer",
+    "window": {
+      "startAt": 1796157028185.3,
+      "endAt": 1796157088185.3
+    },
+    "copies": [
+      {
+        "id": "c1-map-build-lookup-10k",
+        "workload": "map-build-lookup-10k",
+        "seed": 1,
+        "batch": 1,
+        "result": {
+          "ops": 59935,
+          "opsPerMin": 59935,
+          "opP50Us": 899.90234375,
+          "opP95Us": 1100.09765625,
+          "batches": 59935,
+          "checksum": 49995000
+        },
+        "lives": 6
+      },
+      {
+        "id": "c2-map-build-lookup-10k",
+        "workload": "map-build-lookup-10k",
+        "seed": 2,
+        "batch": 1,
+        "result": {
+          "ops": 60088,
+          "opsPerMin": 60088,
+          "opP50Us": 899.90234375,
+          "opP95Us": 1100.09765625,
+          "batches": 60088,
+          "checksum": 49995000
+        },
+        "lives": 4
+      },
+      {
+        "id": "c3-map-build-lookup-10k",
+        "workload": "map-build-lookup-10k",
+        "seed": 3,
+        "batch": 1,
+        "result": {
+          "ops": 60261,
+          "opsPerMin": 60261,
+          "opP50Us": 899.90234375,
+          "opP95Us": 1100.09765625,
+          "batches": 60261,
+          "checksum": 49995000
+        },
+        "lives": 5
+      },
+      {
+        "id": "c4-map-build-lookup-10k",
+        "workload": "map-build-lookup-10k",
+        "seed": 4,
+        "batch": 1,
+        "result": {
+          "ops": 60234,
+          "opsPerMin": 60234,
+          "opP50Us": 899.90234375,
+          "opP95Us": 1100.09765625,
+          "batches": 60234,
+          "checksum": 49995000
+        },
+        "lives": 2
+      }
+    ],
+    "totalOpsPerMin": 240518,
+    "checksumsMatch": true,
+    "lateness": {
+      "p50Ms": 0,
+      "p95Ms": 2.5,
+      "maxMs": 3.5,
+      "samples": 600
+    },
+    "events": [
+      {
+        "at": -28935,
+        "kind": "move",
+        "id": "c1-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-2",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -28934.800048828125,
+        "kind": "move",
+        "id": "c2-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-2",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -28666.699951171875,
+        "kind": "arrived",
+        "id": "c1-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-2",
+          "costMs": 469.09999990463257
+        }
+      },
+      {
+        "at": -28666.60009765625,
+        "kind": "arrived",
+        "id": "c2-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-2",
+          "costMs": 469.1000003814697
+        }
+      },
+      {
+        "at": -28631.800048828125,
+        "kind": "move",
+        "id": "c3-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-3",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -28438.39990234375,
+        "kind": "arrived",
+        "id": "c3-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-3",
+          "costMs": 395.80000019073486
+        }
+      },
+      {
+        "at": -26556.5,
+        "kind": "move",
+        "id": "c4-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-1",
+          "reason": "measured"
+        }
+      },
+      {
+        "at": -26368.10009765625,
+        "kind": "arrived",
+        "id": "c4-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-1",
+          "costMs": 208.2000002861023
+        }
+      },
+      {
+        "at": -25553.60009765625,
+        "kind": "move",
+        "id": "c3-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-quarantine-3",
+          "to": "balancer-1",
+          "reason": "measured"
+        }
+      },
+      {
+        "at": -25534.300048828125,
+        "kind": "move",
+        "id": "c1-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-quarantine-2",
+          "to": "balancer-1",
+          "reason": "measured"
+        }
+      },
+      {
+        "at": -25506.5,
+        "kind": "arrived",
+        "id": "c3-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-quarantine-3",
+          "to": "balancer-1",
+          "costMs": 69.2000002861023
+        }
+      },
+      {
+        "at": -25506.5,
+        "kind": "arrived",
+        "id": "c1-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-quarantine-2",
+          "to": "balancer-1",
+          "costMs": 69.80000019073486
+        }
+      },
+      {
+        "at": -25483.699951171875,
+        "kind": "move",
+        "id": "c2-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-quarantine-2",
+          "to": "balancer-1",
+          "reason": "measured"
+        }
+      },
+      {
+        "at": -25238,
+        "kind": "arrived",
+        "id": "c2-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-quarantine-2",
+          "to": "balancer-1",
+          "costMs": 337.7000002861023
+        }
+      },
+      {
+        "at": -24775.39990234375,
+        "kind": "move",
+        "id": "c3-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-1",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -24775.199951171875,
+        "kind": "move",
+        "id": "c1-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-1",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -24573.10009765625,
+        "kind": "move",
+        "id": "c2-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-1",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -24529.39990234375,
+        "kind": "arrived",
+        "id": "c3-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-1",
+          "costMs": 448.19999980926514
+        }
+      },
+      {
+        "at": -24529.39990234375,
+        "kind": "arrived",
+        "id": "c1-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-1",
+          "costMs": 448.09999990463257
+        }
+      },
+      {
+        "at": -24529.39990234375,
+        "kind": "arrived",
+        "id": "c2-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-1",
+          "costMs": 195.90000009536743
+        }
+      },
+      {
+        "at": -24217,
+        "kind": "move",
+        "id": "c2-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-2",
+          "reason": "spike"
+        }
+      },
+      {
+        "at": -24030.199951171875,
+        "kind": "arrived",
+        "id": "c2-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-2",
+          "costMs": 295.90000009536743
+        }
+      },
+      {
+        "at": -23711.199951171875,
+        "kind": "move",
+        "id": "c3-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-3",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -23509.39990234375,
+        "kind": "arrived",
+        "id": "c3-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-3",
+          "costMs": 252.30000019073486
+        }
+      },
+      {
+        "at": -21537.800048828125,
+        "kind": "move",
+        "id": "c1-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-1",
+          "reason": "measured"
+        }
+      },
+      {
+        "at": -21524.39990234375,
+        "kind": "arrived",
+        "id": "c1-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-1",
+          "costMs": 52.09999990463257
+        }
+      },
+      {
+        "at": -21163.300048828125,
+        "kind": "move",
+        "id": "c1-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-4",
+          "reason": "spike"
+        }
+      },
+      {
+        "at": -20963,
+        "kind": "arrived",
+        "id": "c1-map-build-lookup-10k",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-4",
+          "costMs": 352.59999990463257
+        }
+      }
+    ],
+    "poolsAtEnd": {
+      "c1-map-build-lookup-10k": "balancer-quarantine-4",
+      "c2-map-build-lookup-10k": "balancer-quarantine-2",
+      "c3-map-build-lookup-10k": "balancer-quarantine-3",
+      "c4-map-build-lookup-10k": "balancer-1"
+    },
+    "setupMs": 95.09999990463257,
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.18 Safari/537.36",
+    "hardwareConcurrency": 4
+  },
+  "console": []
+}

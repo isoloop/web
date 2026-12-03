@@ -1,0 +1,104 @@
+{
+  "engine": "chromium",
+  "browserVersion": "158.0.8127.18",
+  "round": 1,
+  "started": "2026-12-01T20:15:25.746Z",
+  "job": {
+    "key": "filter-map-reduce-10k-n4",
+    "tier": "regular",
+    "workloads": [
+      "filter-map-reduce-10k"
+    ],
+    "copies": "filter-map-reduce-10k*4",
+    "n": 4,
+    "placement": "native-main",
+    "warmMs": 10000,
+    "windowMs": 60000
+  },
+  "profile": "base",
+  "maxWorkers": 4,
+  "state": "done",
+  "result": {
+    "placement": "native-main",
+    "window": {
+      "startAt": 1796156135844.4001,
+      "endAt": 1796156195844.4001
+    },
+    "copies": [
+      {
+        "id": "c1-filter-map-reduce-10k",
+        "workload": "filter-map-reduce-10k",
+        "seed": 1,
+        "batch": 3,
+        "result": {
+          "ops": 42237,
+          "opsPerMin": 42237,
+          "opP50Us": 366.69921875,
+          "opP95Us": 433.349609375,
+          "batches": 14079,
+          "checksum": 99821922
+        },
+        "lives": 1
+      },
+      {
+        "id": "c2-filter-map-reduce-10k",
+        "workload": "filter-map-reduce-10k",
+        "seed": 2,
+        "batch": 3,
+        "result": {
+          "ops": 42174,
+          "opsPerMin": 42174,
+          "opP50Us": 366.69921875,
+          "opP95Us": 433.349609375,
+          "batches": 14058,
+          "checksum": 99590038
+        },
+        "lives": 1
+      },
+      {
+        "id": "c3-filter-map-reduce-10k",
+        "workload": "filter-map-reduce-10k",
+        "seed": 3,
+        "batch": 3,
+        "result": {
+          "ops": 42318,
+          "opsPerMin": 42318,
+          "opP50Us": 366.69921875,
+          "opP95Us": 433.349609375,
+          "batches": 14106,
+          "checksum": 100711516
+        },
+        "lives": 1
+      },
+      {
+        "id": "c4-filter-map-reduce-10k",
+        "workload": "filter-map-reduce-10k",
+        "seed": 4,
+        "batch": 3,
+        "result": {
+          "ops": 42198,
+          "opsPerMin": 42198,
+          "opP50Us": 366.69921875,
+          "opP95Us": 433.349609375,
+          "batches": 14066,
+          "checksum": 99865264
+        },
+        "lives": 1
+      }
+    ],
+    "totalOpsPerMin": 168927,
+    "checksumsMatch": true,
+    "lateness": {
+      "p50Ms": 102.699951171875,
+      "p95Ms": 203.699951171875,
+      "maxMs": 205.7998046875,
+      "samples": 274
+    },
+    "events": [],
+    "poolsAtEnd": {},
+    "setupMs": 38.69999980926514,
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.18 Safari/537.36",
+    "hardwareConcurrency": 4
+  },
+  "console": []
+}

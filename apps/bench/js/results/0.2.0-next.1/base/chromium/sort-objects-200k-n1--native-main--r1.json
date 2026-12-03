@@ -1,0 +1,59 @@
+{
+  "engine": "chromium",
+  "browserVersion": "158.0.8127.18",
+  "round": 1,
+  "started": "2026-12-01T21:11:03.841Z",
+  "job": {
+    "key": "sort-objects-200k-n1",
+    "tier": "heavy",
+    "workloads": [
+      "sort-objects-200k"
+    ],
+    "copies": "sort-objects-200k*1",
+    "n": 1,
+    "placement": "native-main",
+    "warmMs": 10000,
+    "windowMs": 60000
+  },
+  "profile": "base",
+  "maxWorkers": 4,
+  "state": "done",
+  "result": {
+    "placement": "native-main",
+    "window": {
+      "startAt": 1796159474130.5,
+      "endAt": 1796159534130.5
+    },
+    "copies": [
+      {
+        "id": "c1-sort-objects-200k",
+        "workload": "sort-objects-200k",
+        "seed": 1,
+        "batch": 1,
+        "result": {
+          "ops": 418,
+          "opsPerMin": 418,
+          "opP50Us": 138100.09765625,
+          "opP95Us": 142199.951171875,
+          "batches": 418,
+          "checksum": 0.8230891881976277
+        },
+        "lives": 1
+      }
+    ],
+    "totalOpsPerMin": 418,
+    "checksumsMatch": true,
+    "lateness": {
+      "p50Ms": 42.599853515625,
+      "p95Ms": 46.60009765625,
+      "maxMs": 84.2998046875,
+      "samples": 418
+    },
+    "events": [],
+    "poolsAtEnd": {},
+    "setupMs": 229.5,
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.18 Safari/537.36",
+    "hardwareConcurrency": 4
+  },
+  "console": []
+}

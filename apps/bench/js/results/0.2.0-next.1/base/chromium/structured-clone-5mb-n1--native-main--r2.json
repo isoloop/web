@@ -1,0 +1,59 @@
+{
+  "engine": "chromium",
+  "browserVersion": "158.0.8127.18",
+  "round": 2,
+  "started": "2026-12-02T00:27:42.018Z",
+  "job": {
+    "key": "structured-clone-5mb-n1",
+    "tier": "heavy",
+    "workloads": [
+      "structured-clone-5mb"
+    ],
+    "copies": "structured-clone-5mb*1",
+    "n": 1,
+    "placement": "native-main",
+    "warmMs": 10000,
+    "windowMs": 60000
+  },
+  "profile": "base",
+  "maxWorkers": 4,
+  "state": "done",
+  "result": {
+    "placement": "native-main",
+    "window": {
+      "startAt": 1796171272301.0999,
+      "endAt": 1796171332301.0999
+    },
+    "copies": [
+      {
+        "id": "c1-structured-clone-5mb",
+        "workload": "structured-clone-5mb",
+        "seed": 1,
+        "batch": 1,
+        "result": {
+          "ops": 435,
+          "opsPerMin": 435,
+          "opP50Us": 125199.951171875,
+          "opP95Us": 176100.09765625,
+          "batches": 435,
+          "checksum": 20077.93633090332
+        },
+        "lives": 1
+      }
+    ],
+    "totalOpsPerMin": 435,
+    "checksumsMatch": true,
+    "lateness": {
+      "p50Ms": 33.89990234375,
+      "p95Ms": 87.800048828125,
+      "maxMs": 91.699951171875,
+      "samples": 435
+    },
+    "events": [],
+    "poolsAtEnd": {},
+    "setupMs": 224.80000019073486,
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.18 Safari/537.36",
+    "hardwareConcurrency": 4
+  },
+  "console": []
+}

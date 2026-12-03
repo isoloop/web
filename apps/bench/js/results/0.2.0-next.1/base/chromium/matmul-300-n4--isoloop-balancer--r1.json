@@ -1,0 +1,460 @@
+{
+  "engine": "chromium",
+  "browserVersion": "158.0.8127.18",
+  "round": 1,
+  "started": "2026-12-01T21:48:51.913Z",
+  "job": {
+    "key": "matmul-300-n4",
+    "tier": "heavy",
+    "workloads": [
+      "matmul-300"
+    ],
+    "copies": "matmul-300*4",
+    "n": 4,
+    "placement": "isoloop-balancer",
+    "warmMs": 30000,
+    "windowMs": 60000
+  },
+  "profile": "base",
+  "maxWorkers": 4,
+  "state": "done",
+  "result": {
+    "placement": "isoloop-balancer",
+    "window": {
+      "startAt": 1796161762302.5,
+      "endAt": 1796161822302.5
+    },
+    "copies": [
+      {
+        "id": "c1-matmul-300",
+        "workload": "matmul-300",
+        "seed": 1,
+        "batch": 1,
+        "result": {
+          "ops": 1293,
+          "opsPerMin": 1293,
+          "opP50Us": 43899.90234375,
+          "opP95Us": 44100.09765625,
+          "batches": 1293,
+          "checksum": 153.2091253496149
+        },
+        "lives": 4
+      },
+      {
+        "id": "c2-matmul-300",
+        "workload": "matmul-300",
+        "seed": 2,
+        "batch": 1,
+        "result": {
+          "ops": 1267,
+          "opsPerMin": 1267,
+          "opP50Us": 43500,
+          "opP95Us": 43899.90234375,
+          "batches": 1130,
+          "checksum": 141.14258849752656
+        },
+        "lives": 7
+      },
+      {
+        "id": "c3-matmul-300",
+        "workload": "matmul-300",
+        "seed": 3,
+        "batch": 1,
+        "result": {
+          "ops": 1314,
+          "opsPerMin": 1314,
+          "opP50Us": 43500,
+          "opP95Us": 43800.048828125,
+          "batches": 1314,
+          "checksum": 150.99999338895884
+        },
+        "lives": 5
+      },
+      {
+        "id": "c4-matmul-300",
+        "workload": "matmul-300",
+        "seed": 4,
+        "batch": 1,
+        "result": {
+          "ops": 1271,
+          "opsPerMin": 1271,
+          "opP50Us": 43500,
+          "opP95Us": 43800.048828125,
+          "batches": 1086,
+          "checksum": 152.4552430739082
+        },
+        "lives": 4
+      }
+    ],
+    "totalOpsPerMin": 5145,
+    "checksumsMatch": true,
+    "lateness": {
+      "p50Ms": 0,
+      "p95Ms": 2.10009765625,
+      "maxMs": 3.199951171875,
+      "samples": 600
+    },
+    "events": [
+      {
+        "at": -29704.800048828125,
+        "kind": "spike",
+        "id": "c1-matmul-300",
+        "detail": {
+          "pool": "balancer-quarantine-1",
+          "lagMs": 194.7000002861023,
+          "action": "noted"
+        }
+      },
+      {
+        "at": -27939.199951171875,
+        "kind": "move",
+        "id": "c1-matmul-300",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-2",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -27939,
+        "kind": "move",
+        "id": "c2-matmul-300",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-2",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -27938.699951171875,
+        "kind": "move",
+        "id": "c3-matmul-300",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-3",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -27760.699951171875,
+        "kind": "arrived",
+        "id": "c1-matmul-300",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-2",
+          "costMs": 972
+        }
+      },
+      {
+        "at": -27760.699951171875,
+        "kind": "arrived",
+        "id": "c2-matmul-300",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-2",
+          "costMs": 971.8000001907349
+        }
+      },
+      {
+        "at": -27720.300048828125,
+        "kind": "arrived",
+        "id": "c3-matmul-300",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-3",
+          "costMs": 571.7000002861023
+        }
+      },
+      {
+        "at": -26913.10009765625,
+        "kind": "move",
+        "id": "c1-matmul-300",
+        "detail": {
+          "from": "balancer-quarantine-2",
+          "to": "balancer-quarantine-4",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -26740.60009765625,
+        "kind": "move",
+        "id": "c4-matmul-300",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-1",
+          "reason": "measured"
+        }
+      },
+      {
+        "at": -26687.800048828125,
+        "kind": "arrived",
+        "id": "c1-matmul-300",
+        "detail": {
+          "from": "balancer-quarantine-2",
+          "to": "balancer-quarantine-4",
+          "costMs": 404
+        }
+      },
+      {
+        "at": -26509.699951171875,
+        "kind": "arrived",
+        "id": "c4-matmul-300",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-1",
+          "costMs": 302.19999980926514
+        }
+      },
+      {
+        "at": -24807,
+        "kind": "move",
+        "id": "c2-matmul-300",
+        "detail": {
+          "from": "balancer-quarantine-2",
+          "to": "balancer-1",
+          "reason": "measured"
+        }
+      },
+      {
+        "at": -24774.5,
+        "kind": "move",
+        "id": "c3-matmul-300",
+        "detail": {
+          "from": "balancer-quarantine-3",
+          "to": "balancer-1",
+          "reason": "measured"
+        }
+      },
+      {
+        "at": -24728,
+        "kind": "arrived",
+        "id": "c2-matmul-300",
+        "detail": {
+          "from": "balancer-quarantine-2",
+          "to": "balancer-1",
+          "costMs": 82.19999980926514
+        }
+      },
+      {
+        "at": -24728,
+        "kind": "arrived",
+        "id": "c3-matmul-300",
+        "detail": {
+          "from": "balancer-quarantine-3",
+          "to": "balancer-1",
+          "costMs": 82.2999997138977
+        }
+      },
+      {
+        "at": -23754.800048828125,
+        "kind": "move",
+        "id": "c1-matmul-300",
+        "detail": {
+          "from": "balancer-quarantine-4",
+          "to": "balancer-1",
+          "reason": "measured"
+        }
+      },
+      {
+        "at": -23601.800048828125,
+        "kind": "move",
+        "id": "c2-matmul-300",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-2",
+          "reason": "spike"
+        }
+      },
+      {
+        "at": -23513.300048828125,
+        "kind": "arrived",
+        "id": "c1-matmul-300",
+        "detail": {
+          "from": "balancer-quarantine-4",
+          "to": "balancer-1",
+          "costMs": 298.6000003814697
+        }
+      },
+      {
+        "at": -23392.800048828125,
+        "kind": "arrived",
+        "id": "c2-matmul-300",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-2",
+          "costMs": 825.9000000953674
+        }
+      },
+      {
+        "at": -23284.800048828125,
+        "kind": "move",
+        "id": "c3-matmul-300",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-1",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -23284.699951171875,
+        "kind": "move",
+        "id": "c1-matmul-300",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-1",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -23122.5,
+        "kind": "arrived",
+        "id": "c3-matmul-300",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-1",
+          "costMs": 390.69999980926514
+        }
+      },
+      {
+        "at": -23122.400146484375,
+        "kind": "arrived",
+        "id": "c1-matmul-300",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-1",
+          "costMs": 390.7000002861023
+        }
+      },
+      {
+        "at": -22277.400146484375,
+        "kind": "move",
+        "id": "c3-matmul-300",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-3",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -22045.699951171875,
+        "kind": "arrived",
+        "id": "c3-matmul-300",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-3",
+          "costMs": 408.09999990463257
+        }
+      },
+      {
+        "at": 6247.599853515625,
+        "kind": "move",
+        "id": "c2-matmul-300",
+        "detail": {
+          "from": "balancer-quarantine-2",
+          "to": "balancer-1",
+          "reason": "steady"
+        }
+      },
+      {
+        "at": 6270,
+        "kind": "arrived",
+        "id": "c2-matmul-300",
+        "detail": {
+          "from": "balancer-quarantine-2",
+          "to": "balancer-1",
+          "costMs": 82
+        }
+      },
+      {
+        "at": 7198.800048828125,
+        "kind": "move",
+        "id": "c4-matmul-300",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-2",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": 7287.099853515625,
+        "kind": "move",
+        "id": "c2-matmul-300",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-1",
+          "reason": "spike"
+        }
+      },
+      {
+        "at": 7374.800048828125,
+        "kind": "arrived",
+        "id": "c2-matmul-300",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-1",
+          "costMs": 175.90000009536743
+        }
+      },
+      {
+        "at": 7425.89990234375,
+        "kind": "arrived",
+        "id": "c4-matmul-300",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-2",
+          "costMs": 491.09999990463257
+        }
+      },
+      {
+        "at": 8134.099853515625,
+        "kind": "move",
+        "id": "c2-matmul-300",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-4",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": 8360.39990234375,
+        "kind": "arrived",
+        "id": "c2-matmul-300",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-4",
+          "costMs": 314.40000009536743
+        }
+      },
+      {
+        "at": 10248.39990234375,
+        "kind": "move",
+        "id": "c4-matmul-300",
+        "detail": {
+          "from": "balancer-quarantine-2",
+          "to": "balancer-1",
+          "reason": "measured"
+        }
+      },
+      {
+        "at": 10469.800048828125,
+        "kind": "arrived",
+        "id": "c4-matmul-300",
+        "detail": {
+          "from": "balancer-quarantine-2",
+          "to": "balancer-1",
+          "costMs": 281.7000002861023
+        }
+      }
+    ],
+    "poolsAtEnd": {
+      "c1-matmul-300": "balancer-quarantine-1",
+      "c2-matmul-300": "balancer-quarantine-4",
+      "c3-matmul-300": "balancer-quarantine-3",
+      "c4-matmul-300": "balancer-1"
+    },
+    "setupMs": 328.7999997138977,
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.18 Safari/537.36",
+    "hardwareConcurrency": 4
+  },
+  "console": []
+}

@@ -1,0 +1,430 @@
+{
+  "engine": "chromium",
+  "browserVersion": "158.0.8127.18",
+  "round": 3,
+  "started": "2026-12-02T00:58:29.548Z",
+  "job": {
+    "key": "map-get-set-n4",
+    "tier": "cheap",
+    "workloads": [
+      "map-get-set"
+    ],
+    "copies": "map-get-set*4",
+    "n": 4,
+    "placement": "isoloop-balancer",
+    "warmMs": 30000,
+    "windowMs": 60000
+  },
+  "profile": "base",
+  "maxWorkers": 4,
+  "state": "done",
+  "result": {
+    "placement": "isoloop-balancer",
+    "window": {
+      "startAt": 1796173139676.2,
+      "endAt": 1796173199676.2
+    },
+    "copies": [
+      {
+        "id": "c1-map-get-set",
+        "workload": "map-get-set",
+        "seed": 1,
+        "batch": 531,
+        "result": {
+          "ops": 36168003,
+          "opsPerMin": 36168003,
+          "opP50Us": 1.5066832921374764,
+          "opP95Us": 1.6951911193502824,
+          "batches": 68113,
+          "checksum": 44227347
+        },
+        "lives": 6
+      },
+      {
+        "id": "c2-map-get-set",
+        "workload": "map-get-set",
+        "seed": 2,
+        "batch": 531,
+        "result": {
+          "ops": 32918814,
+          "opsPerMin": 32918814,
+          "opP50Us": 1.6947313441619585,
+          "opP95Us": 1.6951911193502824,
+          "batches": 55394,
+          "checksum": 50845768
+        },
+        "lives": 6
+      },
+      {
+        "id": "c3-map-get-set",
+        "workload": "map-get-set",
+        "seed": 3,
+        "batch": 531,
+        "result": {
+          "ops": 34823511,
+          "opsPerMin": 34823511,
+          "opP50Us": 1.5066832921374764,
+          "opP95Us": 1.6951911193502824,
+          "batches": 56137,
+          "checksum": 53048508
+        },
+        "lives": 6
+      },
+      {
+        "id": "c4-map-get-set",
+        "workload": "map-get-set",
+        "seed": 4,
+        "batch": 531,
+        "result": {
+          "ops": 32466933,
+          "opsPerMin": 32466933,
+          "opP50Us": 1.6947313441619585,
+          "opP95Us": 1.8832391713747645,
+          "batches": 61143,
+          "checksum": 55776496
+        },
+        "lives": 2
+      }
+    ],
+    "totalOpsPerMin": 136377261,
+    "checksumsMatch": true,
+    "lateness": {
+      "p50Ms": 0,
+      "p95Ms": 1.60009765625,
+      "maxMs": 3.5,
+      "samples": 600
+    },
+    "events": [
+      {
+        "at": -28885.199951171875,
+        "kind": "move",
+        "id": "c1-map-get-set",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-2",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -28885,
+        "kind": "move",
+        "id": "c2-map-get-set",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-2",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -28652.5,
+        "kind": "arrived",
+        "id": "c1-map-get-set",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-2",
+          "costMs": 435.1000003814697
+        }
+      },
+      {
+        "at": -28652.400146484375,
+        "kind": "arrived",
+        "id": "c2-map-get-set",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-2",
+          "costMs": 434.80000019073486
+        }
+      },
+      {
+        "at": -28531.300048828125,
+        "kind": "move",
+        "id": "c3-map-get-set",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-3",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -28348.699951171875,
+        "kind": "arrived",
+        "id": "c3-map-get-set",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-3",
+          "costMs": 435.69999980926514
+        }
+      },
+      {
+        "at": -28146.400146484375,
+        "kind": "move",
+        "id": "c1-map-get-set",
+        "detail": {
+          "from": "balancer-quarantine-2",
+          "to": "balancer-quarantine-4",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -27962.800048828125,
+        "kind": "arrived",
+        "id": "c1-map-get-set",
+        "detail": {
+          "from": "balancer-quarantine-2",
+          "to": "balancer-quarantine-4",
+          "costMs": 284.69999980926514
+        }
+      },
+      {
+        "at": -26517.900146484375,
+        "kind": "move",
+        "id": "c4-map-get-set",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-1",
+          "reason": "measured"
+        }
+      },
+      {
+        "at": -26333,
+        "kind": "arrived",
+        "id": "c4-map-get-set",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-1",
+          "costMs": 211.89999961853027
+        }
+      },
+      {
+        "at": -25528.900146484375,
+        "kind": "move",
+        "id": "c2-map-get-set",
+        "detail": {
+          "from": "balancer-quarantine-2",
+          "to": "balancer-1",
+          "reason": "measured"
+        }
+      },
+      {
+        "at": -25527.699951171875,
+        "kind": "move",
+        "id": "c3-map-get-set",
+        "detail": {
+          "from": "balancer-quarantine-3",
+          "to": "balancer-1",
+          "reason": "measured"
+        }
+      },
+      {
+        "at": -25320.900146484375,
+        "kind": "arrived",
+        "id": "c2-map-get-set",
+        "detail": {
+          "from": "balancer-quarantine-2",
+          "to": "balancer-1",
+          "costMs": 225.2000002861023
+        }
+      },
+      {
+        "at": -25320.800048828125,
+        "kind": "arrived",
+        "id": "c3-map-get-set",
+        "detail": {
+          "from": "balancer-quarantine-3",
+          "to": "balancer-1",
+          "costMs": 225.09999990463257
+        }
+      },
+      {
+        "at": -25027.699951171875,
+        "kind": "move",
+        "id": "c1-map-get-set",
+        "detail": {
+          "from": "balancer-quarantine-4",
+          "to": "balancer-1",
+          "reason": "measured"
+        }
+      },
+      {
+        "at": -24966.199951171875,
+        "kind": "arrived",
+        "id": "c1-map-get-set",
+        "detail": {
+          "from": "balancer-quarantine-4",
+          "to": "balancer-1",
+          "costMs": 79.7999997138977
+        }
+      },
+      {
+        "at": -24965.800048828125,
+        "kind": "move",
+        "id": "c2-map-get-set",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-2",
+          "reason": "spike"
+        }
+      },
+      {
+        "at": -24787.5,
+        "kind": "arrived",
+        "id": "c2-map-get-set",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-2",
+          "costMs": 533.1000003814697
+        }
+      },
+      {
+        "at": -24357.5,
+        "kind": "move",
+        "id": "c1-map-get-set",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-1",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -24256.60009765625,
+        "kind": "move",
+        "id": "c3-map-get-set",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-1",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -24178.10009765625,
+        "kind": "arrived",
+        "id": "c1-map-get-set",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-1",
+          "costMs": 332
+        }
+      },
+      {
+        "at": -24178.10009765625,
+        "kind": "arrived",
+        "id": "c3-map-get-set",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-1",
+          "costMs": 331.7999997138977
+        }
+      },
+      {
+        "at": -23671.10009765625,
+        "kind": "move",
+        "id": "c1-map-get-set",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-3",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": -23479.400146484375,
+        "kind": "arrived",
+        "id": "c1-map-get-set",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-quarantine-3",
+          "costMs": 344.09999990463257
+        }
+      },
+      {
+        "at": 4991.5,
+        "kind": "move",
+        "id": "c2-map-get-set",
+        "detail": {
+          "from": "balancer-quarantine-2",
+          "to": "balancer-1",
+          "reason": "steady"
+        }
+      },
+      {
+        "at": 5008.800048828125,
+        "kind": "arrived",
+        "id": "c2-map-get-set",
+        "detail": {
+          "from": "balancer-quarantine-2",
+          "to": "balancer-1",
+          "costMs": 54.90000009536743
+        }
+      },
+      {
+        "at": 8545.5,
+        "kind": "move",
+        "id": "c2-map-get-set",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-1",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": 8590.300048828125,
+        "kind": "arrived",
+        "id": "c2-map-get-set",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-1",
+          "costMs": 95.5
+        }
+      },
+      {
+        "at": 9096.099853515625,
+        "kind": "move",
+        "id": "c3-map-get-set",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-1",
+          "reason": "measured"
+        }
+      },
+      {
+        "at": 9132.699951171875,
+        "kind": "arrived",
+        "id": "c3-map-get-set",
+        "detail": {
+          "from": "balancer-quarantine-1",
+          "to": "balancer-1",
+          "costMs": 178.90000009536743
+        }
+      },
+      {
+        "at": 10696.099853515625,
+        "kind": "move",
+        "id": "c3-map-get-set",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-2",
+          "reason": "bisect"
+        }
+      },
+      {
+        "at": 10887.5,
+        "kind": "arrived",
+        "id": "c3-map-get-set",
+        "detail": {
+          "from": "balancer-1",
+          "to": "balancer-quarantine-2",
+          "costMs": 292.7000002861023
+        }
+      }
+    ],
+    "poolsAtEnd": {
+      "c1-map-get-set": "balancer-quarantine-3",
+      "c2-map-get-set": "balancer-quarantine-1",
+      "c3-map-get-set": "balancer-quarantine-2",
+      "c4-map-get-set": "balancer-1"
+    },
+    "setupMs": 63.10000038146973,
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.18 Safari/537.36",
+    "hardwareConcurrency": 4
+  },
+  "console": []
+}

@@ -1,0 +1,109 @@
+{
+  "engine": "chromium",
+  "browserVersion": "158.0.8127.18",
+  "round": 1,
+  "started": "2026-12-01T20:37:23.782Z",
+  "job": {
+    "key": "set-dedupe-groupby-10k-n4",
+    "tier": "regular",
+    "workloads": [
+      "set-dedupe-groupby-10k"
+    ],
+    "copies": "set-dedupe-groupby-10k*4",
+    "n": 4,
+    "placement": "isoloop-own",
+    "warmMs": 10000,
+    "windowMs": 60000
+  },
+  "profile": "base",
+  "maxWorkers": 4,
+  "state": "done",
+  "result": {
+    "placement": "isoloop-own",
+    "window": {
+      "startAt": 1796157453944.2,
+      "endAt": 1796157513944.2
+    },
+    "copies": [
+      {
+        "id": "c1-set-dedupe-groupby-10k",
+        "workload": "set-dedupe-groupby-10k",
+        "seed": 1,
+        "batch": 1,
+        "result": {
+          "ops": 68815,
+          "opsPerMin": 68815,
+          "opP50Us": 800.048828125,
+          "opP95Us": 900.146484375,
+          "batches": 68815,
+          "checksum": 11000
+        },
+        "lives": 1
+      },
+      {
+        "id": "c2-set-dedupe-groupby-10k",
+        "workload": "set-dedupe-groupby-10k",
+        "seed": 2,
+        "batch": 1,
+        "result": {
+          "ops": 68602,
+          "opsPerMin": 68602,
+          "opP50Us": 800.048828125,
+          "opP95Us": 900.146484375,
+          "batches": 68602,
+          "checksum": 11000
+        },
+        "lives": 1
+      },
+      {
+        "id": "c3-set-dedupe-groupby-10k",
+        "workload": "set-dedupe-groupby-10k",
+        "seed": 3,
+        "batch": 1,
+        "result": {
+          "ops": 68493,
+          "opsPerMin": 68493,
+          "opP50Us": 800.048828125,
+          "opP95Us": 900.146484375,
+          "batches": 68493,
+          "checksum": 11000
+        },
+        "lives": 1
+      },
+      {
+        "id": "c4-set-dedupe-groupby-10k",
+        "workload": "set-dedupe-groupby-10k",
+        "seed": 4,
+        "batch": 1,
+        "result": {
+          "ops": 68689,
+          "opsPerMin": 68689,
+          "opP50Us": 800.048828125,
+          "opP95Us": 900.146484375,
+          "batches": 68689,
+          "checksum": 11000
+        },
+        "lives": 1
+      }
+    ],
+    "totalOpsPerMin": 274599,
+    "checksumsMatch": true,
+    "lateness": {
+      "p50Ms": 0,
+      "p95Ms": 2.400146484375,
+      "maxMs": 3.5,
+      "samples": 600
+    },
+    "events": [],
+    "poolsAtEnd": {
+      "c1-set-dedupe-groupby-10k": "c1-set-dedupe-groupby-10k",
+      "c2-set-dedupe-groupby-10k": "c2-set-dedupe-groupby-10k",
+      "c3-set-dedupe-groupby-10k": "c3-set-dedupe-groupby-10k",
+      "c4-set-dedupe-groupby-10k": "c4-set-dedupe-groupby-10k"
+    },
+    "setupMs": 98.60000038146973,
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.18 Safari/537.36",
+    "hardwareConcurrency": 4
+  },
+  "console": []
+}
