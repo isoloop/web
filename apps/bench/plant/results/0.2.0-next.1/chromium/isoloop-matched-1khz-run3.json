@@ -1,0 +1,98 @@
+{
+  "engine": "chromium",
+  "build": "isoloop",
+  "placement": "matched",
+  "rate": 1,
+  "stopped": false,
+  "url": "/isoloop/?rate=1&seed=7&placement=matched",
+  "workers": 10,
+  "firstDataMs": 678,
+  "allWidgetsMs": 1713,
+  "frames": 600,
+  "fps": 60,
+  "frameP95Ms": 16.8,
+  "framesLate": 0,
+  "longTasks": 0,
+  "typingMedianMs": 39,
+  "typing": [18, 17, 59, 40, 39],
+  "mainThreadCpuPct": 24.9,
+  "rendererCpuPct": 92.4,
+  "gpuCpuPct": 10,
+  "rendererPssMb": 307,
+  "rendererPssGcMb": 247,
+  "memAtMs": 17751,
+  "holdMs": null,
+  "rendererPssHoldMb": null,
+  "rendererPssHoldGcMb": null,
+  "recoveryMs": 2724,
+  "dataGapT3S": 0,
+  "dataGapOthersS": 0,
+  "categories": [
+    {
+      "category": "raw · canvas",
+      "slots": 16,
+      "workMsPerSec": 30.60000123977661,
+      "applyMsPerSec": 0.5020081278789473,
+      "updatesPerSec": 504
+    },
+    {
+      "category": "raw · dom",
+      "slots": 8,
+      "workMsPerSec": 0.3000001907348633,
+      "applyMsPerSec": 2.6104421500700066,
+      "updatesPerSec": 40
+    },
+    {
+      "category": "filtered · dom",
+      "slots": 16,
+      "workMsPerSec": 0.48000011444091795,
+      "applyMsPerSec": 0,
+      "updatesPerSec": 0
+    },
+    {
+      "category": "aggregated · canvas",
+      "slots": 8,
+      "workMsPerSec": 1.4399999618530273,
+      "applyMsPerSec": 0,
+      "updatesPerSec": 32
+    },
+    {
+      "category": "aggregated · dom",
+      "slots": 16,
+      "workMsPerSec": 0.3399998664855957,
+      "applyMsPerSec": 0.3614459171831368,
+      "updatesPerSec": 8
+    },
+    {
+      "category": "combined · canvas",
+      "slots": 2,
+      "workMsPerSec": 0.33999996185302733,
+      "applyMsPerSec": 0.020080302135053886,
+      "updatesPerSec": 2
+    },
+    {
+      "category": "combined · dom",
+      "slots": 6,
+      "workMsPerSec": 0.039999961853027344,
+      "applyMsPerSec": 0.3012048192771084,
+      "updatesPerSec": 4
+    },
+    {
+      "category": "engines",
+      "slots": 25,
+      "workMsPerSec": 5.879998683929443,
+      "applyMsPerSec": 0,
+      "updatesPerSec": 0
+    }
+  ],
+  "crossOriginIsolated": false,
+  "inspect": {
+    "open": false,
+    "messages": {},
+    "memoryFigures": 0,
+    "ringEvents": 200,
+    "ringJsonBytes": 18176
+  },
+  "ringJsonKb": 17.8,
+  "bundle": "185 KB"
+}
