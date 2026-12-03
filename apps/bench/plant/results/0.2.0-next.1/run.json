@@ -1,13 +1,8 @@
 {
   "started": "2026-12-02T03:47:31.305Z",
   "args": {
-    "pair": [
-      "native=isoloop:one",
-      "native-workers=isoloop:matched"
-    ],
-    "extra": [
-      "isoloop:split"
-    ],
+    "pair": ["native=isoloop:one", "native-workers=isoloop:matched"],
+    "extra": ["isoloop:split"],
     "rates": "1,5",
     "rounds": "5",
     "hold": "0",
@@ -17,12 +12,6 @@
     "out": "/work/apps/bench/plant/results/0.2.0-next.1",
     "summary-only": false
   },
-  "configs": [
-    "native",
-    "isoloop:one",
-    "native-workers",
-    "isoloop:matched",
-    "isoloop:split"
-  ],
+  "configs": ["native", "isoloop:one", "native-workers", "isoloop:matched", "isoloop:split"],
   "cpus": "2,4,6,8"
 }
