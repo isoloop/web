@@ -22,6 +22,7 @@ import {
 } from './build/library.ts';
 import { loadSamples } from './build/samples.ts';
 import { docInputs, site } from './build/plugin.ts';
+import { rules } from './build/rules.ts';
 import { PAGES } from './src/pages/index.ts';
 
 // isoloop.dev's own pages (ADR 0002, as amended): the landing page, the
@@ -87,6 +88,8 @@ export default defineConfig({
         benchmarks: loadBenchmarks(here('content/benchmarks.json'), here('../..')),
       },
     }),
+    // The rules board at /rules/, from the registry at the pin (build/rules.ts).
+    rules(siteDir),
     ui({
       header: { version: { label: libraryVersion(library), href: '/changelog/' } },
       footer: true,
