@@ -176,6 +176,9 @@ catalogs:
     '@playwright/test':
       specifier: 1.65.0
       version: 1.65.0
+    '@sabbz/archeion':
+      specifier: 0.2.0
+      version: 0.2.0
     '@types/node':
       specifier: 26.6.6
       version: 26.6.6
@@ -670,6 +673,9 @@ importers:
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.0
+      '@sabbz/archeion':
+        specifier: 'catalog:'
+        version: 0.2.0
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
@@ -1521,6 +1527,11 @@ packages:
 
   '@rolldown/pluginutils@1.0.1':
     resolution: {integrity: sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw==}
+
+  '@sabbz/archeion@0.2.0':
+    resolution: {integrity: sha512-PJcCGJz7J+U3jyLexsE0lgPh6D5Z0SyOtY/fukXYFPuZa0EH/LZe4MonANis/AZcdwbQbP9tar2qgDA0yK/KCg==}
+    engines: {node: '>=22.12'}
+    hasBin: true
 
   '@tybys/wasm-util@0.10.4':
     resolution: {integrity: sha512-W3c4gRigFS0T/Ma4qIYF3GDAc5AQdHb1yL5znJT1Zv1YaD9Kitx656wBjvr19qbiosmZT8lWDM5BEMynUqX65A==}
@@ -3013,6 +3024,8 @@ snapshots:
     optional: true
 
   '@rolldown/pluginutils@1.0.1': {}
+
+  '@sabbz/archeion@0.2.0': {}
 
   '@tybys/wasm-util@0.10.4':
     dependencies:

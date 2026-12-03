@@ -25,6 +25,7 @@ catalog:
   '@axe-core/playwright': 4.14.0
   # The docs' Markdown, at build time only, behind apps/site/build/docs/render.ts (M4c, ADR 0006). Ships its own types.
   markdown-it: 15.0.3
+  '@sabbz/archeion': 0.2.0
   # Changelogs and app versions (ADR 0004): dev tooling only, never shipped.
   '@changesets/cli': 3.0.3
   # The dev MCP suites' client (M4a), as isoloop/isoloop uses it: tests only.
@@ -63,5 +64,6 @@ minimumReleaseAge: 4320 # minutes: refuse versions younger than 3 days
 minimumReleaseAgeExclude:
   - '@isoloop/*'
   - isoloop # the CLI (M4a), released with them
+  - '@sabbz/archeion' # builds the rules board (build/rules.ts), released from sabbz-dev/archeion's CI
 strictPeerDependencies: true
 strictDepBuilds: true
