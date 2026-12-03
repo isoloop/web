@@ -19,11 +19,11 @@
         "id": "desktop",
         "heading": "Desktop",
         "findings": [
-          "Isoloop moves the widgets off the main thread: it's 22–24% busy against 78–80% on the native builds. Typing answers 32 ms sooner in `one`; in `matched` the rounds disagree, 18 ms sooner at the median.",
-          "In the default placement, `matched`, against native + workers: after a 3 s block, the page is back to normal 0.25 s sooner.",
-          "It costs CPU, memory and start-up: +15 to +19 points of CPU across threads, +39 to +46 MB after GC, and first data 0.21–0.28 s later."
+          "Isoloop moves the widgets off the main thread: it's 22–25% busy against 78–82% on the native builds. Typing answers 55 ms sooner in `one`; in `matched` the rounds disagree, 28 ms sooner at the median.",
+          "In the default placement, `matched`, against native + workers: after a 3 s block, the page is back to normal 0.31 s sooner.",
+          "It costs CPU, memory and start-up: +13 to +15 points of CPU across threads, +39 to +49 MB after GC, and first data 0.21–0.36 s later."
         ],
-        "caption": "The plant dashboard on the desktop machine (4 cores fixed at 2.0 GHz), Chromium at 5 kHz, 5 interleaved rounds, measured on plant-bench (plant at plant-v0.4.2 on `@isoloop/*@0.1.0`), November 2026. Each native build is measured against the Isoloop placement shaped like it.",
+        "caption": "The plant dashboard on the desktop machine (4 cores fixed at 2.0 GHz), Chromium at 5 kHz, 5 interleaved rounds, measured on plant-bench (plant at plant-v0.4.2 on `@isoloop/*@0.2.0-next.1`), December 2026. Each native build is measured against the Isoloop placement shaped like it.",
         "tag": "plant-v0.4.2",
         "pairs": [
           {
@@ -44,15 +44,15 @@
               {
                 "label": "Main thread busy",
                 "cells": [
-                  ["80%", "22%", ["−58 pts", "better"]],
-                  ["78%", "24%", ["−54 pts", "better"]]
+                  ["82%", "22%", ["−60 pts", "better"]],
+                  ["78%", "25%", ["−53 pts", "better"]]
                 ]
               },
               {
                 "label": "Typing, median",
                 "cells": [
-                  ["65 ms", "38 ms", ["−32 ms", "better"]],
-                  ["58 ms", "41 ms", ["−18 ms", "same"]]
+                  ["84 ms", "25 ms", ["−55 ms", "better"]],
+                  ["65 ms", "40 ms", ["−28 ms", "same"]]
                 ]
               }
             ]
@@ -63,22 +63,22 @@
               {
                 "label": "Back to normal after the block",
                 "cells": [
-                  ["3.2 s", "3.4 s", ["+0.25 s", "worse"]],
-                  ["3.2 s", "2.9 s", ["−0.25 s", "better"]]
+                  ["3.2 s", "3.5 s", ["+0.27 s", "worse"]],
+                  ["3.2 s", "2.9 s", ["−0.31 s", "better"]]
                 ]
               },
               {
                 "label": "All 72 widgets with data",
                 "cells": [
-                  ["1.2 s", "2.4 s", ["+1.2 s", "worse"]],
-                  ["2.3 s", "1.5 s", ["−0.8 s", "same"]]
+                  ["1.3 s", "2.4 s", ["+1.1 s", "worse"]],
+                  ["2.3 s", "1.5 s", ["−0.7 s", "same"]]
                 ]
               },
               {
                 "label": "First data",
                 "cells": [
-                  ["0.22 s", "0.50 s", ["+0.28 s", "worse"]],
-                  ["0.37 s", "0.56 s", ["+0.21 s", "worse"]]
+                  ["0.29 s", "0.46 s", ["+0.21 s", "worse"]],
+                  ["0.32 s", "0.68 s", ["+0.36 s", "worse"]]
                 ]
               }
             ]
@@ -89,15 +89,15 @@
               {
                 "label": "CPU, all threads",
                 "cells": [
-                  ["91%", "106%", ["+15 pts", "worse"]],
-                  ["97%", "112%", ["+19 pts", "worse"]]
+                  ["93%", "105%", ["+13 pts", "worse"]],
+                  ["96%", "111%", ["+15 pts", "worse"]]
                 ]
               },
               {
                 "label": "Memory after GC, at 16 s",
                 "cells": [
-                  ["168 MB", "207 MB", ["+39 MB", "worse"]],
-                  ["227 MB", "272 MB", ["+46 MB", "worse"]]
+                  ["169 MB", "208 MB", ["+39 MB", "worse"]],
+                  ["227 MB", "273 MB", ["+49 MB", "worse"]]
                 ]
               },
               {
@@ -114,7 +114,7 @@
           "Δ is the median of the gaps measured in each round, so it can differ from the difference of the two medians.",
           "The native builds keep their data in a small store written for this app, with no message bus. They don't contain a blocked widget, restart a crashed one, replay data to it, check grants or schemas, or keep acknowledged history. The extra CPU and memory pay for those features."
         ],
-        "results": "https://github.com/isoloop/web/blob/main/apps/bench/plant/results/0.1.0/summary.md"
+        "results": "https://github.com/isoloop/web/blob/main/apps/bench/plant/results/0.2.0-next.1/summary.md"
       },
       {
         "id": "interactive",
