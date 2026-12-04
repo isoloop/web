@@ -1,5 +1,20 @@
 # markets
 
+## 0.9.3
+
+### Patch Changes
+
+- b0e0d5d: On `@isoloop/*@0.2.0-next.0`, the first 0.2 preview.
+  
+  - Every `publish` call takes the value first and the key in an options object: `publish(topic, value, { key })`.
+  - On the markets and plant interactive boards, a widget the balancer has in the quarantine only to measure it shows "measuring" in its header, and its move out reads "measured, placed".
+- 01c96e3: On `@isoloop/*@0.2.0-next.1`, the second 0.2 preview: a component reading a topic with `useWatch` draws about once per frame, not once per record.
+- 8059ae3: On `@isoloop/*@0.2.0-next.2`, the third 0.2 preview: a clearer `bus_unavailable` message when too many calls are waiting.
+- 2d86aec: On `@isoloop/*@0.2.0`, the release: the same code as the 0.2.0-next.2 preview.
+- cb46e00: The Isoloop builds no longer lose trades when the replay catches up after its worker was held up. A catch-up sends every overdue tick at once. Past 1,000 publishes waiting for the bus's answer, the bus client rejects the rest with `bus_unavailable`, and the dashboard dropped those records. Publishes from an isolate now wait in order once 500 are unanswered (web#366). Other rejected publishes are still dropped, as before.
+- 2c046fc: In the Isoloop builds, the widgets that show the current value per key read it with a watcher (`useWatch`) instead of a subscription: the price tables (`prices`) and the alerts panel's rules (`alertRules`). The bus sends each of them only the newest value per key, at most one view per committed render. The charts, sparklines, trades tables and alert lists still read every record. The native builds are unchanged.
+- f61160c: Watchers on the site: a features entry (experimental) for `useWatch`, `ctx.bus.watch` and `kernel.watch`, and the measured results of markets' price tables and plant's health scores on watchers, on the two examples.
+
 ## 0.9.2
 
 ### Patch Changes

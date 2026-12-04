@@ -1,5 +1,21 @@
 # plant
 
+## 0.4.4
+
+### Patch Changes
+
+- f245b6b: The figures come from plant-bench on `@isoloop/*@0.2.0-next.1` (2 December 2026): the landing charts, `/benchmarks/` and plant's desktop measurements. `/benchmarks/` now shows its history across versions, 0.1.0 against 0.2.0-next.1. WebKit stays withheld.
+- b0e0d5d: On `@isoloop/*@0.2.0-next.0`, the first 0.2 preview.
+  
+  - Every `publish` call takes the value first and the key in an options object: `publish(topic, value, { key })`.
+  - On the markets and plant interactive boards, a widget the balancer has in the quarantine only to measure it shows "measuring" in its header, and its move out reads "measured, placed".
+- 01c96e3: On `@isoloop/*@0.2.0-next.1`, the second 0.2 preview: a component reading a topic with `useWatch` draws about once per frame, not once per record.
+- 8059ae3: On `@isoloop/*@0.2.0-next.2`, the third 0.2 preview: a clearer `bus_unavailable` message when too many calls are waiting.
+- 2d86aec: On `@isoloop/*@0.2.0`, the release: the same code as the 0.2.0-next.2 preview.
+- 26ede7a: Plant's health-score probe: Firefox's slower recovery at 5 kHz, rechecked over 30 rounds on `0.2.0-next.1`, shows no gap. The plant results and the watchers entry on the site now say so.
+- b0e0d5d: On the Isoloop build, each machine's health score reads its topic with `useWatch`, which sends the newest value and skips the ones in between. The native builds are unchanged.
+- f61160c: Watchers on the site: a features entry (experimental) for `useWatch`, `ctx.bus.watch` and `kernel.watch`, and the measured results of markets' price tables and plant's health scores on watchers, on the two examples.
+
 ## 0.4.3
 
 ### Patch Changes
