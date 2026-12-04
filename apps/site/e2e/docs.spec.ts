@@ -76,10 +76,8 @@ for (const path of SITE) {
     if (path.startsWith('/docs/')) await expect(docs).toHaveAttribute('aria-current', 'page');
     else await expect(docs).not.toHaveAttribute('aria-current', 'page');
     const end = page.locator('.ui-header-end > a');
-    // ADR 0007: the same page on the preview site, then the version.
-    await expect(end.first()).toHaveClass('ui-preview-link');
-    await expect(end.first()).toHaveAttribute('href', `https://next.isoloop.dev${path}`);
-    const version = end.nth(1);
+    // The version first; the Preview link is in the footer (ADR 0007, amended 2026-12-04).
+    const version = end.first();
     await expect(version).toHaveClass('ui-version');
     await expect(version).toHaveAttribute('href', '/changelog/');
     await expect(version).toHaveText(/^\d+\.\d+\.\d+/);

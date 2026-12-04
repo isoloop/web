@@ -1,6 +1,6 @@
 # ADR 0007: The site preview at `next.isoloop.dev`
 
-- **Status:** Accepted 2026-11-28 (web#347). Amended 2026-11-28 (accepted the same day): how the preview build is switched on, the dashboards' marker, canonical links and the first deploy's check (decisions 8 to 10), from building it (web#350), grilled Q1–Q5, yes to all. Amended again 2026-11-28 (proposed): the branch model, `main` is the next version and `release/0.N` the live line, and the preview deploys on `next-v*` tags (decisions 5 and 7), grilled the same day.
+- **Status:** Accepted 2026-11-28 (web#347). Amended 2026-11-28 (accepted the same day): how the preview build is switched on, the dashboards' marker, canonical links and the first deploy's check (decisions 8 to 10), from building it (web#350), grilled Q1–Q5, yes to all. Amended again 2026-11-28 (proposed): the branch model, `main` is the next version and `release/0.N` the live line, and the preview deploys on `next-v*` tags (decisions 5 and 7), grilled the same day. Amended 2026-12-04 (proposed): the stable site's "Preview" link moves from the header to the footer (decisions 1 and 9), on the maintainer's word with the 0.2 site.
 - **Date:** 2026-11-28
 - **Answers:** where the site and the examples on a library preview (`x.y.z-next.N`) can be seen before the release, and how that preview is built, deployed and kept apart from the stable site. Grilled 2026-11-28, Q1–Q12, yes to all. Amends [ADR 0001](0001-what-this-repo-is.md) (decisions 4 and 5).
 
@@ -14,7 +14,7 @@
 
 ## Decision
 
-1. **The preview is for us and early testers.** The stable site gets one small "Preview" link in its header. There's no version switch.
+1. **The preview is for us and early testers.** The stable site gets one small "Preview" link in its header. There's no version switch. *(Amended 2026-12-04: the link is in the footer, not the header.)*
 2. **The preview is a second site at `next.isoloop.dev`.** A subdomain, so the site and the apps build exactly as they do for `isoloop.dev`, with no path in them changed.
 3. **It's the whole site,** built from the preview code: landing, features, docs, API reference, examples and changelog, with a banner on every page.
 4. **There's always a preview.** The release run of every minor also publishes the next minor's first preview: with `0.2.0` comes `0.3.0-next.0`, with the same code as `0.2.0` and a changeset that only bumps the minor. Both are staged and approved in one sitting. npm's `next` is then never behind `latest`, and the preview site always has a version to show.
@@ -29,7 +29,7 @@
 8. **One pipeline for both sites.** web's `deploy.yml` gains two inputs: `ref`, the web commit to build, and `preview`, true for `next.isoloop.dev`. A called workflow deploys to its caller's Pages, so the preview gets the same build, assembly and smoke tests, with the smoke tests pointed at `next.isoloop.dev` when `preview` is true. *(Amended 2026-11-28: with `preview` true, `deploy.yml` sets one environment variable, `ISOLOOP_PREVIEW=1`, and the `ui` build plugin reads it, so no app's config changes and a new app gets the banner without any change of its own. Called with no `ref` for a preview, it builds web's `next` branch, not a commit of the caller's. No CI job builds the preview until `isoloop/next` calls it, so a preview deploy is done only when its smoke tests pass on `next.isoloop.dev`.)*
 9. **The banner and the link:**
    - **On every preview page,** a banner says "Preview of 0.2 (0.2.0-next.0). For the current release, see isoloop.dev →", linking to the same page on `isoloop.dev`. The version comes from the docs pin.
-   - **On the stable site,** a "Preview" link in the header goes to the same page on `next.isoloop.dev`. It's always there, since there's always a preview (decision 4).
+   - **On the stable site,** a "Preview" link in the header goes to the same page on `next.isoloop.dev`. It's always there, since there's always a preview (decision 4). *(Amended 2026-12-04: the link is the last link in the footer. The header keeps the site's pages, the version, GitHub and the theme switch. The preview is for us and early testers (decision 1), so it doesn't need a place in the header on every page.)*
    - **Both are built** from the `preview` input and the pin, with no live check at build time.
    - *(Amended 2026-11-28:)* **The dashboards** (markets, plant) fill the window, so a banner would move their layout and what the comparison pages show. They get a short marker in their own top bar instead: "Preview of 0.2. Current release →".
 10. **The preview stays out of search.** On `next.isoloop.dev`, `robots.txt` is `Disallow: /`, every page is `noindex`, and there's no `sitemap.xml`. The stable site's sitemap and canonical links don't change. *(Amended 2026-11-28: a preview page has no canonical link at all, since a page that asks to stay out of search shouldn't also point search engines somewhere. A last pass over the assembled site removes the canonical from the pages copied in without the build too: the plant's architecture page, the diagram pages and the redirects.)*

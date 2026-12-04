@@ -195,14 +195,15 @@ export function uiPartials(
           ...(current ? { current } : {}),
           ...(mark ? { mark } : {}),
           ...(version ? { version } : {}),
-          ...(opts.preview ? {} : { preview: PREVIEW_ORIGIN + path }),
         }),
       )
     : null;
   return {
     header: header && preview ? render(h(PreviewBanner, preview)) + header : header,
     bar: opts.bar ? render(h(Bar, preview ? { preview } : {})) : null,
-    footer: opts.footer ? render(h(Footer, {})) : null,
+    footer: opts.footer
+      ? render(h(Footer, opts.preview ? {} : { preview: PREVIEW_ORIGIN + path }))
+      : null,
   };
 }
 
