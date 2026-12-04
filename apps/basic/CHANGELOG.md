@@ -4,6 +4,19 @@
 
 The sections below were written on 2026-11-17 from the git history, the release tags and their PRs ([ADR 0004](../../docs/adr/0004-publishing-and-governance.md), step 8). Changesets writes each release's section from the next one on. Each release is tagged `basic-v<version>` and deployed to isoloop.dev from that tag. A deploy builds every app at its commit, so a change can go live with another app's tag first; each change is listed under the first `basic-v*` tag that includes it.
 
+## 0.2.3
+
+### Patch Changes
+
+- b0e0d5d: On `@isoloop/*@0.2.0-next.0`, the first 0.2 preview.
+  
+  - Every `publish` call takes the value first and the key in an options object: `publish(topic, value, { key })`.
+  - On the markets and plant interactive boards, a widget the balancer has in the quarantine only to measure it shows "measuring" in its header, and its move out reads "measured, placed".
+- 01c96e3: On `@isoloop/*@0.2.0-next.1`, the second 0.2 preview: a component reading a topic with `useWatch` draws about once per frame, not once per record.
+- 8059ae3: On `@isoloop/*@0.2.0-next.2`, the third 0.2 preview: a clearer `bus_unavailable` message when too many calls are waiting.
+- 2d86aec: On `@isoloop/*@0.2.0`, the release: the same code as the 0.2.0-next.2 preview.
+- 0c4e42d: The "Preview" link to the same page on next.isoloop.dev moves from the header to the end of the footer, and the footer's "Design decisions" link to the ADRs on GitHub goes: the Rules board covers them.
+
 ## 0.2.2
 
 ### Patch Changes

@@ -1,5 +1,20 @@
 # processor
 
+## 0.4.5
+
+### Patch Changes
+
+- b0e0d5d: On `@isoloop/*@0.2.0-next.0`, the first 0.2 preview.
+  
+  - Every `publish` call takes the value first and the key in an options object: `publish(topic, value, { key })`.
+  - On the markets and plant interactive boards, a widget the balancer has in the quarantine only to measure it shows "measuring" in its header, and its move out reads "measured, placed".
+- 01c96e3: On `@isoloop/*@0.2.0-next.1`, the second 0.2 preview: a component reading a topic with `useWatch` draws about once per frame, not once per record.
+- 8059ae3: On `@isoloop/*@0.2.0-next.2`, the third 0.2 preview: a clearer `bus_unavailable` message when too many calls are waiting.
+- 2d86aec: On `@isoloop/*@0.2.0`, the release: the same code as the 0.2.0-next.2 preview.
+- 0c4e42d: The "Preview" link to the same page on next.isoloop.dev moves from the header to the end of the footer, and the footer's "Design decisions" link to the ADRs on GitHub goes: the Rules board covers them.
+- e69c635: The File processor and the Playground show an isolate that is in the quarantine only to be measured as **Measuring**, apart from the quarantine, and its move out as "measured, placed". "Quarantine" and "steady again" are now for isolates that blocked or crashed.
+- 634086d: A quarantine column in the File processor and the Playground no longer reads as Quarantine while isolates are still moving in. A bisect's move-ins show as **Measuring** from the start. Before, the column read as Quarantine until they arrived, as if the balancer had found an offender. An offender shows as Quarantine once it arrives.
+
 ## 0.4.4
 
 ### Patch Changes

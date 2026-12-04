@@ -1,5 +1,25 @@
 # site
 
+## 0.12.0
+
+### Minor Changes
+
+- f245b6b: The figures come from plant-bench on `@isoloop/*@0.2.0-next.1` (2 December 2026): the landing charts, `/benchmarks/` and plant's desktop measurements. `/benchmarks/` now shows its history across versions, 0.1.0 against 0.2.0-next.1. WebKit stays withheld.
+- b0e0d5d: The site follows Isoloop 0.2.0-next.0: its guides and API pages come from that preview, and the docs gain the Watchers guide, marked experimental.
+- 2d86aec: The site follows Isoloop 0.2.0: its guides, API pages, changelog and rules board come from the release, and the install commands no longer need `@next`.
+- 8059ae3: The Archeion board at `/rules/` lists every rule that holds in Isoloop, with each decision that changed it. A new Rules section in the docs explains how to read it, and the footer links it.
+- f61160c: Watchers on the site: a features entry (experimental) for `useWatch`, `ctx.bus.watch` and `kernel.watch`, and the measured results of markets' price tables and plant's health scores on watchers, on the two examples.
+
+### Patch Changes
+
+- 26ede7a: Plant's health-score probe: Firefox's slower recovery at 5 kHz, rechecked over 30 rounds on `0.2.0-next.1`, shows no gap. The plant results and the watchers entry on the site now say so.
+- 0c4e42d: The "Preview" link to the same page on next.isoloop.dev moves from the header to the end of the footer, and the footer's "Design decisions" link to the ADRs on GitHub goes: the Rules board covers them.
+- 4856483: The landing page's install section follows the docs' version. For a release it says the version is out, as before. For a preview it names the preview, says it's published under npm's next tag, and installs every `@isoloop/*` package at `@next`.
+- 01c96e3: The site follows Isoloop 0.2.0-next.1: its guides and API pages come from that preview.
+- 8059ae3: The site follows Isoloop 0.2.0-next.2: its guides and API pages come from that preview.
+- 49f8fe8: A build with `ISOLOOP_PREVIEW=1` shows a banner back to isoloop.dev on every page and stays out of search.
+- 48248e7: The restart and balancer copy for 0.2: time the page's own main thread was late isn't held against a worker, the minute of healthy running is `healthyAfterMs`, and the balancer shows a new, unmeasured isolate as measuring.
+
 ## 0.11.2
 
 ### Patch Changes
