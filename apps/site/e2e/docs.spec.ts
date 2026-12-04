@@ -59,7 +59,7 @@ for (const path of DOCS) {
 }
 
 for (const path of SITE) {
-  test(`${path} has Docs right after Home, and the Preview link and the version pill before GitHub`, async ({
+  test(`${path} has Docs right after Home, and the version pill first before GitHub`, async ({
     page,
   }) => {
     await page.goto(path);
@@ -77,6 +77,7 @@ for (const path of SITE) {
     else await expect(docs).not.toHaveAttribute('aria-current', 'page');
     const end = page.locator('.ui-header-end > a');
     // The version first; the Preview link is in the footer (ADR 0007, amended 2026-12-04).
+    await expect(page.locator('.ui-header a[href^="https://next.isoloop.dev"]')).toHaveCount(0);
     const version = end.first();
     await expect(version).toHaveClass('ui-version');
     await expect(version).toHaveAttribute('href', '/changelog/');

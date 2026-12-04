@@ -122,7 +122,8 @@ test('the footer links each page to the same page on the preview site (ADR 0007)
   await Promise.all(
     ['/', '/docs/', '/features/', '/examples/basic/'].map(async (path) => {
       const html = await (await request.get(path)).text();
-      expect(html, path).toContain(`<a href="https://next.isoloop.dev${path}">Preview</a>`);
+      const footer = /<footer class="ui-footer">[\s\S]*?<\/footer>/.exec(html)?.[0] ?? '';
+      expect(footer, path).toContain(`<a href="https://next.isoloop.dev${path}">Preview</a>`);
       expect(html, `${path} has a preview banner`).not.toContain('ui-preview-banner');
     }),
   );
