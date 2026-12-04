@@ -51,7 +51,7 @@ export interface UiOptions {
   /**
    * The preview build (ADR 0007): `version` is the preview's library version,
    * from the docs pin where the build has it. Left out, the page is the
-   * stable site's, with a "Preview" link in its full header.
+   * stable site's, with a "Preview" link in its footer.
    */
   preview?: { version?: string };
 }

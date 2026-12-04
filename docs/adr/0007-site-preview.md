@@ -14,7 +14,7 @@
 
 ## Decision
 
-1. **The preview is for us and early testers.** The stable site gets one small "Preview" link in its header. There's no version switch. *(Amended 2026-12-04: the link is in the footer, not the header.)*
+1. **The preview is for us and early testers.** The stable site gets one small "Preview" link in its footer. There's no version switch. *(Amended 2026-12-04: it was in the header.)*
 2. **The preview is a second site at `next.isoloop.dev`.** A subdomain, so the site and the apps build exactly as they do for `isoloop.dev`, with no path in them changed.
 3. **It's the whole site,** built from the preview code: landing, features, docs, API reference, examples and changelog, with a banner on every page.
 4. **There's always a preview.** The release run of every minor also publishes the next minor's first preview: with `0.2.0` comes `0.3.0-next.0`, with the same code as `0.2.0` and a changeset that only bumps the minor. Both are staged and approved in one sitting. npm's `next` is then never behind `latest`, and the preview site always has a version to show.
