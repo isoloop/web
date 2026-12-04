@@ -1,6 +1,6 @@
 // The site preview (ADR 0007): the same build, deployed to next.isoloop.dev
 // with ISOLOOP_PREVIEW=1. Each page then carries a banner back to the stable
-// site and says noindex; the stable build carries a "Preview" link instead.
+// site and says noindex; the stable build's footer links to the same page on the preview instead.
 // Everything is decided at build time; no page checks anything live.
 
 /** The stable site, isoloop.dev. */

@@ -51,7 +51,7 @@ export interface UiOptions {
   /**
    * The preview build (ADR 0007): `version` is the preview's library version,
    * from the docs pin where the build has it. Left out, the page is the
-   * stable site's, with a "Preview" link in its full header.
+   * stable site's, with a "Preview" link in its footer.
    */
   preview?: { version?: string };
 }
@@ -195,14 +195,15 @@ export function uiPartials(
           ...(current ? { current } : {}),
           ...(mark ? { mark } : {}),
           ...(version ? { version } : {}),
-          ...(opts.preview ? {} : { preview: PREVIEW_ORIGIN + path }),
         }),
       )
     : null;
   return {
     header: header && preview ? render(h(PreviewBanner, preview)) + header : header,
     bar: opts.bar ? render(h(Bar, preview ? { preview } : {})) : null,
-    footer: opts.footer ? render(h(Footer, {})) : null,
+    footer: opts.footer
+      ? render(h(Footer, opts.preview ? {} : { preview: PREVIEW_ORIGIN + path }))
+      : null,
   };
 }
 

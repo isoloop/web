@@ -133,7 +133,7 @@ describe('uiPartials', () => {
     });
     const end = /<div class="ui-header-end">([\s\S]*)<\/div>/.exec(header ?? '')?.[1] ?? '';
     expect(end).toMatch(
-      /^<a class="ui-preview-link"[^>]*>Preview<\/a><a class="ui-version" href="\/changelog\/"[^>]*>0\.1\.0-next\.8<\/a><a class="ui-github"/,
+      /^<a class="ui-version" href="\/changelog\/"[^>]*>0\.1\.0-next\.8<\/a><a class="ui-github"/,
     );
     expect(end).toContain('data-release="preview"');
     expect(uiPartials({ header: true }).header).not.toContain('ui-version');
@@ -199,12 +199,21 @@ describe('pageCurrent', () => {
 });
 
 describe('the site preview (ADR 0007)', () => {
-  it('links the stable header to the same page on next.isoloop.dev', () => {
-    const { header } = uiPartials({ header: true }, undefined, undefined, '/docs/bus/');
-    expect(header).toContain(
-      '<a class="ui-preview-link" href="https://next.isoloop.dev/docs/bus/">Preview</a>',
+  it('links the stable footer, not the header, to the same page on next.isoloop.dev', () => {
+    const { header, footer } = uiPartials(
+      { header: true, footer: true },
+      undefined,
+      undefined,
+      '/docs/bus/',
     );
+    expect(footer).toContain('<a href="https://next.isoloop.dev/docs/bus/">Preview</a>');
+    expect(header).not.toContain('next.isoloop.dev');
     expect(header).not.toContain('ui-preview-banner');
+  });
+
+  it('has no Preview link in the footer on the preview site', () => {
+    const { footer } = uiPartials({ footer: true, preview: {} });
+    expect(footer).not.toContain('next.isoloop.dev');
   });
 
   it('puts the banner above the preview header, back to the same page on isoloop.dev', () => {
@@ -221,7 +230,7 @@ describe('the site preview (ADR 0007)', () => {
     expect(header).toContain(
       'Preview of 0.2 (0.2.0-next.0). For the current release, see <a href="https://isoloop.dev/features/">isoloop.dev →</a>',
     );
-    expect(header).not.toContain('ui-preview-link');
+    expect(header).not.toContain('next.isoloop.dev');
   });
 
   it("takes the preview's own version over the header's, and leaves it out when unknown", () => {
