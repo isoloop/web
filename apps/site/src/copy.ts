@@ -202,6 +202,7 @@ export const home = {
       'Third-party code that reaches for window, document.body or localStorage. An isolate gets a DOM subset sized to what Preact and React use.',
       'Drag and drop, text selection and canvas drawing tied to pointer timing. Canvas isolates can draw to an OffscreenCanvas instead.',
       'Timing every callback. Every worker times the timer, animation-frame, microtask and message callbacks of its isolates, to report how busy it is, with or without automatic placement. An empty callback costs 0.2 to 3.6 µs more, depending on the engine, so a worker that runs 10,000 callbacks a second spends up to about 36 ms of each second on it. Promise continuations aren’t timed. Measured on an x64 CPU with 4 cores capped at 2.0 GHz, in Chromium 159, Firefox 159 and WebKit 27.2, on 2026-11-25 (library commit 9912d5b).',
+      'Records in groups. While a stream is busy, a record can wait for its subscription’s window: about 4 ms, because the runtime stretches a timer set from inside another timer. Several records can reach a handler in the same task, and a record read straight after its `publish` settles can arrive a few milliseconds later than before. A lone record isn’t delayed, and `KernelConfig.bus.delivery` (experimental) sets or removes the window.',
       'The cost. Every worker, the bus and the kernel take CPU, memory and start-up time, as the charts above show.',
     ],
     /** The docs' page of the same name (/docs/limits/), with the full list. */
@@ -570,7 +571,7 @@ export const howItWorks = {
         steps: [
           'The publisher sends the record; the gates check it in order.',
           'An accepted record gets an offset in the topic’s log, and the publisher gets its answer: the offset, or the error.',
-          'The bus delivers it to each subscription in order, while the subscription has credit. Delivery is at least once.',
+          'The bus delivers it to each subscription in order, while the subscription has credit. An idle subscription gets it at once; one that was just sent records gets the next ones together. Delivery is at least once.',
           'Each subscriber commits what its handlers finished, every 100 ms by default, which also returns credit.',
         ],
       },
@@ -721,7 +722,7 @@ export const howItWorks = {
         'Each isolate has a direct message channel to the bus worker, so the main thread isn’t on a record’s path.',
         'A publish is checked in order: the publisher’s grants and the record’s size (256 KiB by default), then the topic’s schema, and on a persistent topic a duplicate check. Then it’s appended to the topic’s log and gets an offset, and `publish` resolves; on a persistent topic, once the record is written to disk. A rejected one rejects with a `BusError`.',
         'A subscription starts where its `from` says: `latest` (the default) for new records only, `earliest` for everything the topic retains, or `committed` to read on after its last commit. It gets the topic’s records in offset order. Subscribers that name the same `group` share the topic: each record goes to one of them, by its key (round-robin when it has none), so each key’s records stay in order.',
-        'The bus sends each subscription up to 1,000 records ahead of what it has handled. The subscriber commits each record once its handler settles; the commits go out every 100 ms by default, or sooner once half the credit is used. Delivery is at least once: after a crash, up to one commit interval of records can come again, so a handler must be safe to run twice.',
+        'The bus sends each subscription up to 1,000 records ahead of what it has handled. The subscriber commits each record once its handler settles; the commits go out every 100 ms by default, or sooner once half the credit is used. Delivery is at least once: after a crash, up to one commit interval of records can come again, so a handler must be safe to run twice. A subscription that was sent a delivery within the last millisecond gets the records that arrive meanwhile together, up to 64 in one delivery; its handler still runs once per record, in order. An idle one gets a record at once. `KernelConfig.bus.delivery` sets the window and the cap, and it’s experimental.',
       ],
     },
     // Sources: ADRs 0010, 0011 and 0015 (the render bridge, pools' portal
