@@ -7,7 +7,7 @@
   "line": "Typed topics in their own worker, every record checked against its schema.",
   "text": [
     "The bus runs in a worker of its own. Each isolate talks to it over its own channel, so records never pass through the main thread. Every topic has a schema, written with any Standard Schema library (Zod, Valibot, ArkType), and the bus checks each record before it’s appended. One that fails is rejected with `invalid` and no reader ever sees it.",
-    "A busy stream reaches a subscriber in fewer, larger deliveries. A subscription that was sent nothing in the last millisecond gets a new record at once, so one published by a click isn’t delayed. Once it has been sent something, records that arrive within the window wait for its end, or until 64 are ready, and go out together; the handler still runs once per record, in order, with the same offsets. `KernelConfig.bus.delivery` sets the window and the cap (`{ windowMs, max }`), and `windowMs: 0` sends every record as soon as it’s appended. The setting is experimental, so it may still change."
+    "A busy stream reaches a subscriber in fewer, larger deliveries. A subscription that was sent nothing within its window gets a new record at once, so one published by a click isn’t delayed. Records that arrive while the window is open wait for its end, or until 64 are ready, and go out together. The window is 1 ms by default, and a consumer group has one for all its members. The handler still runs once per record, in order. `KernelConfig.bus.delivery` sets the window and the cap, and `windowMs: 0` sends every record as soon as it’s appended. The setting is experimental, so it may still change."
   ],
   "demo": "bus",
   "since": "site-v0.1.0",
