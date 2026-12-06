@@ -29,6 +29,31 @@
       "repo": "isoloop",
       "path": "packages/bus/src/contracts/topic.ts",
       "symbol": "topic"
+    },
+    {
+      "repo": "isoloop",
+      "path": "packages/bus/src/broker/pacing.ts",
+      "symbol": "createPacer"
+    },
+    {
+      "repo": "isoloop",
+      "path": "packages/bus/src/broker/pacing.test.ts"
+    },
+    {
+      "repo": "isoloop",
+      "path": "packages/runtime/src/bus/publishes.test.ts"
+    },
+    {
+      "repo": "isoloop",
+      "path": "packages/bus/src/broker/publishes.test.ts"
+    },
+    {
+      "repo": "isoloop",
+      "path": "docs/investigations/delivery-batching.md"
+    },
+    {
+      "repo": "isoloop",
+      "path": "docs/investigations/bus-pacing.md"
     }
   ]
 }
