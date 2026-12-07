@@ -24,7 +24,13 @@ const kernel = createEditorKernel(entries);
 // downloads Module Federation's runtime or Preact for the main thread.
 let remotes: Promise<MainThreadRemotes> | undefined;
 const mainThread = (): Promise<MainThreadRemotes> =>
-  (remotes ??= import('./main-thread.ts').then((m) => m.mainThreadRemotes(entries)));
+  (remotes ??= import('./main-thread.ts')
+    .then((m) => m.mainThreadRemotes(entries))
+    .catch((e: unknown) => {
+      // Not kept: a chunk that failed to load is tried again on the next call.
+      remotes = undefined;
+      throw e;
+    }));
 
 function App() {
   const [failure, setFailure] = useState<string>();

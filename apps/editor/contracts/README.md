@@ -1,6 +1,6 @@
 # Editor contracts
 
-The large-file editor's topics (M9, decision 10), in one module that the bus worker imports by URL, the [shell](../shell/) imports for `contracts.list`, and both remotes import for the topic refs and their types (`Progress`).
+The large-file editor's topics (M9, decision 10), in one module. The bus worker imports it by URL to check records; the [shell](../shell/) and both remotes import it for the topic refs, the `CURRENT` key and their types (`Progress`), and the shell also passes its list to `createKernel`.
 
 | Topic | Retention | Written by | Read by |
 | --- | --- | --- | --- |
