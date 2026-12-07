@@ -1,9 +1,8 @@
 // The shell's page (decision 1): the layout, the editor's surface and the
 // status bar. Opening files (A6) and the metrics strip (A7) come later.
 import type { Kernel } from '@isoloop/host';
-import { parseProgress } from 'editor-contracts';
+import { CURRENT, parseProgress, type Progress } from 'editor-contracts';
 import { useEffect, useRef, useState } from 'react';
-import type { ParseProgress } from '../../engine/src/contract/engine.ts';
 import { MF_CHANNEL } from './mf-channel.ts';
 import type { Modes } from './mode.ts';
 
@@ -49,10 +48,11 @@ export function Shell({ kernel, modes, onSurface, failure }: ShellProps) {
 }
 
 /** The engine's newest progress, watched on the kernel (decision 10). */
-function useProgress(kernel: Kernel): ParseProgress | undefined {
-  const [progress, setProgress] = useState<ParseProgress>();
+function useProgress(kernel: Kernel): Progress | undefined {
+  const [progress, setProgress] = useState<Progress>();
   useEffect(
-    () => kernel.watch(parseProgress, (view) => setProgress(view.get(null)), { keys: [null] }),
+    () =>
+      kernel.watch(parseProgress, (view) => setProgress(view.get(CURRENT)), { keys: [CURRENT] }),
     [kernel],
   );
   return progress;

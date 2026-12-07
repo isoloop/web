@@ -14,7 +14,7 @@ describe('editorCsp', () => {
   const csp = editorCsp(origins);
 
   it('lets workers and scripts load from each remote’s origin', () => {
-    expect(origins).toEqual(['http://localhost:4798', 'http://localhost:4799']);
+    expect(origins).toEqual(['http://localhost:4800', 'http://localhost:4801']);
     for (const name of ['worker-src', 'script-src'])
       expect(directive(csp, name)).toEqual(["'self'", ...origins]);
   });

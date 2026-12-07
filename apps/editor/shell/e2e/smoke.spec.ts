@@ -27,12 +27,28 @@ for (const modes of MODES) {
     page,
     messages,
   }) => {
+    // A worker runs under the policy of its own script's response, so the
+    // header must be on the isolate bootstrap too, not only on the page. With
+    // both parts on the main thread the only worker is the bus's.
+    const isolated = modes.editor === 'isolate' || modes.engine === 'isolate';
+    const workerScript = page.waitForResponse((r) =>
+      (isolated ? /\/assets\/worker-[\w-]+\.js$/ : /\/assets\/bus-worker-[\w-]+\.js$/).test(
+        new URL(r.url()).pathname,
+      ),
+    );
+    const requested: string[] = [];
+    page.on('request', (r) => requested.push(new URL(r.url()).pathname));
     const response = await page.goto(`./?editor=${modes.editor}&engine=${modes.engine}`);
-
-    const csp = (await response?.headerValue('content-security-policy')) ?? '';
-    for (const directive of ['worker-src', 'script-src']) {
-      const sources = csp.split('; ').find((d) => d.startsWith(`${directive} `)) ?? '';
-      for (const origin of originsOf(LOCAL_BASES)) expect(sources).toContain(origin);
+    const policies = await Promise.all(
+      [response, await workerScript].map(
+        async (r) => (await r?.headerValue('content-security-policy')) ?? '',
+      ),
+    );
+    for (const csp of policies) {
+      for (const directive of ['worker-src', 'script-src']) {
+        const sources = csp.split('; ').find((d) => d.startsWith(`${directive} `)) ?? '';
+        for (const origin of originsOf(LOCAL_BASES)) expect(sources).toContain(origin);
+      }
     }
 
     const status = page.getByRole('status');
@@ -54,5 +70,8 @@ for (const modes of MODES) {
     expect(messages.filter((m) => m.text.includes('mf: '))).toEqual([]);
     expect(messages.filter((m) => m.type === 'error' && !probe(m))).toEqual([]);
     await expect(status.locator('[data-failure]')).toHaveCount(0);
+    // Module Federation's runtime on the main thread loads only for a part there.
+    const mainThread = requested.some((p) => /\/assets\/main-thread-[\w-]+\.js$/.test(p));
+    expect(mainThread).toBe(modes.editor === 'main' || modes.engine === 'main');
   });
 }

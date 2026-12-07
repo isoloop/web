@@ -23,9 +23,8 @@ const fakeKernel = (): { kernel: PartsKernel; spawned: IsolateManifest[] } => {
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in the parts only pass on
 const surface = {} as Element;
 
-const noRemotes = (): MainThreadRemotes => {
-  throw new Error('the main thread loads nothing for an isolate');
-};
+const noRemotes = (): Promise<MainThreadRemotes> =>
+  Promise.reject(new Error('the main thread loads nothing for an isolate'));
 
 const field = (file: string, ...path: string[]): unknown =>
   path.reduce<unknown>(
@@ -74,7 +73,7 @@ describe('the parts on the main thread', () => {
       'engine/Engine': { startEngine: start },
       'editor/Editor': { mountEditor: mount },
     };
-    const remotes = (): MainThreadRemotes => ({
+    const remotes = async (): Promise<MainThreadRemotes> => ({
       load: <T>(remote: string, expose: string): Promise<T> =>
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as the federation runtime types it
         Promise.resolve(exposed[`${remote}/${expose}`] as T),

@@ -3,7 +3,7 @@
 // `contracts.list`; the remotes import it for the topic refs. The shapes follow
 // the engine's contract (apps/editor/engine/src/contract/engine.ts and
 // plan.ts), and contracts.test.ts checks that they agree.
-import { contracts, topic } from '@isoloop/bus';
+import { contracts, topic, type OutputOf } from '@isoloop/bus';
 import { z } from 'zod';
 
 // No `new Function` fast path (decision 31): the app's CSP has no
@@ -29,6 +29,14 @@ export const fileOpened = topic('file.opened.v1', {
   retention: { kind: 'last-n', n: 1 },
 });
 
+/**
+ * The one key every record on the compacted topics (`query`, `parse.progress`,
+ * `parse.stats`, `parse.checkpoint`) is published with. Compaction keeps the
+ * newest record per key and never removes a record with no key, so a keyless
+ * publish would grow the log forever. Watchers read this key.
+ */
+export const CURRENT = 'current';
+
 const scalar = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 
 /** The engine's `QueryPlan`; `checkPlan` still decides whether it can run. */
@@ -39,10 +47,10 @@ export const plan = z.object({
   aggregate: z.record(z.string(), z.object({ fn: z.literal('count') })).exactOptional(),
 });
 
-/** The current plan, from the query box. Compacted: the engine needs only the newest. */
+/** The current plan, from the query box, under {@link CURRENT}: compaction keeps only the newest. */
 export const query = topic('query.v1', { schema: plan, retention: { kind: 'compacted' } });
 
-/** The engine's `ParseProgress`. Watched: readers want the newest, not every step. */
+/** The engine's `ParseProgress`, under {@link CURRENT}. Watched: readers want the newest, not every step. */
 export const parseProgress = topic('parse.progress.v1', {
   schema: z.object({
     bytes: count,
@@ -53,6 +61,9 @@ export const parseProgress = topic('parse.progress.v1', {
   retention: { kind: 'compacted' },
 });
 
+/** A `parse.progress` record's value, as readers get it: the engine's `ParseProgress`. */
+export type Progress = OutputOf<typeof parseProgress>;
+
 const stats = z.object({
   records: count,
   errors: count,
@@ -62,7 +73,7 @@ const stats = z.object({
   fields: z.record(z.string(), count),
 });
 
-/** The engine's `ParseStats`. Changes thousands of times a second during a parse, so it's watched. */
+/** The engine's `ParseStats`, under {@link CURRENT}. Changes thousands of times a second during a parse, so it's watched. */
 export const parseStats = topic('parse.stats.v1', {
   schema: stats,
   retention: { kind: 'compacted' },
@@ -77,7 +88,7 @@ export const parseErrors = topic('parse.errors.v1', {
   retention: { kind: 'last-n', n: 1_000 },
 });
 
-/** Where the parse got to; a restarted engine resumes from it (decision 27). */
+/** Where the parse got to, under {@link CURRENT}; a restarted engine resumes from it (decision 27). */
 export const parseCheckpoint = topic('parse.checkpoint.v1', {
   schema: z.object({ id: fileId, offset: count, line: count, stats }),
   retention: { kind: 'compacted' },

@@ -5,7 +5,7 @@ import './page.css';
 import { useCallback, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createEditorKernel } from './kernel.ts';
-import { mainThreadRemotes, type MainThreadRemotes } from './main-thread.ts';
+import type { MainThreadRemotes } from './main-thread.ts';
 import { modesFrom } from './mode.ts';
 import { startEditor, startEngine } from './parts.ts';
 import { entriesOf, LOCAL_BASES, type RemoteBases } from './remotes.ts';
@@ -20,10 +20,11 @@ const entries = entriesOf(bases);
 const modes = modesFrom(new URLSearchParams(location.search));
 const kernel = createEditorKernel(entries);
 
-// Made on first use, so a page with both remotes in isolates never loads
-// Module Federation's runtime on the main thread.
-let remotes: MainThreadRemotes | undefined;
-const mainThread = (): MainThreadRemotes => (remotes ??= mainThreadRemotes(entries));
+// Imported on first use, so a page with both remotes in isolates never
+// downloads Module Federation's runtime or Preact for the main thread.
+let remotes: Promise<MainThreadRemotes> | undefined;
+const mainThread = (): Promise<MainThreadRemotes> =>
+  (remotes ??= import('./main-thread.ts').then((m) => m.mainThreadRemotes(entries)));
 
 function App() {
   const [failure, setFailure] = useState<string>();

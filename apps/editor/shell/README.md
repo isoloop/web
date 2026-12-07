@@ -36,7 +36,7 @@ Sent as a header on every dev and preview response ([`csp.ts`](csp.ts)), since a
 ## Running it
 
 ```sh
-pnpm dev      # builds both remotes, serves them on :4798 and :4799, and the shell's dev server on :4797
+pnpm dev      # builds both remotes, serves them on :4800 and :4801, and the shell's dev server on :4797
 pnpm build    # both remotes, then the shell
 pnpm preview  # the built remotes and the built shell, on the same ports
 pnpm e2e      # the smoke spec on Chromium, Firefox and WebKit (WebKit in a persistent profile)

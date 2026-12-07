@@ -18,7 +18,7 @@ export type PartsKernel = EditorBus & {
 export async function startEngine(
   kernel: PartsKernel,
   mode: Mode,
-  remotes: () => MainThreadRemotes,
+  remotes: () => Promise<MainThreadRemotes>,
 ): Promise<Stop> {
   if (mode === 'isolate') {
     const handle = kernel.spawn({
@@ -29,10 +29,9 @@ export async function startEngine(
     });
     return () => void handle.stop();
   }
-  const { startEngine: start } = await remotes().load<{ startEngine: (bus: EditorBus) => Stop }>(
-    'engine',
-    'Engine',
-  );
+  const { startEngine: start } = await (
+    await remotes()
+  ).load<{ startEngine: (bus: EditorBus) => Stop }>('engine', 'Engine');
   return start(kernel);
 }
 
@@ -40,7 +39,7 @@ export async function startEditor(
   kernel: PartsKernel,
   mode: Mode,
   surface: Element,
-  remotes: () => MainThreadRemotes,
+  remotes: () => Promise<MainThreadRemotes>,
 ): Promise<Stop> {
   if (mode === 'isolate') {
     const handle = kernel.spawn({
@@ -52,7 +51,9 @@ export async function startEditor(
     });
     return () => void handle.stop();
   }
-  const { mountEditor } = await remotes().load<{
+  const { mountEditor } = await (
+    await remotes()
+  ).load<{
     mountEditor: (el: Element, bus: EditorBus) => Stop;
   }>('editor', 'Editor');
   return mountEditor(surface, kernel);

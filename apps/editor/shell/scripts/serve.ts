@@ -28,13 +28,27 @@ const TYPES: Readonly<Record<string, string>> = {
   '.map': 'application/json',
 };
 
+/** The request's path, rooted so `..` can't leave it, or `undefined` when it doesn't decode. */
+function pathOf(url: string | undefined): string | undefined {
+  try {
+    return normalize(decodeURIComponent(new URL(url ?? '/', 'http://x').pathname));
+  } catch {
+    return undefined;
+  }
+}
+
 function serveRemote(dir: string, port: number): Promise<void> {
   const root = fileURLToPath(new URL(`../../${dir}/dist/`, import.meta.url));
   const server = createServer((req, res) => {
-    const path = normalize(decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname));
     // Only the shell may read these, as a team's remote would allow its hosts.
     res.setHeader('Access-Control-Allow-Origin', shellOrigin);
     res.setHeader('Vary', 'Origin');
+    const path = pathOf(req.url);
+    if (path === undefined) {
+      res.writeHead(400);
+      res.end();
+      return;
+    }
     readFile(join(root, path.replace(/^\/+/, ''))).then(
       (body) => {
         res.writeHead(200, { 'Content-Type': TYPES[extname(path)] ?? 'application/octet-stream' });

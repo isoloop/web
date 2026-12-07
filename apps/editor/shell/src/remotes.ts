@@ -5,7 +5,7 @@
 // origins in the CSP (decision 14).
 
 /** The shell's own port, and each remote's, in dev and E2E. */
-export const PORTS = { shell: 4797, editor: 4798, engine: 4799 } as const;
+export const PORTS = { shell: 4797, editor: 4800, engine: 4801 } as const;
 
 export type RemoteName = 'editor' | 'engine';
 

@@ -4,7 +4,7 @@
 // the shell's kernel on the main thread. For now (A1) it shows where it runs
 // and whether the engine is up; the query box (A4) and the viewers (A5a, A5b)
 // go here.
-import type { ParseProgress } from '../../../engine/src/contract/engine.ts';
+import type { Progress } from 'editor-contracts';
 
 /** Where the editor runs, from the entry that mounted it. */
 export type Where = 'main' | 'isolate';
@@ -12,7 +12,7 @@ export type Where = 'main' | 'isolate';
 export type EditorProps = {
   where: Where;
   /** The engine's newest `parse.progress`, or `undefined` before it has one. */
-  useProgress: () => ParseProgress | undefined;
+  useProgress: () => Progress | undefined;
 };
 
 export function Editor({ where, useProgress }: EditorProps) {
