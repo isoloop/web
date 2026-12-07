@@ -4,10 +4,17 @@
 // its pipe syntax to this; engines run it. ADR 0024's `window` isn't here: the
 // editor has no use for it yet.
 
+import { sourceAt } from './source.ts';
+
 /** A value a filter compares with. */
 export type Scalar = string | number | boolean | null;
 
-/** Keeps a record whose value at `field` is `===` to `eq`. A missing field never matches. */
+/**
+ * Keeps a record whose value at `field` is `===` to `eq`: strict, so the
+ * number 500 doesn't match the string `"500"`. Numbers compare by value as
+ * doubles, so `500`, `500.0` and `5e2` all match 500. A missing field never
+ * matches.
+ */
 export interface FieldEquals {
   /** A dotted path into the record's objects, such as `http.status`. */
   field: string;
@@ -25,12 +32,19 @@ export interface Aggregate {
  * - `filter`: records matching every condition.
  * - `map`: an object of the picked fields, keyed by the paths as written,
  *   missing ones left out.
- * - `groupBy` with `aggregate`: one line per distinct value of the paths, a
- *   missing one counting as `null`, with the group's values under the paths
- *   and each aggregate under its name, in the order each group's first
- *   record comes. `aggregate` alone is one group. No record, no line.
+ * - `groupBy` with `aggregate`: one line per group, with the group's values
+ *   under the paths and each aggregate under its name. Groups come in the
+ *   order their first record does in the file, never sorted. Values group
+ *   by value, numbers as doubles (`1` and `1.0` are one group); a missing
+ *   value, an object or an array groups as `null`. No matching record, no
+ *   line.
+ * - `aggregate` with no `groupBy`: always one line, as in SQL, so a count
+ *   with nothing matched is `{"count":0}`, there from the first `parse`.
  *
- * `map` and `aggregate` don't go together. `{}` outputs every record.
+ * Output values are the source text of the input line, not re-serialised
+ * (`1.50`, `5e2` and integers past 2^53 stay as written); a group's values
+ * are its first record's. `map` and `aggregate` don't go together. `{}`
+ * outputs every record's line as it is.
  */
 export interface QueryPlan {
   filter?: FieldEquals[];
@@ -62,6 +76,7 @@ export function checkPlan(plan: QueryPlan): string[] {
   if (plan.map && plan.aggregate) problems.push("map and aggregate don't go together");
   if (plan.groupBy && !plan.aggregate) problems.push('groupBy needs an aggregate');
   if (plan.groupBy) {
+    if (plan.groupBy.length === 0) problems.push('groupBy: no fields');
     for (const path of plan.groupBy)
       if (!isPath(path)) problems.push(`groupBy: "${path}" isn't a field path`);
     if (new Set(plan.groupBy).size !== plan.groupBy.length)
@@ -101,25 +116,43 @@ export function matches(record: Record<string, unknown>, plan: QueryPlan): boole
   });
 }
 
-/** The `map` stage's output line for a record. */
-export function project(record: Record<string, unknown>, fields: readonly string[]): string {
-  const picked: Record<string, unknown> = {};
+const field = (path: string, source: string): string => `${JSON.stringify(path)}:${source}`;
+
+/** The `map` stage's output line for a record, from its line's source text. */
+export function project(raw: string, fields: readonly string[]): string {
+  const picked: string[] = [];
   for (const path of fields) {
-    const value = readPath(record, path);
-    if (value !== undefined) picked[path] = value;
+    const source = sourceAt(raw, path);
+    if (source !== undefined) picked.push(field(path, source));
   }
-  return JSON.stringify(picked);
+  return `{${picked.join(',')}}`;
 }
 
 /** The group a record falls in, as a string that is equal exactly when the groups are. */
 export function groupKey(record: Record<string, unknown>, groupBy: readonly string[]): string {
-  return JSON.stringify(groupBy.map((path) => readPath(record, path) ?? null));
+  return JSON.stringify(
+    groupBy.map((path) => {
+      const value = readPath(record, path);
+      return isScalar(value) ? value : null;
+    }),
+  );
 }
 
-/** A group's output line, from the first record in it and its count. */
-export function groupLine(first: Record<string, unknown>, plan: QueryPlan, count: number): string {
-  const line: Record<string, unknown> = {};
-  for (const path of plan.groupBy ?? []) line[path] = readPath(first, path) ?? null;
-  for (const name of Object.keys(plan.aggregate ?? {})) line[name] = count;
-  return JSON.stringify(line);
+/**
+ * A group's output line: the first record's values at the groupBy paths, as
+ * source text, then the count. With no `groupBy`, `first` may be missing.
+ */
+export function groupLine(
+  first: { raw: string; value: Record<string, unknown> } | undefined,
+  plan: QueryPlan,
+  count: number,
+): string {
+  const parts: string[] = [];
+  for (const path of plan.groupBy ?? []) {
+    const value = first && readPath(first.value, path);
+    const source = first && isScalar(value) ? sourceAt(first.raw, path) : undefined;
+    parts.push(field(path, source ?? 'null'));
+  }
+  for (const name of Object.keys(plan.aggregate ?? {})) parts.push(field(name, String(count)));
+  return `{${parts.join(',')}}`;
 }

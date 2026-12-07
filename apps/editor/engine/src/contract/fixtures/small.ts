@@ -22,6 +22,15 @@ export const SMALL_LINES = [
   '{"service":"auth","http":{"status":"500"}}',
   // 10: no service; http is an array
   '{"level":"error","msg":"no service","http":[500]}',
+  // 11: service is an object; a float with a trailing zero, an integer past
+  // 2^53, and 500 as an exponent
+  '{"level":"info","service":{"name":"api"},"load":1.50,"seq":9007199254740993,"http":{"status":5e2}}',
+  // 12: the same numbers written another way
+  '{"level":"warn","service":"api","load":1.5,"http":{"status":500.0}}',
+  // 13: a float that is a whole number, and an escape kept as written
+  '{"level":"warn","load":1.0,"msg":"caf\\u00e9"}',
+  // 14: spaces around everything, an escaped key, an upper-case exponent
+  '{ "level" : "debug" , "lo\\u0061d" : 2.5E3 }',
 ];
 
 export const SMALL_TEXT = `${SMALL_LINES.join('\n')}\n`;
@@ -38,15 +47,20 @@ export const SMALL_INPUT = [
   '{"level":3,"service":"api","msg":"café 🚀"}',
   '{"service":"auth","http":{"status":"500"}}',
   '{"level":"error","msg":"no service","http":[500]}',
+  '{"level":"info","service":{"name":"api"},"load":1.50,"seq":9007199254740993,"http":{"status":5e2}}',
+  '{"level":"warn","service":"api","load":1.5,"http":{"status":500.0}}',
+  '{"level":"warn","load":1.0,"msg":"caf\\u00e9"}',
+  '{ "level" : "debug" , "lo\\u0061d" : 2.5E3 }',
 ];
 
 export const SMALL_STATS: ParseStats = {
-  records: 5,
+  records: 9,
   errors: 3,
   blank: 2,
-  byLevel: { info: 1, error: 2 },
-  byService: { api: 3, auth: 1 },
-  fields: { level: 4, service: 4, msg: 4, http: 3 },
+  byLevel: { info: 2, error: 2, warn: 2, debug: 1 },
+  byService: { api: 4, auth: 1 },
+  fields: { level: 8, service: 6, msg: 5, http: 5, load: 4, seq: 1 },
+  nonScalarFields: { http: 5, service: 1 },
 };
 
 export const SMALL_ERRORS: ParseError[] = [
@@ -55,26 +69,35 @@ export const SMALL_ERRORS: ParseError[] = [
   { line: 7, reason: 'not_an_object' },
 ];
 
+const input = (line: number): string => String(SMALL_INPUT[line - 1]);
+
 /** Each plan's output, by the plan's name in plans.ts. */
 export const SMALL_OUTPUTS: Record<string, string[]> = {
-  all: [SMALL_INPUT[0], SMALL_INPUT[1], SMALL_INPUT[7], SMALL_INPUT[8], SMALL_INPUT[9]].map(String),
-  errors: [String(SMALL_INPUT[1]), String(SMALL_INPUT[9])],
-  'api-errors': [String(SMALL_INPUT[1])],
-  // Not line 9 ("500" is a string) or line 10 (an array has no `.status`).
-  'status-500': [String(SMALL_INPUT[1])],
+  all: [1, 2, 8, 9, 10, 11, 12, 13, 14].map(input),
+  errors: [input(2), input(10)],
+  'api-errors': [input(2)],
+  // 500, 5e2 and 500.0 are one number. Not line 9 ("500" is a string) or
+  // line 10 (an array has no `.status`).
+  'status-500': [input(2), input(11), input(12)],
   fields: [
     '{"msg":"start"}',
     '{"msg":"boom","http.status":500}',
     '{"msg":"café 🚀"}',
     '{"http.status":"500"}',
     '{"msg":"no service"}',
+    '{"http.status":5e2}',
+    '{"http.status":500.0}',
+    '{"msg":"caf\\u00e9"}',
+    '{}',
   ],
   'error-fields': ['{"service":"api"}', '{}'],
-  count: ['{"count":5}'],
+  count: ['{"count":9}'],
+  // Groups in the order their first record comes; a missing service and an
+  // object both group as null.
   'count-by-service': [
-    '{"service":"api","count":3}',
+    '{"service":"api","count":4}',
     '{"service":"auth","count":1}',
-    '{"service":null,"count":1}',
+    '{"service":null,"count":4}',
   ],
   'count-by-level-service': [
     '{"level":"info","service":"api","count":1}',
@@ -82,6 +105,28 @@ export const SMALL_OUTPUTS: Record<string, string[]> = {
     '{"level":3,"service":"api","count":1}',
     '{"level":null,"service":"auth","count":1}',
     '{"level":"error","service":null,"count":1}',
+    '{"level":"info","service":null,"count":1}',
+    '{"level":"warn","service":"api","count":1}',
+    '{"level":"warn","service":null,"count":1}',
+    '{"level":"debug","service":null,"count":1}',
   ],
   'errors-by-status': ['{"http.status":500,"count":1}', '{"http.status":null,"count":1}'],
+  metrics: [
+    '{}',
+    '{"http.status":500}',
+    '{}',
+    '{"http.status":"500"}',
+    '{}',
+    '{"load":1.50,"seq":9007199254740993,"http.status":5e2}',
+    '{"load":1.5,"http.status":500.0}',
+    '{"load":1.0}',
+    '{"load":2.5E3}',
+  ],
+  // 1.50 and 1.5 are one group, written as its first record has it.
+  'count-by-load': [
+    '{"load":null,"count":5}',
+    '{"load":1.50,"count":2}',
+    '{"load":1.0,"count":1}',
+    '{"load":2.5E3,"count":1}',
+  ],
 };

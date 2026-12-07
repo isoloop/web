@@ -1,6 +1,7 @@
 // The plans the suite runs on every fixture, by name. Between them they cover
 // each stage alone and together, a nested path, a number compared with a
-// number, a missing group value, and aggregate with no groupBy.
+// number, a missing group value, and aggregate with no groupBy, numbers
+// written as floats and exponents, and an object where a group value goes.
 
 import type { QueryPlan } from '../plan.ts';
 
@@ -26,4 +27,7 @@ export const PLANS: Readonly<Record<string, QueryPlan>> = {
     groupBy: ['http.status'],
     aggregate: count,
   },
+  // Numbers as written: floats, exponents and integers past 2^53.
+  metrics: { map: ['load', 'seq', 'http.status'] },
+  'count-by-load': { groupBy: ['load'], aggregate: count },
 };

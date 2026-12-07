@@ -33,7 +33,15 @@ export function parseAll(bytes: Uint8Array): Parsed {
     lines,
     records: [],
     errors: [],
-    stats: { records: 0, errors: 0, blank: 0, byLevel: {}, byService: {}, fields: {} },
+    stats: {
+      records: 0,
+      errors: 0,
+      blank: 0,
+      byLevel: {},
+      byService: {},
+      fields: {},
+      nonScalarFields: {},
+    },
   };
   const { stats } = parsed;
   lines.forEach((raw, index) => {
@@ -59,7 +67,10 @@ export function parseAll(bytes: Uint8Array): Parsed {
     stats.records += 1;
     if (typeof record['level'] === 'string') bump(stats.byLevel, record['level']);
     if (typeof record['service'] === 'string') bump(stats.byService, record['service']);
-    for (const key of Object.keys(record)) bump(stats.fields, key);
+    for (const [key, field] of Object.entries(record)) {
+      bump(stats.fields, key);
+      if (typeof field === 'object' && field !== null) bump(stats.nonScalarFields, key);
+    }
   });
   return parsed;
 }
@@ -67,15 +78,17 @@ export function parseAll(bytes: Uint8Array): Parsed {
 export function output(parsed: Parsed, plan: QueryPlan): string[] {
   const kept = parsed.records.filter((record) => matches(record.value, plan));
   if (plan.aggregate) {
-    const groups = new Map<string, { first: JsonObject; count: number }>();
-    for (const { value } of kept) {
-      const key = groupKey(value, plan.groupBy ?? []);
+    const groups = new Map<string, { first: Parsed['records'][number]; count: number }>();
+    for (const record of kept) {
+      const key = groupKey(record.value, plan.groupBy ?? []);
       const group = groups.get(key);
       if (group) group.count += 1;
-      else groups.set(key, { first: value, count: 1 });
+      else groups.set(key, { first: record, count: 1 });
     }
+    // With no groupBy, one line even when nothing matched, as in SQL.
+    if (!plan.groupBy) return [groupLine(kept[0], plan, kept.length)];
     return [...groups.values()].map((group) => groupLine(group.first, plan, group.count));
   }
   const fields = plan.map;
-  return kept.map((record) => (fields ? project(record.value, fields) : record.raw));
+  return kept.map((record) => (fields ? project(record.raw, fields) : record.raw));
 }

@@ -11,6 +11,7 @@ import {
   MAX_SLICE_MS,
   PAGE_MAX_CHARS,
   PAGE_MAX_LINES,
+  type Checkpoint,
   type Engine,
   type EngineInput,
   type ParseError,
@@ -70,6 +71,21 @@ async function runToDone(
   throw new Error('parse never said done');
 }
 
+/** Runs to done after a resume from `from`, checking nothing goes back below it. */
+async function resumeToDone(engine: Engine, from: Checkpoint): Promise<Run> {
+  let offset = from.offset;
+  let reparsed = 0;
+  return runToDone(engine, (step) => {
+    expect(step.progress.bytes).toBeGreaterThanOrEqual(from.offset);
+    expect(step.progress.lines).toBeGreaterThanOrEqual(from.line);
+    expect(step.checkpoint.offset).toBeGreaterThanOrEqual(offset);
+    offset = step.checkpoint.offset;
+    expect(step.progress.reparsedBytes).toBeGreaterThanOrEqual(reparsed);
+    expect(step.progress.reparsedBytes).toBeLessThanOrEqual(from.offset);
+    reparsed = step.progress.reparsedBytes;
+  });
+}
+
 /** Every line of the input or the output, a page at a time. */
 async function readAll(engine: Engine, of: 'input' | 'output'): Promise<string[]> {
   const lines: string[] = [];
@@ -111,7 +127,7 @@ export function describeEngineConformance(name: string, create: () => Engine): v
           from: 7,
           lines: SMALL_INPUT.slice(7, 9),
           cut: [],
-          total: 10,
+          total: SMALL_INPUT.length,
         });
       });
 
@@ -123,13 +139,17 @@ export function describeEngineConformance(name: string, create: () => Engine): v
         expect(await readAll(engine, 'output')).toEqual(SMALL_OUTPUTS[planName]);
       });
 
-      it('outputs nothing for an aggregate when no record matches', async () => {
+      it('counts 0 with no groupBy, and has no group when no record matches', async () => {
+        const none = [{ field: 'level', eq: 'fatal' }];
         const engine = create();
-        engine.query({
-          filter: [{ field: 'level', eq: 'fatal' }],
-          aggregate: { count: { fn: 'count' } },
-        });
+        engine.query({ filter: none, aggregate: { count: { fn: 'count' } } });
         await engine.open(fileOf('small', SMALL_TEXT));
+        // As in SQL, the count's one line is there from the first step.
+        await engine.parse({ sliceMs: 1 });
+        expect((await engine.page({ of: 'output', from: 0, count: 10 })).total).toBe(1);
+        await runToDone(engine);
+        expect(await readAll(engine, 'output')).toEqual(['{"count":0}']);
+        engine.query({ filter: none, groupBy: ['service'], aggregate: { count: { fn: 'count' } } });
         await runToDone(engine);
         expect(await readAll(engine, 'output')).toEqual([]);
       });
@@ -138,6 +158,7 @@ export function describeEngineConformance(name: string, create: () => Engine): v
         ['a map and an aggregate', { map: ['msg'], aggregate: { count: { fn: 'count' } } }],
         ['a groupBy with no aggregate', { groupBy: ['service'] }],
         ['an empty map', { map: [] }],
+        ['an empty groupBy', { groupBy: [], aggregate: { count: { fn: 'count' } } }],
         ['an empty path segment', { filter: [{ field: 'http..status', eq: 1 }] }],
         [
           'an aggregate named like a group field',
@@ -273,7 +294,11 @@ export function describeEngineConformance(name: string, create: () => Engine): v
           });
           expect(run.last.stats).toEqual(want?.stats);
           expect(run.errors).toEqual(want?.errors);
-          expect(run.last.progress).toMatchObject({ bytes: want?.bytes, lines: want?.lines });
+          expect(run.last.progress).toMatchObject({
+            bytes: want?.bytes,
+            lines: want?.lines,
+            reparsedBytes: 0,
+          });
           expect(run.last.checkpoint).toMatchObject({
             id: fixture.name,
             offset: want?.bytes,
@@ -336,21 +361,24 @@ export function describeEngineConformance(name: string, create: () => Engine): v
           );
         });
 
+        /** Parses until a quarter of the file is done (1 ms slices, so even 1 MB stops partway), then stops. */
+        async function crashPartway(
+          engine: Engine,
+        ): Promise<{ checkpoint: Checkpoint; errors: ParseError[] }> {
+          const errors: ParseError[] = [];
+          for (;;) {
+            const step = await engine.parse({ sliceMs: 1 });
+            errors.push(...step.errors);
+            if (step.done || step.progress.bytes >= (want?.bytes ?? 0) / 4)
+              return { checkpoint: step.checkpoint, errors };
+          }
+        }
+
         it('resumes from a checkpoint after a crash', async () => {
           const first = create();
           await first.open(file());
-          const before: ParseError[] = [];
-          let checkpoint: ParseStep['checkpoint'] | undefined;
-          for (;;) {
-            // 1 ms slices, so even the 1 MB file stops partway.
-            const step = await first.parse({ sliceMs: 1 });
-            before.push(...step.errors);
-            if (step.done || step.progress.bytes >= (want?.bytes ?? 0) / 4) {
-              checkpoint = step.checkpoint;
-              break;
-            }
-          }
-          if (!checkpoint) throw new Error('no checkpoint');
+          const crash = await crashPartway(first);
+          const { checkpoint } = crash;
           const { line } = checkpoint;
           expect(checkpoint.offset).toBeGreaterThan(0);
           expect(checkpoint.offset).toBeLessThan(want?.bytes ?? 0);
@@ -360,13 +388,42 @@ export function describeEngineConformance(name: string, create: () => Engine): v
           const second = create();
           second.query(plan('count-by-service'));
           await second.open(file(), checkpoint);
-          const run = await runToDone(second);
+          const run = await resumeToDone(second, checkpoint);
           expect(run.last.stats).toEqual(want?.stats);
+          expect(run.last.progress).toMatchObject({ bytes: want?.bytes, lines: want?.lines });
           expect(run.errors).toEqual(want?.errors.filter((e) => e.line > line));
-          expect([...before.filter((e) => e.line <= line), ...run.errors]).toEqual(want?.errors);
+          expect([...crash.errors.filter((e) => e.line <= line), ...run.errors]).toEqual(
+            want?.errors,
+          );
           expect(await sha256((await readAll(second, 'input')).join('\n'))).toBe(want?.inputSha256);
           expect(await sha256((await readAll(second, 'output')).join('\n'))).toBe(
             want?.outputs['count-by-service']?.sha256,
+          );
+        });
+
+        it('resumes after two crashes in a row, counting nothing twice', async () => {
+          const first = create();
+          await first.open(file());
+          const crash = await crashPartway(first);
+
+          // The second crash comes on the first step after the resume, before
+          // the engine is back at the first checkpoint's line.
+          const second = create();
+          await second.open(file(), crash.checkpoint);
+          const step = await second.parse({ sliceMs: 1 });
+          expect(step.checkpoint.offset).toBeGreaterThanOrEqual(crash.checkpoint.offset);
+          expect(step.checkpoint.line).toBeGreaterThanOrEqual(crash.checkpoint.line);
+
+          const third = create();
+          third.query(plan('count-by-level-service'));
+          await third.open(file(), step.checkpoint);
+          const run = await resumeToDone(third, step.checkpoint);
+          expect(run.last.stats).toEqual(want?.stats);
+          const line = step.checkpoint.line;
+          const reported = [...crash.errors, ...step.errors].filter((e) => e.line <= line);
+          expect([...reported, ...run.errors]).toEqual(want?.errors);
+          expect(await sha256((await readAll(third, 'output')).join('\n'))).toBe(
+            want?.outputs['count-by-level-service']?.sha256,
           );
         });
       });

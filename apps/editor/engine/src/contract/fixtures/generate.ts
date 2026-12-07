@@ -57,6 +57,9 @@ const WORDS = [
   '✓',
 ] as const;
 const NOT_OBJECTS = ['[1,2,3]', '"just a string"', '42', 'null', 'true'] as const;
+// Numbers as a writer might put them, which output must keep as written.
+const LOADS = ['1.0', '1.50', '1.5', '0.25', '2.5e3', '2500', '1E-2', '3.000'] as const;
+const STATUS_TEXT = ['500.0', '5e2', '5.0E2'] as const;
 
 /** The fixture's bytes. */
 export function generate({ seed, bytes }: Fixture): Uint8Array<ArrayBuffer> {
@@ -87,7 +90,8 @@ export function generate({ seed, bytes }: Fixture): Uint8Array<ArrayBuffer> {
       else if (levelRoll > 0.995) {
         // No level at all.
       } else record['level'] = pick(LEVELS);
-      record['service'] = service;
+      // Now and then an object where a group value goes: it groups as null.
+      record['service'] = next() < 0.003 ? { name: service } : service;
       const words = 3 + Math.floor(next() * 8);
       record['msg'] = Array.from({ length: words }, () => pick(WORDS)).join(' ');
       if (service === 'api' || service === 'gateway')
@@ -99,6 +103,12 @@ export function generate({ seed, bytes }: Fixture): Uint8Array<ArrayBuffer> {
       if (next() < 0.4) record['user'] = { id: `u${Math.floor(next() * 5000)}` };
       if (next() < 0.1) record['trace'] = Math.floor(next() * 2 ** 32).toString(16);
       text = JSON.stringify(record);
+      // Number text JSON.stringify never writes, spliced in as written.
+      if (next() < 0.3) text = `${text.slice(0, -1)},"load":${pick(LOADS)}}`;
+      if (next() < 0.05)
+        text = `${text.slice(0, -1)},"seq":90071992547409${10 + Math.floor(next() * 90)}}`;
+      if (text.includes('"status":500,') && next() < 0.5)
+        text = text.replace('"status":500,', `"status":${pick(STATUS_TEXT)},`);
       // A record cut short, as a crashed writer leaves it.
       if (next() < 0.0012) text = text.slice(0, Math.floor(text.length / 2));
     }

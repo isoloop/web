@@ -56,6 +56,12 @@ export interface ParseProgress {
   lines: number;
   /** Time spent in `parse` calls since `open`, in ms. Not compared by the suite. */
   ms: number;
+  /**
+   * After `open(input, from)`: bytes below `from.offset` read again so far,
+   * to rebuild what the crash lost (the line index, the output). 0 without a
+   * checkpoint. The write-up reports it (decision 12).
+   */
+  reparsedBytes: number;
 }
 
 /** Published on `parse.stats`: counts over the records parsed so far. */
@@ -72,11 +78,18 @@ export interface ParseStats {
   byService: Record<string, number>;
   /** Records by each top-level key they have. */
   fields: Record<string, number>;
+  /**
+   * Records by each top-level key whose value is an object or an array: a
+   * `groupBy` on that key puts them in the `null` group.
+   */
+  nonScalarFields: Record<string, number>;
 }
 
 /**
  * Where a parse got to, published on `parse.checkpoint` (decision 27). Plain
- * data, so it travels on the bus and a restarted engine resumes from it.
+ * data, so it travels on the bus and a restarted engine resumes from it. After
+ * a resume it never goes back: until the engine passes `offset` again, its
+ * steps give the checkpoint it resumed from.
  */
 export interface Checkpoint {
   /** The file's `id`; a checkpoint resumes only the file it came from. */
@@ -135,10 +148,11 @@ export interface Page {
  *
  * **Output.** Each record in file order, through the current plan (see
  * {@link QueryPlan} for the stages). A plan with no `map` and no `aggregate`
- * outputs the matching records' lines as they are; `map` outputs
- * `JSON.stringify` of the picked fields; `aggregate` outputs one line per group,
- * in the order each group's first record appears, which may be partial until
- * the step says `done`.
+ * outputs the matching records' lines as they are; `map` outputs an object of
+ * the picked fields; `aggregate` outputs one line per group, in the order each
+ * group's first record appears in the file, which may be partial until the
+ * step says `done`. Values are written as their source text in the line, never
+ * re-serialised, so every engine gives the same bytes (see {@link QueryPlan}).
  *
  * **Calls.** One at a time: the caller awaits each before the next, and calls
  * `page` between `parse` calls while a parse runs.
@@ -146,9 +160,11 @@ export interface Page {
 export interface Engine {
   /**
    * Starts on a file, dropping any file opened before. With a checkpoint from
-   * the same file, it resumes there: stats carry on from it and only errors
-   * after its line are reported again; pages and output are complete again by
-   * the time `parse` says `done`. It throws for a checkpoint from another file.
+   * the same file, it resumes there: stats, `progress.bytes` and
+   * `progress.lines` carry on from it (never lower), only errors after its
+   * line are reported, and `progress.reparsedBytes` counts what is read again
+   * below it. Pages and output are complete again by the time `parse` says
+   * `done`. It throws for a checkpoint from another file.
    */
   open(input: EngineInput, from?: Checkpoint): Promise<void>;
   /**

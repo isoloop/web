@@ -35,7 +35,7 @@ const BATCH = 64;
 type JsonObject = Record<string, unknown>;
 
 interface Group {
-  first: JsonObject;
+  first: { raw: string; value: JsonObject };
   count: number;
 }
 
@@ -46,6 +46,7 @@ const emptyStats = (): ParseStats => ({
   byLevel: {},
   byService: {},
   fields: {},
+  nonScalarFields: {},
 });
 
 const bump = (counts: Record<string, number>, key: string): void => {
@@ -65,8 +66,8 @@ export function createStubEngine(): Engine {
   let lines: string[] = [];
   let records: { raw: string; value: JsonObject }[] = [];
   let stats = emptyStats();
-  /** Lines up to this one were counted before a restart: parse them again quietly. */
-  let quietThrough = 0;
+  /** The checkpoint this parse resumed from: lines up to its line are parsed again quietly. */
+  let resumed: Checkpoint | undefined;
   let ms = 0;
 
   // The output for the current plan.
@@ -92,7 +93,7 @@ export function createStubEngine(): Engine {
     if (text.endsWith('\r')) text = text.slice(0, -1);
     lines.push(text);
     const line = lines.length;
-    const quiet = line <= quietThrough;
+    const quiet = line <= (resumed?.line ?? 0);
 
     if (text.trim() === '') {
       if (!quiet) stats.blank += 1;
@@ -121,7 +122,10 @@ export function createStubEngine(): Engine {
     stats.records += 1;
     if (typeof record['level'] === 'string') bump(stats.byLevel, record['level']);
     if (typeof record['service'] === 'string') bump(stats.byService, record['service']);
-    for (const key of Object.keys(record)) bump(stats.fields, key);
+    for (const [key, field] of Object.entries(record)) {
+      bump(stats.fields, key);
+      if (typeof field === 'object' && field !== null) bump(stats.nonScalarFields, key);
+    }
   };
 
   const readPiece = async (file: EngineInput): Promise<void> => {
@@ -155,28 +159,36 @@ export function createStubEngine(): Engine {
         const key = groupKey(record.value, plan.groupBy ?? []);
         const group = groups.get(key);
         if (group) group.count += 1;
-        else groups.set(key, { first: record.value, count: 1 });
+        else groups.set(key, { first: record, count: 1 });
       } else {
-        outputLines.push(plan.map ? project(record.value, plan.map) : record.raw);
+        outputLines.push(plan.map ? project(record.raw, plan.map) : record.raw);
       }
     }
   };
 
   const outputAt = (index: number): string | undefined => {
     if (!plan.aggregate) return outputLines[index];
+    // With no groupBy there's always one line, a count of 0 included.
+    if (!plan.groupBy) {
+      const only = groups.values().next().value;
+      return index === 0 ? groupLine(only?.first, plan, only?.count ?? 0) : undefined;
+    }
     // Groups are few next to records; the stub builds the lines when asked.
     const group = [...groups.values()][index];
     return group && groupLine(group.first, plan, group.count);
   };
 
-  const outputTotal = (): number => (plan.aggregate ? groups.size : outputLines.length);
+  const outputTotal = (): number => {
+    if (!plan.aggregate) return outputLines.length;
+    return plan.groupBy ? groups.size : 1;
+  };
 
-  const checkpoint = (file: EngineInput): Checkpoint => ({
-    id: file.id,
-    offset: doneOffset,
-    line: lines.length,
-    stats: structuredClone(stats),
-  });
+  /** Still below the checkpoint it resumed from: report that one, never less. */
+  const behind = (): Checkpoint | undefined =>
+    resumed && doneOffset < resumed.offset ? resumed : undefined;
+
+  const checkpoint = (file: EngineInput): Checkpoint =>
+    structuredClone(behind() ?? { id: file.id, offset: doneOffset, line: lines.length, stats });
 
   return {
     async open(next, from) {
@@ -190,7 +202,7 @@ export function createStubEngine(): Engine {
       lines = [];
       records = [];
       stats = from ? structuredClone(from.stats) : emptyStats();
-      quietThrough = from?.line ?? 0;
+      resumed = from && structuredClone(from);
       ms = 0;
       resetOutput();
     },
@@ -231,7 +243,13 @@ export function createStubEngine(): Engine {
       ms += performance.now() - started;
       return {
         done,
-        progress: { bytes: doneOffset, lines: lines.length, ms },
+        progress: {
+          bytes: behind()?.offset ?? doneOffset,
+          lines: behind()?.line ?? lines.length,
+          ms,
+          // The stub reads the file again from its start after a resume.
+          reparsedBytes: Math.min(doneOffset, resumed?.offset ?? 0),
+        },
         stats: structuredClone(stats),
         errors,
         checkpoint: checkpoint(file),
