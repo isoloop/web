@@ -61,7 +61,8 @@ const isSpace = (c: string | undefined): boolean =>
 // What ends a field name or a keyword: space and every piece of syntax.
 const endsName = (c: string | undefined): boolean =>
   c === undefined || isSpace(c) || c === '|' || c === '"' || c === ',' || c === '=';
-// What ends a bare value: only space, `|` and a quote. A bare value may hold `=` and `,`.
+// What ends a bare value: only space, `|` and a quote. A bare value may hold `=`; one that holds
+// `,` or starts with `'` is refused, with the quoted form suggested (decision Q31).
 const endsValue = (c: string | undefined): boolean =>
   c === undefined || isSpace(c) || c === '|' || c === '"';
 
@@ -96,7 +97,7 @@ function bareLiteral(word: string, span: Span): Scalar {
  *
  * A path is a bare word without space, `|`, `"`, `,` or `=`; field names
  * can't be quoted. A bare value ends at space, `|` or a quote, so it may hold
- * `=` and `,`. Stages are checked by the compiler, not here.
+ * `=`. A bare value with a `,` or a leading `'` is refused: quote it. Stages are checked by the compiler, not here.
  */
 export function parseQuery(text: string): QueryNode {
   let i = 0;
@@ -144,6 +145,8 @@ export function parseQuery(text: string): QueryNode {
     if (word === '') return here(`expected a value after ${path.text}=`);
     if (text[i] === '"') return here('a quote can start a value, not sit inside one');
     const valueSpan = { start: valueStart, end: i };
+    if (word.startsWith("'") || word.includes(','))
+      return fail(valueStart, i, `quote it: ${JSON.stringify(word)}`);
     return { path, value: bareLiteral(word, valueSpan), valueSpan };
   }
 

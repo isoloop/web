@@ -67,8 +67,11 @@ export function checkPlan(plan: QueryPlan): string[] {
   const problems: string[] = [];
   for (const condition of plan.filter ?? []) {
     if (!isPath(condition.field)) problems.push(`filter: "${condition.field}" isn't a field path`);
-    if (!isScalar(condition.eq) || Number.isNaN(condition.eq))
+    if (!isScalar(condition.eq))
       problems.push(`filter: ${condition.field} compares with something that isn't a scalar`);
+    // A plan travels as JSON, where Infinity and NaN would turn into null.
+    else if (typeof condition.eq === 'number' && !Number.isFinite(condition.eq))
+      problems.push(`filter: ${condition.field} compares with a number JSON can't carry`);
   }
   if (plan.map) {
     if (plan.map.length === 0) problems.push('map: no fields');

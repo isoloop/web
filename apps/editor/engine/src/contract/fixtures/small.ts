@@ -143,6 +143,5 @@ export const SMALL_OUTPUTS: Record<string, string[]> = {
     '{"load":1e400,"count":1}',
     '{"load":-1e400,"count":1}',
   ],
-  'load-infinite': [input(15)],
   'null-service': [input(16)],
 };
