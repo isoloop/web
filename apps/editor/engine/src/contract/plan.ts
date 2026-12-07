@@ -12,8 +12,9 @@ export type Scalar = string | number | boolean | null;
 /**
  * Keeps a record whose value at `field` is `===` to `eq`: strict, so the
  * number 500 doesn't match the string `"500"`. Numbers compare by value as
- * doubles, so `500`, `500.0` and `5e2` all match 500. A missing field never
- * matches.
+ * doubles, so `500`, `500.0` and `5e2` all match 500, and strings after
+ * unescaping. A missing field never matches: `eq: null` matches only an
+ * explicit `null`.
  */
 export interface FieldEquals {
   /** A dotted path into the record's objects, such as `http.status`. */
@@ -35,9 +36,10 @@ export interface Aggregate {
  * - `groupBy` with `aggregate`: one line per group, with the group's values
  *   under the paths and each aggregate under its name. Groups come in the
  *   order their first record does in the file, never sorted. Values group
- *   by value, numbers as doubles (`1` and `1.0` are one group); a missing
- *   value, an object or an array groups as `null`. No matching record, no
- *   line.
+ *   by value, as filters compare them: numbers as doubles (`1` and `1.0` are
+ *   one group, `1e400` is Infinity), strings after unescaping. A missing
+ *   value, an explicit `null`, an object and an array all group as `null`,
+ *   written as the literal `null`. No matching record, no line.
  * - `aggregate` with no `groupBy`: always one line, as in SQL, so a count
  *   with nothing matched is `{"count":0}`, there from the first `parse`.
  *
@@ -128,14 +130,17 @@ export function project(raw: string, fields: readonly string[]): string {
   return `{${picked.join(',')}}`;
 }
 
+/** A value's identity in a group: scalars by value, numbers as doubles (so Infinity isn't null), the rest null. */
+function groupIdentity(value: unknown): string {
+  if (typeof value === 'number') return `n${String(value)}`;
+  if (typeof value === 'string') return `s${value}`;
+  if (typeof value === 'boolean') return `b${String(value)}`;
+  return 'null';
+}
+
 /** The group a record falls in, as a string that is equal exactly when the groups are. */
 export function groupKey(record: Record<string, unknown>, groupBy: readonly string[]): string {
-  return JSON.stringify(
-    groupBy.map((path) => {
-      const value = readPath(record, path);
-      return isScalar(value) ? value : null;
-    }),
-  );
+  return JSON.stringify(groupBy.map((path) => groupIdentity(readPath(record, path))));
 }
 
 /**
@@ -150,7 +155,8 @@ export function groupLine(
   const parts: string[] = [];
   for (const path of plan.groupBy ?? []) {
     const value = first && readPath(first.value, path);
-    const source = first && isScalar(value) ? sourceAt(first.raw, path) : undefined;
+    const source =
+      first && value !== null && isScalar(value) ? sourceAt(first.raw, path) : undefined;
     parts.push(field(path, source ?? 'null'));
   }
   for (const name of Object.keys(plan.aggregate ?? {})) parts.push(field(name, String(count)));

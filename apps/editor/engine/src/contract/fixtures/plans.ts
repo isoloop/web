@@ -30,4 +30,8 @@ export const PLANS: Readonly<Record<string, QueryPlan>> = {
   // Numbers as written: floats, exponents and integers past 2^53.
   metrics: { map: ['load', 'seq', 'http.status'] },
   'count-by-load': { groupBy: ['load'], aggregate: count },
+  // A number out of a double's range compares as Infinity.
+  'load-infinite': { filter: [{ field: 'load', eq: Infinity }] },
+  // Only an explicit null, not a missing service.
+  'null-service': { filter: [{ field: 'service', eq: null }] },
 };

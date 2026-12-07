@@ -46,7 +46,6 @@ const emptyStats = (): ParseStats => ({
   byLevel: {},
   byService: {},
   fields: {},
-  nonScalarFields: {},
 });
 
 const bump = (counts: Record<string, number>, key: string): void => {
@@ -122,10 +121,7 @@ export function createStubEngine(): Engine {
     stats.records += 1;
     if (typeof record['level'] === 'string') bump(stats.byLevel, record['level']);
     if (typeof record['service'] === 'string') bump(stats.byService, record['service']);
-    for (const [key, field] of Object.entries(record)) {
-      bump(stats.fields, key);
-      if (typeof field === 'object' && field !== null) bump(stats.nonScalarFields, key);
-    }
+    for (const key of Object.keys(record)) bump(stats.fields, key);
   };
 
   const readPiece = async (file: EngineInput): Promise<void> => {

@@ -12,11 +12,12 @@ The rules an engine must keep, in short:
 
 - The input is NDJSON. Lines are split on `\n`, a `\r` before it and a leading byte-order mark are dropped, and a final `\n` doesn't start a line.
 - A blank line is neither a record nor an error. A line that isn't JSON is `invalid_json` (plain-text log lines included); JSON that isn't an object is `not_an_object`.
-- Filters compare strictly (`500` isn't `"500"`), numbers by value as doubles (`500`, `500.0` and `5e2` are equal).
+- A record is a JSON object by the JSON grammar, not by any one parser: a lone-surrogate escape is valid, `1e400` is valid and compares as Infinity, the last of duplicate keys wins, and source text is taken after UTF-8 decoding.
+- Filters compare strictly (`500` isn't `"500"`), numbers by value as doubles (`500`, `500.0` and `5e2` are equal), strings after unescaping. `eq: null` matches only an explicit `null`, not a missing field.
 - Output keeps file order, and values are written as their source text in the line, never re-serialised: `1.50`, `5e2` and integers past 2^53 stay as written, so every engine gives the same bytes. Filter-only plans output the lines as they are.
-- Groups come in the order their first record does, never sorted. A missing value, an object or an array groups as `null`; `stats.nonScalarFields` counts records with an object or array under each top-level key.
-- A count with no `groupBy` is always one line, `{"count":0}` when nothing matches, there from the first `parse`. A `groupBy` with nothing matched has no lines.
-- A restart from a checkpoint reports no error twice; stats, `progress.bytes` and `progress.lines` carry on from the checkpoint and never go below it, nor does the checkpoint; `progress.reparsedBytes` counts the bytes read again below it. Pages and output end up as if there had been no crash.
+- Groups come in the order their first record does, never sorted. Values group by value, as filters compare them, and a group's line shows its first record's source text. A missing value, an explicit `null`, an object and an array all group as `null`, written as the literal `null`. Parse stats don't depend on the plan.
+- A count with no `groupBy` is always one line, `{"count":0}` when nothing matches, there from the first `parse`. A `groupBy` with nothing matched has no lines, and `groupBy: []` is refused.
+- A restart from a checkpoint reports no error twice; stats, `progress.bytes` and `progress.lines` carry on from the checkpoint and never go below it, nor does the checkpoint, which stays at the one resumed from while the engine reads again below it, in `parse`'s 10 ms slices, never inside `open`. Page totals may lag `progress.lines` until done. `progress.reparsedBytes` counts the bytes read again below the checkpoint, from 0 at each `open`. Pages and output end up as if there had been no crash.
 
 ## The conformance suite
 
@@ -29,7 +30,7 @@ import { createMyEngine } from './my-engine.ts';
 describeEngineConformance('my engine', createMyEngine);
 ```
 
-It checks a hand-written file with every expected result written out ([`small.ts`](src/contract/fixtures/small.ts)), edge cases (an empty file, no final newline, a character split across a 1 MB read, pages over the size cap, bad arguments), and two generated files, 1 MB and 10 MB: stats, errors, the input, twelve plans' output, a plan set before the file and one changed mid-parse, page reads during the parse, slices near 10 ms, a restart from a checkpoint, and two crashes in a row.
+It checks a hand-written file with every expected result written out ([`small.ts`](src/contract/fixtures/small.ts)), edge cases (an empty file, no final newline, a character split across a 1 MB read, pages over the size cap, bad arguments), and two generated files, 1 MB and 10 MB: stats, errors, the input, fourteen plans' output, a plan set before the file and one changed mid-parse, page reads during the parse, slices near 10 ms, a restart from a checkpoint, and two crashes in a row.
 
 ## The fixtures
 

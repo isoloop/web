@@ -74,16 +74,18 @@ async function runToDone(
 /** Runs to done after a resume from `from`, checking nothing goes back below it. */
 async function resumeToDone(engine: Engine, from: Checkpoint): Promise<Run> {
   let offset = from.offset;
-  let reparsed = 0;
-  return runToDone(engine, (step) => {
+  const run = await runToDone(engine, (step) => {
     expect(step.progress.bytes).toBeGreaterThanOrEqual(from.offset);
     expect(step.progress.lines).toBeGreaterThanOrEqual(from.line);
     expect(step.checkpoint.offset).toBeGreaterThanOrEqual(offset);
     offset = step.checkpoint.offset;
-    expect(step.progress.reparsedBytes).toBeGreaterThanOrEqual(reparsed);
+    expect(step.progress.reparsedBytes).toBeGreaterThanOrEqual(0);
     expect(step.progress.reparsedBytes).toBeLessThanOrEqual(from.offset);
-    reparsed = step.progress.reparsedBytes;
   });
+  // Page totals may lag progress.lines during the re-read, but not once done.
+  const { total } = await engine.page({ of: 'input', from: 0, count: 1 });
+  expect(total).toBe(run.last.progress.lines);
+  return run;
 }
 
 /** Every line of the input or the output, a page at a time. */

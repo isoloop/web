@@ -32,11 +32,6 @@
         "http": 2207,
         "seq": 354,
         "trace": 598
-      },
-      "nonScalarFields": {
-        "user": 2577,
-        "http": 2207,
-        "service": 18
       }
     },
     "errors": [
@@ -181,6 +176,16 @@
           "{\"load\":null,\"count\":4554}",
           "{\"load\":3.000,\"count\":253}"
         ]
+      },
+      "load-infinite": {
+        "total": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "head": []
+      },
+      "null-service": {
+        "total": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "head": []
       }
     }
   },
@@ -217,11 +222,6 @@
         "http": 21560,
         "trace": 6388,
         "seq": 3204
-      },
-      "nonScalarFields": {
-        "user": 25998,
-        "http": 21560,
-        "service": 204
       }
     },
     "errors": [
@@ -914,6 +914,16 @@
           "{\"load\":1.0,\"count\":2448}",
           "{\"load\":2500,\"count\":4974}"
         ]
+      },
+      "load-infinite": {
+        "total": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "head": []
+      },
+      "null-service": {
+        "total": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "head": []
       }
     }
   }

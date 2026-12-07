@@ -58,8 +58,9 @@ export interface ParseProgress {
   ms: number;
   /**
    * After `open(input, from)`: bytes below `from.offset` read again so far,
-   * to rebuild what the crash lost (the line index, the output). 0 without a
-   * checkpoint. The write-up reports it (decision 12).
+   * to rebuild what the crash lost (the line index, the output), from 0 to
+   * `from.offset`. 0 without a checkpoint. It starts at 0 at each `open`, so
+   * the write-up (A9) sums it across crashes (decision 12).
    */
   reparsedBytes: number;
 }
@@ -78,11 +79,6 @@ export interface ParseStats {
   byService: Record<string, number>;
   /** Records by each top-level key they have. */
   fields: Record<string, number>;
-  /**
-   * Records by each top-level key whose value is an object or an array: a
-   * `groupBy` on that key puts them in the `null` group.
-   */
-  nonScalarFields: Record<string, number>;
 }
 
 /**
@@ -133,7 +129,11 @@ export interface Page {
   lines: string[];
   /** Indexes, from `from`, of lines cut to {@link PAGE_MAX_CHARS} characters because one was longer. */
   cut: number[];
-  /** Lines there are now: during a parse, the lines parsed so far, or output made so far. */
+  /**
+   * Lines there are now: during a parse, the lines parsed so far, or output
+   * made so far. After `open(input, from)` it may be below `progress.lines`
+   * until the parse is done, while the engine reads again below `from`.
+   */
   total: number;
 }
 
@@ -143,8 +143,12 @@ export interface Page {
  * **Lines.** The file is UTF-8 (a leading byte-order mark is dropped, bad bytes
  * decode to U+FFFD), split on `\n`, and a `\r` before the `\n` is dropped. A
  * final `\n` doesn't start another line. A line that is empty or only
- * whitespace is blank; any other line is a record if `JSON.parse` gives an
- * object, else an error ({@link ParseErrorReason}).
+ * whitespace is blank; any other line is a record if it is a JSON object by
+ * the JSON grammar (RFC 8259), else an error ({@link ParseErrorReason}). By
+ * the grammar, not by any one parser: a lone-surrogate escape (`"\ud800"`)
+ * is valid, a number out of a double's range (`1e400`) is valid and compares
+ * as ±Infinity, and of duplicate keys the last wins. Source text is taken
+ * after UTF-8 decoding.
  *
  * **Output.** Each record in file order, through the current plan (see
  * {@link QueryPlan} for the stages). A plan with no `map` and no `aggregate`
@@ -163,7 +167,8 @@ export interface Engine {
    * the same file, it resumes there: stats, `progress.bytes` and
    * `progress.lines` carry on from it (never lower), only errors after its
    * line are reported, and `progress.reparsedBytes` counts what is read again
-   * below it. Pages and output are complete again by the time `parse` says
+   * below it. The re-read happens in `parse`'s slices, never inside `open`,
+   * and until it passes `from` the step's checkpoint stays `from`. Pages and output are complete again by the time `parse` says
    * `done`. It throws for a checkpoint from another file.
    */
   open(input: EngineInput, from?: Checkpoint): Promise<void>;
