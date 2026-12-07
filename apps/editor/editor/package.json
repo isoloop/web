@@ -3,14 +3,23 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "The large-file editor's editor remote (M9): so far the query box's parser and compiler.",
+  "description": "The large-file editor's editor remote (M9): Preact, built with Vite and Module Federation; the query box's parser and compiler.",
   "scripts": {
+    "build": "vite build --configLoader runner",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
+  "dependencies": {
+    "@isoloop/preact": "catalog:isoloop-editor",
+    "@isoloop/runtime": "catalog:isoloop-editor",
+    "editor-contracts": "workspace:*",
+    "preact": "catalog:preact"
+  },
   "devDependencies": {
+    "@module-federation/vite": "catalog:",
     "@types/node": "catalog:",
     "typescript": "catalog:",
+    "vite": "catalog:",
     "vitest": "catalog:"
   }
 }

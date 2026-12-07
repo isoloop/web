@@ -1,0 +1,50 @@
+# Large-file editor
+
+An editor and parser for large NDJSON files (M9, [plan](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-large-file-editor.md)), built from a shell and two Module Federation remotes. This folder is the shell; the remotes are [`../editor`](../editor/) and [`../engine`](../engine/), and the topics they share are in [`../contracts`](../contracts/). So far it's the skeleton (task A1): each part starts and the engine's first progress reaches the editor and the status bar. Opening, parsing and viewing files come with the next tasks.
+
+It builds on `@isoloop/*@0.3.0-next.2`, the first preview with source schemes and `@isoloop/federation` (isoloop ADR 0027), and moves to `0.3.0` when it's released.
+
+## The parts
+
+| Part | Framework | Built with | Exposes |
+| --- | --- | --- | --- |
+| Shell (`editor`) | React | Vite | the page, the status bar |
+| Editor remote (`editor-editor`) | Preact | Vite, `@module-federation/vite` | `./Editor`, `./Editor.isolate` |
+| Engine remote (`editor-engine`) | none, headless | Rsbuild, `@module-federation/rsbuild-plugin`, ES module entry | `./Engine`, `./Engine.isolate` |
+
+Each remote exposes the same code twice: `./X` for the main thread and `./X.isolate`, the `defineIsolate` module around it.
+
+## Where each remote runs
+
+Set by URL parameters, with a reload:
+
+- `?editor=main` or `?editor=isolate`
+- `?engine=main` or `?engine=isolate`
+
+Both default to `isolate`. As an isolate, a remote loads through the `mf:` source scheme (`src: 'mf:editor/Editor.isolate'`), in a pool of its own (`editor`, `engine`). On the main thread the shell loads `./X` with Module Federation's runtime and passes its kernel as the bus.
+
+## Shared Preact
+
+The editor remote shares `preact`, `preact/hooks` and `preact/jsx-runtime` as singletons. The shell gives it Preact on the main thread, and the worker's loader entry ([`src/mf-loader.ts`](src/mf-loader.ts)) gives it Preact in a worker, both from [`src/preact.ts`](src/preact.ts). The shell and the editor remote pin the same exact version (the `preact` catalog), so the remote always takes that copy and the loader prints no `mf:` message. The status bar counts any it does print, and the smoke spec fails on one.
+
+`src/preact.ts` imports the three modules statically. Written as `() => import('preact')`, Vite wraps the import in its preload helper, which calls `document.querySelector` to look for a CSP nonce; a visual isolate's worker has a stand-in `document` that refuses that selector, so the editor failed to start.
+
+## The Content Security Policy
+
+Sent as a header on every dev and preview response ([`csp.ts`](csp.ts)), since a worker gets the policy of its own script's response, not the page's `<meta>`. It's `@isoloop/vite`'s default with the remotes' origins in `worker-src` and `script-src`. Neither remote makes requests of its own, so they're not in `connect-src`. GitHub Pages can't send headers, so on the live site the workers will run with no policy.
+
+## Running it
+
+```sh
+pnpm dev      # builds both remotes, serves them on :4798 and :4799, and the shell's dev server on :4797
+pnpm build    # both remotes, then the shell
+pnpm preview  # the built remotes and the built shell, on the same ports
+pnpm e2e      # the smoke spec on Chromium, Firefox and WebKit (WebKit in a persistent profile)
+pnpm test     # unit tests
+```
+
+`VITE_EDITOR_REMOTE` and `VITE_ENGINE_REMOTE` at build time point the shell at remotes served elsewhere (base URLs ending in `/`); the CSP follows them.
+
+## Not yet
+
+- The engine on the main thread can't answer `results.page` requests: the kernel has `request` but no `reply`. The main-thread build (A7) needs another path for pages.

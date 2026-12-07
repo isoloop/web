@@ -1,0 +1,40 @@
+{
+  "name": "editor",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The large-file editor (M9): a React shell that loads the editor and engine remotes through Module Federation, on the main thread or as isolates.",
+  "scripts": {
+    "dev": "pnpm build:remotes && node scripts/serve.ts dev",
+    "build": "pnpm build:remotes && vite build --configLoader runner",
+    "build:remotes": "pnpm --filter editor-editor --filter editor-engine build",
+    "preview": "node scripts/serve.ts preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@isoloop/bus": "catalog:isoloop-editor",
+    "@isoloop/federation": "catalog:isoloop-editor",
+    "@isoloop/host": "catalog:isoloop-editor",
+    "@isoloop/runtime": "catalog:isoloop-editor",
+    "@module-federation/runtime": "catalog:",
+    "editor-contracts": "workspace:*",
+    "preact": "catalog:preact",
+    "react": "catalog:react",
+    "react-dom": "catalog:react"
+  },
+  "devDependencies": {
+    "@isoloop/vite": "catalog:isoloop-editor",
+    "@playwright/test": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:react",
+    "@types/react-dom": "catalog:react",
+    "editor-editor": "workspace:*",
+    "editor-engine": "workspace:*",
+    "typescript": "catalog:",
+    "ui": "workspace:*",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

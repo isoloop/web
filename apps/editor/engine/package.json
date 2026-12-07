@@ -3,13 +3,20 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "The large-file editor's engine remote (M9): the Engine contract, its conformance suite, and the engines that pass it.",
+  "description": "The large-file editor's engine remote (M9): the Engine contract, its conformance suite, and the engines that pass it, built with Rsbuild and Module Federation.",
   "scripts": {
+    "build": "rsbuild build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "fixtures:expected": "node src/contract/fixtures/write-expected.ts"
   },
+  "dependencies": {
+    "@isoloop/runtime": "catalog:isoloop-editor",
+    "editor-contracts": "workspace:*"
+  },
   "devDependencies": {
+    "@module-federation/rsbuild-plugin": "catalog:",
+    "@rsbuild/core": "catalog:",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

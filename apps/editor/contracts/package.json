@@ -1,0 +1,26 @@
+{
+  "name": "editor-contracts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The large-file editor's topics (M9, decision 10): one module the shell, both remotes and the bus worker import.",
+  "exports": {
+    ".": "./src/contracts.ts",
+    "./grants": "./src/grants.ts",
+    "./bus": "./src/bus.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@isoloop/bus": "catalog:isoloop-editor",
+    "@isoloop/protocol": "catalog:isoloop-editor",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

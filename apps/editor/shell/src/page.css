@@ -1,0 +1,28 @@
+/* The editor's page. Colours and spacing come from ui's tokens (ADR 0003). */
+.editor-app {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-height: 100vh;
+}
+.editor-header {
+  padding: var(--ui-space-3) var(--ui-space-4);
+}
+.editor-header h1 {
+  margin: 0;
+  font-size: var(--ui-text-l);
+}
+.editor-surface {
+  padding: 0 var(--ui-space-4);
+}
+.status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-4);
+  padding: var(--ui-space-2) var(--ui-space-4);
+  border-top: 1px solid var(--ui-border);
+  font-size: var(--ui-text-s);
+  color: var(--ui-text-muted);
+}
+.status-bar [data-failure] {
+  color: var(--ui-bad);
+}
