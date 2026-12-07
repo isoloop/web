@@ -97,7 +97,8 @@ function bareLiteral(word: string, span: Span): Scalar {
  *
  * A path is a bare word without space, `|`, `"`, `,` or `=`; field names
  * can't be quoted. A bare value ends at space, `|` or a quote, so it may hold
- * `=`. A bare value with a `,` or a leading `'` is refused: quote it. Stages are checked by the compiler, not here.
+ * `=`. A bare value with a `,` or a leading `'` is refused: quote it.
+ * Stages are checked by the compiler, not here.
  */
 export function parseQuery(text: string): QueryNode {
   let i = 0;

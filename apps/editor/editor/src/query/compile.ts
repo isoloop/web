@@ -77,8 +77,10 @@ export function compileNode(node: QueryNode): QueryPlan {
  * - Literals (decision 40): a bare number in JSON's grammar is a number
  *   (`500`, `-1.5`, `5e2`; `+5`, `.5` and `007` are strings), `true`, `false`
  *   and `null` are themselves, a double-quoted literal is a JSON string
- *   (`status="500"`), and any other bare word is a string. A number too big
- *   for a double (`1e400`) is an error, as JSON can't carry Infinity.
+ *   (`status="500"`), and any other bare word is a string, except one that
+ *   starts with `'` or holds `,`: that is an error that suggests the quoted
+ *   form (`quote it: "1,b=2"`). A number too big for a double (`1e400`) is
+ *   an error, as JSON can't carry Infinity.
  * - Errors are the first problem found: a start and an exclusive end in the
  *   text's UTF-16 offsets. Something missing at the end of the text has
  *   `start === end === text.length`; a problem with the plan as a whole
