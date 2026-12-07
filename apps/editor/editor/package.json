@@ -1,0 +1,16 @@
+{
+  "name": "editor-editor",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The large-file editor's editor remote (M9): so far the query box's parser and compiler.",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

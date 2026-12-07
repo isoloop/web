@@ -55,7 +55,8 @@ export interface QueryPlan {
   aggregate?: Record<string, Aggregate>;
 }
 
-const isPath = (path: unknown): boolean =>
+/** Whether a value is a dotted field path: non-empty parts joined by dots. */
+export const isPath = (path: unknown): boolean =>
   typeof path === 'string' && path.split('.').every((part) => part.length > 0);
 
 const isScalar = (value: unknown): value is Scalar =>
