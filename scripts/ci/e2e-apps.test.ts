@@ -18,6 +18,7 @@ const PKGS: Pkg[] = [
     e2e: true,
   },
   { dir: 'apps/dashboards/plant', name: 'plant', deps: ['compare', 'creator', 'ui'], e2e: true },
+  { dir: 'apps/editor/engine', name: 'editor-engine', deps: [], e2e: false },
   { dir: 'packages/compare', name: 'compare', deps: [], e2e: false },
   { dir: 'packages/creator', name: 'creator', deps: [], e2e: true },
   { dir: 'packages/ui', name: 'ui', deps: [], e2e: false },

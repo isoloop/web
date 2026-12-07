@@ -1,0 +1,375 @@
+// The Engine conformance suite (M9, decision 13). An engine passes when this
+// suite passes against it: call `describeEngineConformance` from the engine's
+// own test file. Every engine, the TypeScript one now and the WASM, Rust and
+// native ones later, is held to the same files and the same output.
+
+// Engine calls are one at a time, by the contract, so the loops await each.
+/* oxlint-disable eslint/no-await-in-loop */
+
+import { beforeAll, describe, expect, it } from 'vitest';
+import {
+  MAX_SLICE_MS,
+  PAGE_MAX_CHARS,
+  PAGE_MAX_LINES,
+  type Engine,
+  type EngineInput,
+  type ParseError,
+  type ParseStep,
+} from './engine.ts';
+import type { Expected } from './fixtures/expected.ts';
+import expectedJson from './fixtures/expected.json';
+import { FIXTURES, generate, sha256 } from './fixtures/generate.ts';
+import { splitLines } from './fixtures/oracle.ts';
+import { PLANS } from './fixtures/plans.ts';
+import {
+  SMALL_ERRORS,
+  SMALL_INPUT,
+  SMALL_OUTPUTS,
+  SMALL_STATS,
+  SMALL_TEXT,
+} from './fixtures/small.ts';
+import type { QueryPlan } from './plan.ts';
+
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- our own file, written by write-expected.ts
+const expected = expectedJson as Expected;
+
+const plan = (name: string): QueryPlan => {
+  const found = PLANS[name];
+  if (!found) throw new Error(`no plan named ${name}`);
+  return found;
+};
+
+const fileOf = (id: string, content: string | Uint8Array<ArrayBuffer>): EngineInput => ({
+  id,
+  name: `${id}.ndjson`,
+  blob: new Blob([content]),
+});
+
+interface Run {
+  last: ParseStep;
+  steps: number;
+  errors: ParseError[];
+  durations: number[];
+}
+
+/** Calls `parse` until it says `done`, running `between` after each call. */
+async function runToDone(
+  engine: Engine,
+  between?: (step: ParseStep, index: number) => Promise<void> | void,
+): Promise<Run> {
+  const errors: ParseError[] = [];
+  const durations: number[] = [];
+  for (let steps = 1; steps < 1_000_000; steps += 1) {
+    const started = performance.now();
+    const step = await engine.parse();
+    durations.push(performance.now() - started);
+    errors.push(...step.errors);
+    await between?.(step, steps);
+    if (step.done) return { last: step, steps, errors, durations };
+  }
+  throw new Error('parse never said done');
+}
+
+/** Every line of the input or the output, a page at a time. */
+async function readAll(engine: Engine, of: 'input' | 'output'): Promise<string[]> {
+  const lines: string[] = [];
+  for (;;) {
+    const page = await engine.page({ of, from: lines.length, count: PAGE_MAX_LINES });
+    expect(page.from).toBe(lines.length);
+    lines.push(...page.lines);
+    if (page.lines.length === 0 || lines.length >= page.total) return lines;
+  }
+}
+
+const median = (values: number[]): number => {
+  const sorted = values.toSorted((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)] ?? 0;
+};
+
+export function describeEngineConformance(name: string, create: () => Engine): void {
+  describe(`Engine conformance: ${name}`, () => {
+    describe('the hand-written file', () => {
+      it('counts records, blanks and errors as the contract says', async () => {
+        const engine = create();
+        await engine.open(fileOf('small', SMALL_TEXT));
+        const run = await runToDone(engine);
+        expect(run.last.stats).toEqual(SMALL_STATS);
+        expect(run.errors).toEqual(SMALL_ERRORS);
+        expect(run.last.progress.bytes).toBe(new TextEncoder().encode(SMALL_TEXT).length);
+        expect(run.last.progress.lines).toBe(SMALL_INPUT.length);
+        expect(run.last.checkpoint).toMatchObject({ id: 'small', line: SMALL_INPUT.length });
+      });
+
+      it('pages the input lines without the byte-order mark and the \\r', async () => {
+        const engine = create();
+        await engine.open(fileOf('small', SMALL_TEXT));
+        await runToDone(engine);
+        expect(await readAll(engine, 'input')).toEqual(SMALL_INPUT);
+        const page = await engine.page({ of: 'input', from: 7, count: 2 });
+        expect(page).toEqual({
+          of: 'input',
+          from: 7,
+          lines: SMALL_INPUT.slice(7, 9),
+          cut: [],
+          total: 10,
+        });
+      });
+
+      it.each(Object.keys(SMALL_OUTPUTS))('outputs plan %s', async (planName) => {
+        const engine = create();
+        engine.query(plan(planName));
+        await engine.open(fileOf('small', SMALL_TEXT));
+        await runToDone(engine);
+        expect(await readAll(engine, 'output')).toEqual(SMALL_OUTPUTS[planName]);
+      });
+
+      it('outputs nothing for an aggregate when no record matches', async () => {
+        const engine = create();
+        engine.query({
+          filter: [{ field: 'level', eq: 'fatal' }],
+          aggregate: { count: { fn: 'count' } },
+        });
+        await engine.open(fileOf('small', SMALL_TEXT));
+        await runToDone(engine);
+        expect(await readAll(engine, 'output')).toEqual([]);
+      });
+
+      it.each<[string, QueryPlan]>([
+        ['a map and an aggregate', { map: ['msg'], aggregate: { count: { fn: 'count' } } }],
+        ['a groupBy with no aggregate', { groupBy: ['service'] }],
+        ['an empty map', { map: [] }],
+        ['an empty path segment', { filter: [{ field: 'http..status', eq: 1 }] }],
+        [
+          'an aggregate named like a group field',
+          { groupBy: ['count'], aggregate: { count: { fn: 'count' } } },
+        ],
+      ])('refuses a plan with %s, keeping the one before', async (_, bad) => {
+        const engine = create();
+        engine.query(plan('errors'));
+        expect(() => engine.query(bad)).toThrow(TypeError);
+        await engine.open(fileOf('small', SMALL_TEXT));
+        await runToDone(engine);
+        expect(await readAll(engine, 'output')).toEqual(SMALL_OUTPUTS['errors']);
+      });
+    });
+
+    describe('edge cases', () => {
+      it('parses an empty file', async () => {
+        const engine = create();
+        await engine.open(fileOf('empty', ''));
+        const run = await runToDone(engine);
+        expect(run.last.progress).toMatchObject({ bytes: 0, lines: 0 });
+        expect(run.last.stats.records).toBe(0);
+        expect(await engine.page({ of: 'input', from: 0, count: 10 })).toMatchObject({
+          lines: [],
+          total: 0,
+        });
+      });
+
+      it('counts a last line with no \\n after it', async () => {
+        const engine = create();
+        await engine.open(fileOf('tail', '{"a":1}\n{"a":2}'));
+        const run = await runToDone(engine);
+        expect(run.last.stats.records).toBe(2);
+        expect(run.last.checkpoint.offset).toBe(15);
+        expect(await readAll(engine, 'input')).toEqual(['{"a":1}', '{"a":2}']);
+      });
+
+      it('decodes a character that falls across a 1 MB read', async () => {
+        // A long first line, so the second line's 4-byte emoji starts 2 bytes
+        // before 1 MiB and a reader in 1 MiB pieces gets it in two halves.
+        const padLength = (1 << 20) - 11;
+        const first = `{"pad":"${'x'.repeat(padLength - 10)}"}`;
+        const second = '{"msg":"🚀 ü"}';
+        const engine = create();
+        await engine.open(fileOf('split', `${first}\n${second}\n`));
+        const run = await runToDone(engine);
+        expect(run.last.stats.records).toBe(2);
+        expect(await engine.page({ of: 'input', from: 1, count: 1 })).toMatchObject({
+          lines: [second],
+        });
+        engine.query({ filter: [{ field: 'msg', eq: '🚀 ü' }], map: ['msg'] });
+        await runToDone(engine);
+        expect(await readAll(engine, 'output')).toEqual([second]);
+        // The first line is longer than a page may carry: it comes cut.
+        const page = await engine.page({ of: 'input', from: 0, count: 2 });
+        expect(page.lines).toEqual([first.slice(0, PAGE_MAX_CHARS)]);
+        expect(page.cut).toEqual([0]);
+      });
+
+      it(`keeps a page under ${PAGE_MAX_CHARS} characters and gives at least one line`, async () => {
+        const long = `{"msg":"${'y'.repeat(30_000)}"}`;
+        const engine = create();
+        await engine.open(fileOf('long', `${long}\n`.repeat(10)));
+        await runToDone(engine);
+        const page = await engine.page({ of: 'input', from: 0, count: 10 });
+        expect(page.lines.length).toBe(3);
+        expect(page.cut).toEqual([]);
+        expect(page.total).toBe(10);
+        const last = await engine.page({ of: 'input', from: 9, count: 10 });
+        expect(last.lines).toEqual([long]);
+        expect(await engine.page({ of: 'input', from: 10, count: 10 })).toMatchObject({
+          lines: [],
+          total: 10,
+        });
+      });
+
+      it('refuses slices and pages out of range', async () => {
+        const engine = create();
+        await engine.open(fileOf('small', SMALL_TEXT));
+        await expect(engine.parse({ sliceMs: 0 })).rejects.toThrow(RangeError);
+        await expect(engine.parse({ sliceMs: MAX_SLICE_MS + 1 })).rejects.toThrow(RangeError);
+        await expect(engine.page({ of: 'input', from: 0, count: 0 })).rejects.toThrow(RangeError);
+        await expect(
+          engine.page({ of: 'input', from: 0, count: PAGE_MAX_LINES + 1 }),
+        ).rejects.toThrow(RangeError);
+        await expect(engine.page({ of: 'input', from: -1, count: 1 })).rejects.toThrow(RangeError);
+      });
+
+      it('lets go of the file on close and refuses a checkpoint from another file', async () => {
+        const engine = create();
+        await engine.open(fileOf('small', SMALL_TEXT));
+        const { last } = await runToDone(engine);
+        await engine.close();
+        await expect(engine.page({ of: 'input', from: 0, count: 1 })).rejects.toThrow();
+        await expect(engine.parse()).rejects.toThrow();
+        await expect(engine.open(fileOf('other', SMALL_TEXT), last.checkpoint)).rejects.toThrow();
+      });
+
+      it('starts again on a second open', async () => {
+        const engine = create();
+        await engine.open(fileOf('tail', '{"a":1}\n{"a":2}'));
+        await runToDone(engine);
+        await engine.open(fileOf('small', SMALL_TEXT));
+        const run = await runToDone(engine);
+        expect(run.last.stats).toEqual(SMALL_STATS);
+        expect(await readAll(engine, 'input')).toEqual(SMALL_INPUT);
+      });
+    });
+
+    for (const fixture of FIXTURES) {
+      describe(`the ${fixture.name} fixture`, () => {
+        const want = expected[fixture.name];
+        let bytes = new Uint8Array(0);
+        let lines: string[] = [];
+        const file = (): EngineInput => fileOf(fixture.name, bytes);
+
+        beforeAll(async () => {
+          if (!want)
+            throw new Error(`expected.json has no ${fixture.name}: run pnpm fixtures:expected`);
+          bytes = generate(fixture);
+          // The generator must give the bytes the expected results were written for.
+          expect(await sha256(bytes)).toBe(want.sha256);
+          lines = splitLines(bytes);
+        });
+
+        it('parses it in slices, with the expected stats and errors', async () => {
+          const engine = create();
+          await engine.open(file());
+          let lastLines = 0;
+          const run = await runToDone(engine, (step) => {
+            expect(step.progress.lines).toBeGreaterThanOrEqual(lastLines);
+            lastLines = step.progress.lines;
+          });
+          expect(run.last.stats).toEqual(want?.stats);
+          expect(run.errors).toEqual(want?.errors);
+          expect(run.last.progress).toMatchObject({ bytes: want?.bytes, lines: want?.lines });
+          expect(run.last.checkpoint).toMatchObject({
+            id: fixture.name,
+            offset: want?.bytes,
+            line: want?.lines,
+          });
+          // Decision 26: no slice much past 10 ms. One read of at most 1 MB
+          // or one line may run over, and CI machines are noisy, so the
+          // median is held close and the longest only loosely.
+          expect(run.steps).toBeGreaterThan(1);
+          expect(median(run.durations)).toBeLessThanOrEqual(MAX_SLICE_MS + 5);
+          expect(Math.max(...run.durations)).toBeLessThan(250);
+        });
+
+        it('pages the input while it parses', async () => {
+          const engine = create();
+          await engine.open(file());
+          await runToDone(engine, async (step, index) => {
+            const page = await engine.page({
+              of: 'input',
+              from: (index * 7919) % Math.max(1, step.progress.lines),
+              count: 500,
+            });
+            expect(page.total).toBe(step.progress.lines);
+            expect(page.lines).toEqual(lines.slice(page.from, page.from + page.lines.length));
+          });
+          const all = await readAll(engine, 'input');
+          expect(all.length).toBe(want?.lines);
+          expect(await sha256(all.join('\n'))).toBe(want?.inputSha256);
+        });
+
+        it.each(Object.keys(PLANS))('outputs plan %s, set after the parse', async (planName) => {
+          const engine = create();
+          await engine.open(file());
+          await runToDone(engine);
+          engine.query(plan(planName));
+          await runToDone(engine);
+          const output = await readAll(engine, 'output');
+          expect({ total: output.length, head: output.slice(0, 3) }).toEqual({
+            total: want?.outputs[planName]?.total,
+            head: want?.outputs[planName]?.head,
+          });
+          expect(await sha256(output.join('\n'))).toBe(want?.outputs[planName]?.sha256);
+        });
+
+        it('outputs a plan set before the file opens, and one changed mid-parse', async () => {
+          const engine = create();
+          engine.query(plan('error-fields'));
+          await engine.open(file());
+          await runToDone(engine);
+          expect(await sha256((await readAll(engine, 'output')).join('\n'))).toBe(
+            want?.outputs['error-fields']?.sha256,
+          );
+
+          await engine.open(file());
+          await engine.parse();
+          engine.query(plan('count-by-level-service'));
+          await runToDone(engine);
+          expect(await sha256((await readAll(engine, 'output')).join('\n'))).toBe(
+            want?.outputs['count-by-level-service']?.sha256,
+          );
+        });
+
+        it('resumes from a checkpoint after a crash', async () => {
+          const first = create();
+          await first.open(file());
+          const before: ParseError[] = [];
+          let checkpoint: ParseStep['checkpoint'] | undefined;
+          for (;;) {
+            // 1 ms slices, so even the 1 MB file stops partway.
+            const step = await first.parse({ sliceMs: 1 });
+            before.push(...step.errors);
+            if (step.done || step.progress.bytes >= (want?.bytes ?? 0) / 4) {
+              checkpoint = step.checkpoint;
+              break;
+            }
+          }
+          if (!checkpoint) throw new Error('no checkpoint');
+          const { line } = checkpoint;
+          expect(checkpoint.offset).toBeGreaterThan(0);
+          expect(checkpoint.offset).toBeLessThan(want?.bytes ?? 0);
+
+          // The restarted engine is a new one: nothing carries over but the
+          // checkpoint, as when the isolate is restarted (decision 27).
+          const second = create();
+          second.query(plan('count-by-service'));
+          await second.open(file(), checkpoint);
+          const run = await runToDone(second);
+          expect(run.last.stats).toEqual(want?.stats);
+          expect(run.errors).toEqual(want?.errors.filter((e) => e.line > line));
+          expect([...before.filter((e) => e.line <= line), ...run.errors]).toEqual(want?.errors);
+          expect(await sha256((await readAll(second, 'input')).join('\n'))).toBe(want?.inputSha256);
+          expect(await sha256((await readAll(second, 'output')).join('\n'))).toBe(
+            want?.outputs['count-by-service']?.sha256,
+          );
+        });
+      });
+    }
+  });
+}

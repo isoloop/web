@@ -1,0 +1,171 @@
+// The editor's `Engine` contract (M9, decisions 13, 26, 27 and 32).
+//
+// Every engine the editor loads, the TypeScript one now and the WASM, Rust and
+// native ones later, implements this interface and passes the conformance
+// suite in ./conformance.ts, so they give the same output on the same files.
+// The contract is the app's own and isn't published (decision 32). It knows
+// nothing of the bus: the engine remote's isolate wires `file.opened`, `query`,
+// `parse.*` and `results.page` to these calls.
+
+import type { QueryPlan } from './plan.ts';
+
+/** The longest a `parse` call may run (decision 26): page replies wait at most about this long. */
+export const MAX_SLICE_MS = 10;
+
+/** Most lines one `page` call returns. */
+export const PAGE_MAX_LINES = 1000;
+
+/**
+ * Most characters one page carries, summed over its lines. The bus counts a
+ * string at about two bytes a character, so a full page stays near 200 KB,
+ * under the 256 KiB a `results.page` reply may be (decision 11).
+ */
+export const PAGE_MAX_CHARS = 100_000;
+
+/**
+ * A file to parse. A dropped file is a `File`; a generated or kept one is read
+ * from OPFS with `getFile()`. Either way the engine sees a `Blob` and reads it
+ * in pieces of at most 1 MB with `slice().arrayBuffer()` (decision 9).
+ */
+export interface EngineInput {
+  /** The `id` from `file.opened`. */
+  id: string;
+  name: string;
+  blob: Blob;
+}
+
+/** Why a line isn't a record. Codes, not messages, so every engine reports the same. */
+export type ParseErrorReason =
+  /** `JSON.parse` would throw on the line. */
+  | 'invalid_json'
+  /** The line is valid JSON but not an object: an array, a string, a number, `true`, `false` or `null`. */
+  | 'not_an_object';
+
+/** One line that isn't a record, as published on `parse.errors`. */
+export interface ParseError {
+  /** 1-based, as the editor shows it. */
+  line: number;
+  reason: ParseErrorReason;
+}
+
+/** Published on `parse.progress`. */
+export interface ParseProgress {
+  /** Bytes of the file parsed so far. */
+  bytes: number;
+  /** Lines parsed so far, blank ones included. */
+  lines: number;
+  /** Time spent in `parse` calls since `open`, in ms. Not compared by the suite. */
+  ms: number;
+}
+
+/** Published on `parse.stats`: counts over the records parsed so far. */
+export interface ParseStats {
+  /** Lines that are JSON objects. */
+  records: number;
+  /** Lines that aren't (see {@link ParseError}). */
+  errors: number;
+  /** Lines that are empty or only whitespace: neither records nor errors. */
+  blank: number;
+  /** Records by their top-level `level`, for string values only. */
+  byLevel: Record<string, number>;
+  /** Records by their top-level `service`, for string values only. */
+  byService: Record<string, number>;
+  /** Records by each top-level key they have. */
+  fields: Record<string, number>;
+}
+
+/**
+ * Where a parse got to, published on `parse.checkpoint` (decision 27). Plain
+ * data, so it travels on the bus and a restarted engine resumes from it.
+ */
+export interface Checkpoint {
+  /** The file's `id`; a checkpoint resumes only the file it came from. */
+  id: string;
+  /** Bytes done: always just after a line's `\n`, or the file's end. */
+  offset: number;
+  /** Lines done, blank ones included. */
+  line: number;
+  /** The stats at `offset`. */
+  stats: ParseStats;
+}
+
+/** What one `parse` call did. */
+export interface ParseStep {
+  /** The input is fully parsed and the output matches the current plan. */
+  done: boolean;
+  progress: ParseProgress;
+  stats: ParseStats;
+  /** The errors found in this call only, in line order. */
+  errors: ParseError[];
+  checkpoint: Checkpoint;
+}
+
+export interface PageRequest {
+  /** The file's lines as they are, or the current plan's output. */
+  of: 'input' | 'output';
+  /** 0-based index of the first line. */
+  from: number;
+  /** How many lines, 1 to {@link PAGE_MAX_LINES}. */
+  count: number;
+}
+
+export interface Page {
+  of: 'input' | 'output';
+  from: number;
+  /**
+   * Up to `count` lines from `from`, fewer when the next line would take the
+   * page past {@link PAGE_MAX_CHARS}, and none when `from` is past `total`.
+   * A page always has at least one line when one is there.
+   */
+  lines: string[];
+  /** Indexes, from `from`, of lines cut to {@link PAGE_MAX_CHARS} characters because one was longer. */
+  cut: number[];
+  /** Lines there are now: during a parse, the lines parsed so far, or output made so far. */
+  total: number;
+}
+
+/**
+ * A parser and query engine for NDJSON files.
+ *
+ * **Lines.** The file is UTF-8 (a leading byte-order mark is dropped, bad bytes
+ * decode to U+FFFD), split on `\n`, and a `\r` before the `\n` is dropped. A
+ * final `\n` doesn't start another line. A line that is empty or only
+ * whitespace is blank; any other line is a record if `JSON.parse` gives an
+ * object, else an error ({@link ParseErrorReason}).
+ *
+ * **Output.** Each record in file order, through the current plan (see
+ * {@link QueryPlan} for the stages). A plan with no `map` and no `aggregate`
+ * outputs the matching records' lines as they are; `map` outputs
+ * `JSON.stringify` of the picked fields; `aggregate` outputs one line per group,
+ * in the order each group's first record appears, which may be partial until
+ * the step says `done`.
+ *
+ * **Calls.** One at a time: the caller awaits each before the next, and calls
+ * `page` between `parse` calls while a parse runs.
+ */
+export interface Engine {
+  /**
+   * Starts on a file, dropping any file opened before. With a checkpoint from
+   * the same file, it resumes there: stats carry on from it and only errors
+   * after its line are reported again; pages and output are complete again by
+   * the time `parse` says `done`. It throws for a checkpoint from another file.
+   */
+  open(input: EngineInput, from?: Checkpoint): Promise<void>;
+  /**
+   * Sets the plan: output starts again and later `parse` calls rebuild it over
+   * every record, parsed or not. It throws a `TypeError` for a plan
+   * `checkPlan` refuses. Kept across `open`; before the first call the plan is
+   * `{}`, every record as it is.
+   */
+  query(plan: QueryPlan): void;
+  /**
+   * Does the next piece of work: parsing the file, then making the output.
+   * It starts no new work after `sliceMs` (at most {@link MAX_SLICE_MS}, the
+   * default), so one read of at most 1 MB or one line may run past it.
+   * Throws a `RangeError` for a slice outside 1 to {@link MAX_SLICE_MS}.
+   */
+  parse(options?: { sliceMs?: number }): Promise<ParseStep>;
+  page(request: PageRequest): Promise<Page>;
+  /** Lets go of the file. `page` and `parse` throw until the next `open`. */
+  close(): Promise<void>;
+}

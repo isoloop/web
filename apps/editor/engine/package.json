@@ -1,0 +1,17 @@
+{
+  "name": "editor-engine",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The large-file editor's engine remote (M9): the Engine contract, its conformance suite, and the engines that pass it.",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "fixtures:expected": "node src/contract/fixtures/write-expected.ts"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

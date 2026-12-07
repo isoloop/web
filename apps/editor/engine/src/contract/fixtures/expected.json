@@ -1,0 +1,850 @@
+{
+  "1mb": {
+    "sha256": "966fe1bf83d6308a76e73a382cdd262c9f526ecfb2366b39bdc8c61fcc6751fa",
+    "bytes": 1000120,
+    "lines": 6699,
+    "inputSha256": "cdbc98bb1976fa401fd458776e50b48a1668e7723c11a164c3801936a0c5cc71",
+    "stats": {
+      "records": 6679,
+      "errors": 12,
+      "blank": 8,
+      "byLevel": {
+        "error": 922,
+        "warn": 956,
+        "info": 3843,
+        "debug": 897
+      },
+      "byService": {
+        "search": 1103,
+        "api": 1124,
+        "gateway": 1112,
+        "billing": 1130,
+        "worker": 1076,
+        "auth": 1134
+      },
+      "fields": {
+        "ts": 6679,
+        "level": 6659,
+        "service": 6679,
+        "msg": 6679,
+        "http": 2236,
+        "user": 2720,
+        "trace": 663
+      }
+    },
+    "errors": [
+      {
+        "line": 1357,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 2014,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 2207,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 2943,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 4332,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 4639,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 4961,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 4979,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 5331,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 5359,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 5509,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 5548,
+        "reason": "not_an_object"
+      }
+    ],
+    "outputs": {
+      "all": {
+        "total": 6679,
+        "sha256": "a27cb73a132171d1ff5830ca4b3a8fd9fe4b09711e5c92e9e8e88e90bb77e80a",
+        "head": [
+          "{\"ts\":\"2026-11-30T00:00:00.031Z\",\"level\":\"error\",\"service\":\"search\",\"msg\":\"index café queue ✓ flushed\"}",
+          "{\"ts\":\"2026-11-30T00:00:00.038Z\",\"level\":\"warn\",\"service\":\"api\",\"msg\":\"miss request queue refreshed naïve\",\"http\":{\"method\":\"GET\",\"status\":200,\"ms\":592}}",
+          "{\"ts\":\"2026-11-30T00:00:00.060Z\",\"level\":\"warn\",\"service\":\"gateway\",\"msg\":\"user queue retry miss\",\"http\":{\"method\":\"PUT\",\"status\":304,\"ms\":114},\"user\":{\"id\":\"u243\"}}"
+        ]
+      },
+      "errors": {
+        "total": 922,
+        "sha256": "3ad3539f7bb5b2fac4488024ab2ad1c3198e95618fa04e080d7b51980c14f63b",
+        "head": [
+          "{\"ts\":\"2026-11-30T00:00:00.031Z\",\"level\":\"error\",\"service\":\"search\",\"msg\":\"index café queue ✓ flushed\"}",
+          "{\"ts\":\"2026-11-30T00:00:00.396Z\",\"level\":\"error\",\"service\":\"billing\",\"msg\":\"flushed request index request naïve ✓ miss index\"}",
+          "{\"ts\":\"2026-11-30T00:00:00.431Z\",\"level\":\"error\",\"service\":\"gateway\",\"msg\":\"index miss index index refreshed 🚀 session 🚀 request queue\",\"http\":{\"method\":\"GET\",\"status\":200,\"ms\":453}}"
+        ]
+      },
+      "api-errors": {
+        "total": 147,
+        "sha256": "53f91e3c73385c08feac5bee15cbc23069c693e4c243bf00b361267fab97ddc9",
+        "head": [
+          "{\"ts\":\"2026-11-30T00:00:00.783Z\",\"level\":\"error\",\"service\":\"api\",\"msg\":\"retry naïve refreshed retry 日本語 handled handled handled session Ελληνικά\",\"http\":{\"method\":\"POST\",\"status\":200,\"ms\":324}}",
+          "{\"ts\":\"2026-11-30T00:00:01.063Z\",\"level\":\"error\",\"service\":\"api\",\"msg\":\"user rebuilt café user café ✓\",\"http\":{\"method\":\"PUT\",\"status\":200,\"ms\":592},\"user\":{\"id\":\"u2367\"}}",
+          "{\"ts\":\"2026-11-30T00:00:04.529Z\",\"level\":\"error\",\"service\":\"api\",\"msg\":\"timeout token 🚀 ✓ session user session 日本語 refreshed\",\"http\":{\"method\":\"POST\",\"status\":200,\"ms\":341}}"
+        ]
+      },
+      "status-500": {
+        "total": 165,
+        "sha256": "a60c1ea08658ee87e4c99e67f0118358d931e63d14bd4c4c2a1b6376477f32cc",
+        "head": [
+          "{\"ts\":\"2026-11-30T00:00:02.318Z\",\"level\":\"info\",\"service\":\"gateway\",\"msg\":\"café 🚀 rebuilt\",\"http\":{\"method\":\"DELETE\",\"status\":500,\"ms\":97}}",
+          "{\"ts\":\"2026-11-30T00:00:03.040Z\",\"level\":\"debug\",\"service\":\"gateway\",\"msg\":\"naïve index index miss café\",\"http\":{\"method\":\"GET\",\"status\":500,\"ms\":272},\"user\":{\"id\":\"u886\"}}",
+          "{\"ts\":\"2026-11-30T00:00:04.427Z\",\"level\":\"info\",\"service\":\"api\",\"msg\":\"cache handled 日本語 flushed index Ελληνικά handled\",\"http\":{\"method\":\"DELETE\",\"status\":500,\"ms\":29},\"user\":{\"id\":\"u3394\"}}"
+        ]
+      },
+      "fields": {
+        "total": 6679,
+        "sha256": "89587ca687633461a8718feb9eebf08b957da206d9da3eba68645632c56c3649",
+        "head": [
+          "{\"ts\":\"2026-11-30T00:00:00.031Z\",\"msg\":\"index café queue ✓ flushed\"}",
+          "{\"ts\":\"2026-11-30T00:00:00.038Z\",\"msg\":\"miss request queue refreshed naïve\",\"http.status\":200}",
+          "{\"ts\":\"2026-11-30T00:00:00.060Z\",\"msg\":\"user queue retry miss\",\"http.status\":304}"
+        ]
+      },
+      "error-fields": {
+        "total": 922,
+        "sha256": "ad15773460e6c405a18fdfac5ec4d6b660e85db236efc65abe05c58c27e49dcc",
+        "head": [
+          "{\"ts\":\"2026-11-30T00:00:00.031Z\",\"service\":\"search\"}",
+          "{\"ts\":\"2026-11-30T00:00:00.396Z\",\"service\":\"billing\"}",
+          "{\"ts\":\"2026-11-30T00:00:00.431Z\",\"service\":\"gateway\"}"
+        ]
+      },
+      "count": {
+        "total": 1,
+        "sha256": "1c6b420b9b3cf60d315cfc49110800aec4bc5118e60ca30a7b63e1cac7b28e68",
+        "head": ["{\"count\":6679}"]
+      },
+      "count-by-service": {
+        "total": 6,
+        "sha256": "2df3d2ea2e4775e9263f57de38559069e021036cfa3461bb9dc6c3d7ffafd51a",
+        "head": [
+          "{\"service\":\"search\",\"count\":1103}",
+          "{\"service\":\"api\",\"count\":1124}",
+          "{\"service\":\"gateway\",\"count\":1112}"
+        ]
+      },
+      "count-by-level-service": {
+        "total": 36,
+        "sha256": "044c1aff51a98afd0e12f06a1b99ec39d226c6252b97023c2aa4acb562c87bf6",
+        "head": [
+          "{\"level\":\"error\",\"service\":\"search\",\"count\":164}",
+          "{\"level\":\"warn\",\"service\":\"api\",\"count\":156}",
+          "{\"level\":\"warn\",\"service\":\"gateway\",\"count\":164}"
+        ]
+      },
+      "errors-by-status": {
+        "total": 10,
+        "sha256": "e445fa096d251303cee7aabd2dbc995a4d2337fef5b68dad24ee5e7763270b0b",
+        "head": [
+          "{\"http.status\":null,\"count\":609}",
+          "{\"http.status\":200,\"count\":105}",
+          "{\"http.status\":204,\"count\":16}"
+        ]
+      }
+    }
+  },
+  "10mb": {
+    "sha256": "1d2bee7fe2cc3d744f1ad16fcbb03cdcbe4ff1b497968546a0019323a079c1bc",
+    "bytes": 10000060,
+    "lines": 67015,
+    "inputSha256": "ccfae0988d12f67992d8fca3bc082f3ec55304728de24c5678ae0cd114a15945",
+    "stats": {
+      "records": 66773,
+      "errors": 138,
+      "blank": 104,
+      "byLevel": {
+        "info": 37734,
+        "debug": 9414,
+        "error": 9332,
+        "warn": 9614
+      },
+      "byService": {
+        "worker": 11212,
+        "api": 11129,
+        "gateway": 11165,
+        "auth": 11101,
+        "search": 11100,
+        "billing": 11066
+      },
+      "fields": {
+        "ts": 66773,
+        "level": 66446,
+        "service": 66773,
+        "msg": 66773,
+        "user": 26973,
+        "http": 22294,
+        "trace": 6718
+      }
+    },
+    "errors": [
+      {
+        "line": 170,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 578,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 749,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 981,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 1147,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 1350,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 3386,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 3417,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 3489,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 3538,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 5246,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 5595,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 5903,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 6213,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 6246,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 6281,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 7350,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 7423,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 9420,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 10276,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 10408,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 10904,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 11824,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 12845,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 13190,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 13271,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 13675,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 13929,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 14019,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 14157,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 15288,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 15289,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 15421,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 16872,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 17116,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 17420,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 18046,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 18126,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 19257,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 19409,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 19599,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 20291,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 20481,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 20519,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 20758,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 20855,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 21763,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 21796,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 21972,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 23230,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 25228,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 26758,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 27543,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 28666,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 29076,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 30972,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 31283,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 31325,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 31893,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 32692,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 33153,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 33629,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 33665,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 33996,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 34300,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 34687,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 34775,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 35078,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 35218,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 35578,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 36111,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 36342,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 36412,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 36844,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 36995,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 39071,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 39305,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 39411,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 39660,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 39754,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 40057,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 40371,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 40452,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 41893,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 41976,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 42380,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 42922,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 43670,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 43808,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 44567,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 44845,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 45065,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 45197,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 45218,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 45707,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 45947,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 46152,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 47016,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 47803,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 47937,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 48251,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 48651,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 49093,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 49269,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 49695,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 50532,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 51058,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 51456,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 52258,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 52843,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 53757,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 56208,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 56522,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 57489,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 58554,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 58591,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 58843,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 58937,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 60453,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 60593,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 60760,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 61183,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 61709,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 62042,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 62170,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 62215,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 63122,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 63398,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 63567,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 63625,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 63886,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 64365,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 64433,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 64614,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 64733,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 65108,
+        "reason": "not_an_object"
+      },
+      {
+        "line": 65987,
+        "reason": "invalid_json"
+      },
+      {
+        "line": 66947,
+        "reason": "invalid_json"
+      }
+    ],
+    "outputs": {
+      "all": {
+        "total": 66773,
+        "sha256": "bac13116f80d7d1d39cbec054c5e707084b800879677f01c753b3668c7a8406d",
+        "head": [
+          "{\"ts\":\"2026-11-30T00:00:00.025Z\",\"level\":\"info\",\"service\":\"worker\",\"msg\":\"retry handled request ✓ 🚀 cache\",\"user\":{\"id\":\"u1940\"}}",
+          "{\"ts\":\"2026-11-30T00:00:00.065Z\",\"level\":\"info\",\"service\":\"api\",\"msg\":\"flushed timeout user session token request token\",\"http\":{\"method\":\"GET\",\"status\":200,\"ms\":183},\"user\":{\"id\":\"u425\"}}",
+          "{\"ts\":\"2026-11-30T00:00:00.085Z\",\"level\":\"info\",\"service\":\"worker\",\"msg\":\"retry naïve rebuilt cache refreshed 日本語 refreshed request café café\"}"
+        ]
+      },
+      "errors": {
+        "total": 9332,
+        "sha256": "0ddc54f4f5df91f1e75d84b89b5ce2cf37cbbf6726a5c51adecfa0f588bb036f",
+        "head": [
+          "{\"ts\":\"2026-11-30T00:00:00.164Z\",\"level\":\"error\",\"service\":\"auth\",\"msg\":\"rebuilt rebuilt token timeout user\",\"user\":{\"id\":\"u2907\"}}",
+          "{\"ts\":\"2026-11-30T00:00:00.338Z\",\"level\":\"error\",\"service\":\"billing\",\"msg\":\"cache handled ✓ café queue\"}",
+          "{\"ts\":\"2026-11-30T00:00:00.435Z\",\"level\":\"error\",\"service\":\"api\",\"msg\":\"request naïve rebuilt 日本語 user request cache request retry user\",\"http\":{\"method\":\"PUT\",\"status\":204,\"ms\":618},\"user\":{\"id\":\"u2748\"}}"
+        ]
+      },
+      "api-errors": {
+        "total": 1554,
+        "sha256": "ca2c8f64354e4572cfa7b6c07284119ef007f3a9093722644ea2097159b77786",
+        "head": [
+          "{\"ts\":\"2026-11-30T00:00:00.435Z\",\"level\":\"error\",\"service\":\"api\",\"msg\":\"request naïve rebuilt 日本語 user request cache request retry user\",\"http\":{\"method\":\"PUT\",\"status\":204,\"ms\":618},\"user\":{\"id\":\"u2748\"}}",
+          "{\"ts\":\"2026-11-30T00:00:00.957Z\",\"level\":\"error\",\"service\":\"api\",\"msg\":\"café session cache\",\"http\":{\"method\":\"DELETE\",\"status\":200,\"ms\":402},\"user\":{\"id\":\"u295\"}}",
+          "{\"ts\":\"2026-11-30T00:00:01.912Z\",\"level\":\"error\",\"service\":\"api\",\"msg\":\"retry queue timeout\",\"http\":{\"method\":\"GET\",\"status\":200,\"ms\":533},\"user\":{\"id\":\"u280\"}}"
+        ]
+      },
+      "status-500": {
+        "total": 1943,
+        "sha256": "060c992655fd12a4c0c8cd576c3efd05af2ac8ada98347cfd0f4ac0f83771672",
+        "head": [
+          "{\"ts\":\"2026-11-30T00:00:00.100Z\",\"level\":\"info\",\"service\":\"api\",\"msg\":\"日本語 queue queue\",\"http\":{\"method\":\"GET\",\"status\":500,\"ms\":381}}",
+          "{\"ts\":\"2026-11-30T00:00:01.582Z\",\"level\":\"info\",\"service\":\"gateway\",\"msg\":\"index rebuilt ✓ cache refreshed retry handled\",\"http\":{\"method\":\"DELETE\",\"status\":500,\"ms\":413}}",
+          "{\"ts\":\"2026-11-30T00:00:01.760Z\",\"level\":\"warn\",\"service\":\"api\",\"msg\":\"request ✓ user 日本語 日本語 日本語 Ελληνικά queue cache handled\",\"http\":{\"method\":\"DELETE\",\"status\":500,\"ms\":317}}"
+        ]
+      },
+      "fields": {
+        "total": 66773,
+        "sha256": "ccb40043a3e59f92689399517ec7f7ae680a3fb86cd1caf383078fda8adbbe5a",
+        "head": [
+          "{\"ts\":\"2026-11-30T00:00:00.025Z\",\"msg\":\"retry handled request ✓ 🚀 cache\"}",
+          "{\"ts\":\"2026-11-30T00:00:00.065Z\",\"msg\":\"flushed timeout user session token request token\",\"http.status\":200}",
+          "{\"ts\":\"2026-11-30T00:00:00.085Z\",\"msg\":\"retry naïve rebuilt cache refreshed 日本語 refreshed request café café\"}"
+        ]
+      },
+      "error-fields": {
+        "total": 9332,
+        "sha256": "24fd299b2556a3d0ad121fff6ca548818f91da30b807a2f11cd16101f3db12a4",
+        "head": [
+          "{\"ts\":\"2026-11-30T00:00:00.164Z\",\"service\":\"auth\",\"user.id\":\"u2907\"}",
+          "{\"ts\":\"2026-11-30T00:00:00.338Z\",\"service\":\"billing\"}",
+          "{\"ts\":\"2026-11-30T00:00:00.435Z\",\"service\":\"api\",\"user.id\":\"u2748\"}"
+        ]
+      },
+      "count": {
+        "total": 1,
+        "sha256": "84ccca7275a8ac38f89587903d95b364728641433ede8f24f776c4cc3b40819b",
+        "head": ["{\"count\":66773}"]
+      },
+      "count-by-service": {
+        "total": 6,
+        "sha256": "5723b64cc335adc8768c7ef4fdb9bbb30ad6a2bab155f8942f4131caeba80d2a",
+        "head": [
+          "{\"service\":\"worker\",\"count\":11212}",
+          "{\"service\":\"api\",\"count\":11129}",
+          "{\"service\":\"gateway\",\"count\":11165}"
+        ]
+      },
+      "count-by-level-service": {
+        "total": 36,
+        "sha256": "1dd3d51792ea6c3793bb93c4ca5a0452f3435b68029bf0b108dfe3f918bf67d4",
+        "head": [
+          "{\"level\":\"info\",\"service\":\"worker\",\"count\":6274}",
+          "{\"level\":\"info\",\"service\":\"api\",\"count\":6256}",
+          "{\"level\":\"debug\",\"service\":\"gateway\",\"count\":1607}"
+        ]
+      },
+      "errors-by-status": {
+        "total": 10,
+        "sha256": "2c510954aa0e0a434a7341f7fe5c1567f38ead6f25a4edd8879eb9c0d902c7a7",
+        "head": [
+          "{\"http.status\":null,\"count\":6270}",
+          "{\"http.status\":204,\"count\":241}",
+          "{\"http.status\":503,\"count\":265}"
+        ]
+      }
+    }
+  }
+}
