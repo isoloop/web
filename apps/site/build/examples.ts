@@ -203,7 +203,12 @@ export function webpSize(bytes: Uint8Array): { width: number; height: number } {
   throw new Error(`unknown WebP chunk ${chunk}`);
 }
 
-/** Every folder under apps/ that holds a package.json, as paths below apps/. */
+/**
+ * Every folder under apps/ that holds a package.json or an example.json, as
+ * paths below apps/. An app built from several packages, such as the editor's
+ * shell and remotes (M9), is one example: its example.json sits in the folder
+ * above them.
+ */
 function appDirs(appsDir: string, prefix = ''): string[] {
   const out: string[] = [];
   for (const name of readdirSync(join(appsDir, prefix)).toSorted()) {
@@ -211,7 +216,8 @@ function appDirs(appsDir: string, prefix = ''): string[] {
     const rel = prefix ? `${prefix}/${name}` : name;
     const dir = join(appsDir, rel);
     if (!statSync(dir).isDirectory()) continue;
-    if (existsSync(join(dir, 'package.json'))) out.push(rel);
+    if (existsSync(join(dir, 'package.json')) || existsSync(join(dir, 'example.json')))
+      out.push(rel);
     else out.push(...appDirs(appsDir, rel));
   }
   return out;
@@ -223,6 +229,8 @@ export function loadExamples(repoRoot: string): Example[] {
   const examples: Example[] = [];
   for (const id of appDirs(appsDir)) {
     if (id === 'site' || id === 'samples' || id.startsWith('bench/')) continue;
+    // The editor's parts before its example.json lands at apps/editor/ (M9, A10).
+    if (id.startsWith('editor/')) continue;
     const file = join(appsDir, id, 'example.json');
     const where = relative(repoRoot, file);
     if (!existsSync(file)) throw new Error(`${where} is missing: every app needs one for the hub`);
