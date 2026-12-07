@@ -62,7 +62,7 @@ const isSpace = (c: string | undefined): boolean =>
 const endsName = (c: string | undefined): boolean =>
   c === undefined || isSpace(c) || c === '|' || c === '"' || c === ',' || c === '=';
 // What ends a bare value: only space, `|` and a quote. A bare value may hold `=`; one that holds
-// `,` or starts with `'` is refused, with the quoted form suggested (decision Q31).
+// `,` or starts with `'` is refused, with the quoted form suggested (decision 63).
 const endsValue = (c: string | undefined): boolean =>
   c === undefined || isSpace(c) || c === '|' || c === '"';
 
