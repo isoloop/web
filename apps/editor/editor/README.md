@@ -1,0 +1,14 @@
+# Editor remote
+
+The large-file editor's editor remote (M9, [plan](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-large-file-editor.md)). For now it holds the query box's parser and compiler (task A4); the remote's build and the viewers come with the other tasks.
+
+## The query box
+
+[`src/query/`](src/query/) compiles the pipe syntax to the engine's `QueryPlan` (shared with [`apps/editor/engine`](../engine/)):
+
+```
+level=error http.status=500 | count by service, region
+level=error | fields ts, msg
+```
+
+`compileQuery(text)` returns `{ ok: true, plan }` or `{ ok: false, error: { start, end, message } }`, with offsets the UI can underline. Only plans that pass `checkPlan` come out, and nothing is evaluated. The grammar and the rules it adds to the plan's are in the TSDoc of `parse.ts` and `compile.ts`.
