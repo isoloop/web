@@ -12,7 +12,7 @@ The rules an engine must keep, in short:
 
 - The input is NDJSON. Lines are split on `\n`, a `\r` before it and a leading byte-order mark are dropped, and a final `\n` doesn't start a line.
 - A blank line is neither a record nor an error. A line that isn't JSON is `invalid_json` (plain-text log lines included); JSON that isn't an object is `not_an_object`.
-- A record is a JSON object by the JSON grammar, not by any one parser: a lone-surrogate escape is valid, `1e400` is valid and compares as Infinity, the last of duplicate keys wins, and source text is taken after UTF-8 decoding.
+- A record is a JSON object by the JSON grammar, not by any one parser: a lone-surrogate escape is valid, an out-of-range number such as `1e400` is valid, groups as ±Infinity (`1e400` and `1e999` are one group) and matches no filter, since a plan can't carry Infinity, the last of duplicate keys wins, and source text is taken after UTF-8 decoding.
 - Filters compare strictly (`500` isn't `"500"`), numbers by value as doubles (`500`, `500.0` and `5e2` are equal), strings after unescaping. `eq: null` matches only an explicit `null`, not a missing field.
 - Output keeps file order, and values are written as their source text in the line, never re-serialised: `1.50`, `5e2` and integers past 2^53 stay as written, so every engine gives the same bytes. Filter-only plans output the lines as they are.
 - Groups come in the order their first record does, never sorted. Values group by value, as filters compare them, and a group's line shows its first record's source text. A missing value, an explicit `null`, an object and an array all group as `null`, written as the literal `null`. Parse stats don't depend on the plan.

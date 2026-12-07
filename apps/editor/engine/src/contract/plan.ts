@@ -37,7 +37,7 @@ export interface Aggregate {
  *   under the paths and each aggregate under its name. Groups come in the
  *   order their first record does in the file, never sorted. Values group
  *   by value, as filters compare them: numbers as doubles (`1` and `1.0` are
- *   one group, `1e400` is Infinity), strings after unescaping. A missing
+ *   one group, `1e400` and `1e999` are Infinity, so one group; no filter matches them, as a plan can't carry Infinity), strings after unescaping. A missing
  *   value, an explicit `null`, an object and an array all group as `null`,
  *   written as the literal `null`. No matching record, no line.
  * - `aggregate` with no `groupBy`: always one line, as in SQL, so a count

@@ -146,8 +146,9 @@ export interface Page {
  * whitespace is blank; any other line is a record if it is a JSON object by
  * the JSON grammar (RFC 8259), else an error ({@link ParseErrorReason}). By
  * the grammar, not by any one parser: a lone-surrogate escape (`"\ud800"`)
- * is valid, a number out of a double's range (`1e400`) is valid and compares
- * as ±Infinity, and of duplicate keys the last wins. Source text is taken
+ * is valid, a number out of a double's range (`1e400`, `1e999`) is valid and
+ * groups as ±Infinity (so `1e400` and `1e999` are one group) but matches no
+ * filter, since a plan can't carry Infinity, and of duplicate keys the last wins. Source text is taken
  * after UTF-8 decoding.
  *
  * **Output.** Each record in file order, through the current plan (see
