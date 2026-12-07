@@ -48,8 +48,10 @@ describe('filters', () => {
     expect(plan('  \n ')).toEqual({});
   });
 
-  it('keeps = and , inside a bare value', () => {
-    expect(plan('url=a=b,c').filter).toEqual([{ field: 'url', eq: 'a=b,c' }]);
+  it('keeps = inside a bare value, and = and , inside a quoted one', () => {
+    expect(plan('url=a=b').filter).toEqual([{ field: 'url', eq: 'a=b' }]);
+    expect(plan('url="a=b,c"').filter).toEqual([{ field: 'url', eq: 'a=b,c' }]);
+    expect(plan('level="\'error\'"').filter).toEqual([{ field: 'level', eq: "'error'" }]);
   });
 });
 
@@ -143,6 +145,27 @@ describe('literal typing (decision 40)', () => {
 
   it('refuses a number a plan on the bus could not carry', () => {
     expect(marked('x=1e400')).toBe('1e400');
+  });
+
+  it('refuses a bare value that starts with a single quote, suggesting the quoted form', () => {
+    expect(error("level='error'")).toMatchObject({
+      start: 6,
+      end: 13,
+      message: `quote it: "'error'"`,
+    });
+    expect(marked("a=1 level='x'")).toBe("'x'");
+    expect(error("a='")).toMatchObject({ start: 2, end: 3, message: `quote it: "'"` });
+  });
+
+  it('refuses a bare value that holds a comma, suggesting the quoted form', () => {
+    expect(error('a=1,b=2')).toMatchObject({ start: 2, end: 7, message: 'quote it: "1,b=2"' });
+    expect(marked('x=1 url=a,b | count')).toBe('a,b');
+    expect(error('a=,')).toMatchObject({ start: 2, end: 3, message: 'quote it: ","' });
+  });
+
+  it('leaves commas in field lists alone', () => {
+    expect(plan('| count by a, b').groupBy).toEqual(['a', 'b']);
+    expect(plan('| fields a,b').map).toEqual(['a', 'b']);
   });
 
   it('lets a quoted value be followed by another filter or a stage', () => {

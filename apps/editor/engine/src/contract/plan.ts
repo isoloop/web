@@ -37,9 +37,10 @@ export interface Aggregate {
  *   under the paths and each aggregate under its name. Groups come in the
  *   order their first record does in the file, never sorted. Values group
  *   by value, as filters compare them: numbers as doubles (`1` and `1.0` are
- *   one group, `1e400` is Infinity), strings after unescaping. A missing
- *   value, an explicit `null`, an object and an array all group as `null`,
- *   written as the literal `null`. No matching record, no line.
+ *   one group, `1e400` and `1e999` are both Infinity, so one group), strings
+ *   after unescaping. No filter matches Infinity, because a plan can't carry
+ *   it. A missing value, an explicit `null`, an object and an array all
+ *   group as `null`, written as the literal `null`. No matching record, no line.
  * - `aggregate` with no `groupBy`: always one line, as in SQL, so a count
  *   with nothing matched is `{"count":0}`, there from the first `parse`.
  *
@@ -67,8 +68,11 @@ export function checkPlan(plan: QueryPlan): string[] {
   const problems: string[] = [];
   for (const condition of plan.filter ?? []) {
     if (!isPath(condition.field)) problems.push(`filter: "${condition.field}" isn't a field path`);
-    if (!isScalar(condition.eq) || Number.isNaN(condition.eq))
+    if (!isScalar(condition.eq))
       problems.push(`filter: ${condition.field} compares with something that isn't a scalar`);
+    // A plan travels as JSON, where Infinity and NaN would turn into null.
+    else if (typeof condition.eq === 'number' && !Number.isFinite(condition.eq))
+      problems.push(`filter: ${condition.field} compares with a number JSON can't carry`);
   }
   if (plan.map) {
     if (plan.map.length === 0) problems.push('map: no fields');

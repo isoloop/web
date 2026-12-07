@@ -161,6 +161,8 @@ export function describeEngineConformance(name: string, create: () => Engine): v
         ['a groupBy with no aggregate', { groupBy: ['service'] }],
         ['an empty map', { map: [] }],
         ['an empty groupBy', { groupBy: [], aggregate: { count: { fn: 'count' } } }],
+        ['an infinite eq', { filter: [{ field: 'n', eq: Infinity }] }],
+        ['a NaN eq', { filter: [{ field: 'n', eq: Number.NaN }] }],
         ['an empty path segment', { filter: [{ field: 'http..status', eq: 1 }] }],
         [
           'an aggregate named like a group field',

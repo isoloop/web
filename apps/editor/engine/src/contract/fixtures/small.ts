@@ -36,6 +36,10 @@ export const SMALL_LINES = [
   '{"level":"info","service":"\\ud800 lone","load":1e400}',
   // 16: a duplicate key (the last wins), an explicit null, -Infinity
   '{"level":"warn","level":"error","service":null,"load":-1e400}',
+  // 17, 18: out-of-range numbers written another way: they group with 1e400
+  // and -1e400, as Infinity and -Infinity
+  '{"level":"debug","load":1e999}',
+  '{"level":"debug","load":-1e999}',
 ];
 
 export const SMALL_TEXT = `${SMALL_LINES.join('\n')}\n`;
@@ -58,15 +62,17 @@ export const SMALL_INPUT = [
   '{ "level" : "debug" , "lo\\u0061d" : 2.5E3 }',
   '{"level":"info","service":"\\ud800 lone","load":1e400}',
   '{"level":"warn","level":"error","service":null,"load":-1e400}',
+  '{"level":"debug","load":1e999}',
+  '{"level":"debug","load":-1e999}',
 ];
 
 export const SMALL_STATS: ParseStats = {
-  records: 11,
+  records: 13,
   errors: 3,
   blank: 2,
-  byLevel: { info: 3, error: 3, warn: 2, debug: 1 },
+  byLevel: { info: 3, error: 3, warn: 2, debug: 3 },
   byService: { api: 4, auth: 1, '\ud800 lone': 1 },
-  fields: { level: 10, service: 8, msg: 5, http: 5, load: 6, seq: 1 },
+  fields: { level: 12, service: 8, msg: 5, http: 5, load: 8, seq: 1 },
 };
 
 export const SMALL_ERRORS: ParseError[] = [
@@ -79,7 +85,7 @@ const input = (line: number): string => String(SMALL_INPUT[line - 1]);
 
 /** Each plan's output, by the plan's name in plans.ts. */
 export const SMALL_OUTPUTS: Record<string, string[]> = {
-  all: [1, 2, 8, 9, 10, 11, 12, 13, 14, 15, 16].map(input),
+  all: [1, 2, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].map(input),
   errors: [input(2), input(10), input(16)],
   'api-errors': [input(2)],
   // 500, 5e2 and 500.0 are one number. Not line 9 ("500" is a string) or
@@ -97,15 +103,17 @@ export const SMALL_OUTPUTS: Record<string, string[]> = {
     '{}',
     '{}',
     '{}',
+    '{}',
+    '{}',
   ],
   'error-fields': ['{"service":"api"}', '{}', '{"service":null}'],
-  count: ['{"count":11}'],
+  count: ['{"count":13}'],
   // Groups in the order their first record comes; a missing service, an
   // object and an explicit null all group as null.
   'count-by-service': [
     '{"service":"api","count":4}',
     '{"service":"auth","count":1}',
-    '{"service":null,"count":5}',
+    '{"service":null,"count":7}',
     '{"service":"\\ud800 lone","count":1}',
   ],
   'count-by-level-service': [
@@ -117,7 +125,7 @@ export const SMALL_OUTPUTS: Record<string, string[]> = {
     '{"level":"info","service":null,"count":1}',
     '{"level":"warn","service":"api","count":1}',
     '{"level":"warn","service":null,"count":1}',
-    '{"level":"debug","service":null,"count":1}',
+    '{"level":"debug","service":null,"count":3}',
     '{"level":"info","service":"\\ud800 lone","count":1}',
   ],
   'errors-by-status': ['{"http.status":500,"count":1}', '{"http.status":null,"count":2}'],
@@ -133,16 +141,18 @@ export const SMALL_OUTPUTS: Record<string, string[]> = {
     '{"load":2.5E3}',
     '{"load":1e400}',
     '{"load":-1e400}',
+    '{"load":1e999}',
+    '{"load":-1e999}',
   ],
-  // 1.50 and 1.5 are one group, written as its first record has it.
+  // 1.50 and 1.5 are one group, written as its first record has it. So are
+  // 1e400 and 1e999 (Infinity), and -1e400 and -1e999 (-Infinity).
   'count-by-load': [
     '{"load":null,"count":5}',
     '{"load":1.50,"count":2}',
     '{"load":1.0,"count":1}',
     '{"load":2.5E3,"count":1}',
-    '{"load":1e400,"count":1}',
-    '{"load":-1e400,"count":1}',
+    '{"load":1e400,"count":2}',
+    '{"load":-1e400,"count":2}',
   ],
-  'load-infinite': [input(15)],
   'null-service': [input(16)],
 };
