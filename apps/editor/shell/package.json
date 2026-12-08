@@ -14,10 +14,10 @@
     "e2e": "playwright test"
   },
   "dependencies": {
-    "@isoloop/bus": "catalog:isoloop-editor",
-    "@isoloop/federation": "catalog:isoloop-editor",
-    "@isoloop/host": "catalog:isoloop-editor",
-    "@isoloop/runtime": "catalog:isoloop-editor",
+    "@isoloop/bus": "catalog:isoloop",
+    "@isoloop/federation": "catalog:isoloop",
+    "@isoloop/host": "catalog:isoloop",
+    "@isoloop/runtime": "catalog:isoloop",
     "@module-federation/runtime": "catalog:",
     "editor-contracts": "workspace:*",
     "preact": "catalog:preact",
@@ -25,7 +25,7 @@
     "react-dom": "catalog:react"
   },
   "devDependencies": {
-    "@isoloop/vite": "catalog:isoloop-editor",
+    "@isoloop/vite": "catalog:isoloop",
     "@playwright/test": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:react",
