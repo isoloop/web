@@ -27,7 +27,7 @@ Both default to `isolate`. As an isolate, a remote loads through the `mf:` sourc
 
 The editor remote shares `preact`, `preact/hooks` and `preact/jsx-runtime` as singletons. The shell gives it Preact on the main thread, and the worker's loader entry ([`src/mf-loader.ts`](src/mf-loader.ts)) gives it Preact in a worker, both from [`src/preact.ts`](src/preact.ts). The shell and the editor remote pin the same exact version (the `preact` catalog), so the remote always takes that copy and the loader prints no `mf:` message. The status bar counts any it does print, and the smoke spec fails on one.
 
-`src/preact.ts` imports the three modules statically. Written as `() => import('preact')`, Vite wraps the import in its preload helper, which calls `document.querySelector` to look for a CSP nonce; a visual isolate's worker has a stand-in `document` that refuses that selector, so the editor failed to start.
+`src/preact.ts` imports the three modules statically. Written as `() => import('preact')`, Vite wraps the import in its preload helper, which calls `document.querySelector` to look for a CSP nonce; a visual isolate's worker has a stand-in `document` that refuses that selector, so the editor failed to start (isoloop/isoloop#634). Once that is fixed, it goes back to the guide's form.
 
 ## The Content Security Policy
 

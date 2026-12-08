@@ -9,8 +9,9 @@
 // the app's build Vite wraps a dynamic import in its preload helper, which
 // looks for a CSP nonce with `document.querySelector`, and a visual isolate's
 // worker has a stand-in `document` that refuses that selector, so the remote
-// failed to start (found in A1). The loader entry is a worker module of its
-// own, so the static imports cost nothing on the page.
+// failed to start (found in A1, isoloop/isoloop#634). The loader entry is a
+// worker module of its own, so the static imports cost nothing on the page.
+// Once #634 is fixed, these go back to the guide's `() => import('preact')`.
 import * as preact from 'preact';
 import * as hooks from 'preact/hooks';
 import * as jsxRuntime from 'preact/jsx-runtime';
