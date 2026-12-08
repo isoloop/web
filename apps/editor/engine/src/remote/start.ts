@@ -4,7 +4,7 @@
 // wires `file.opened`, `query`, `parse.*` and `results.page` to the
 // `Engine` contract here.
 import type { EditorBus } from 'editor-contracts/bus';
-import { CURRENT, parseProgress } from 'editor-contracts';
+import { parseProgress } from 'editor-contracts';
 
 /**
  * Starts the engine on a bus.
@@ -12,10 +12,7 @@ import { CURRENT, parseProgress } from 'editor-contracts';
  * @returns Stops it.
  */
 export function startEngine(bus: EditorBus): () => void {
-  void bus.publish(
-    parseProgress,
-    { bytes: 0, lines: 0, ms: 0, reparsedBytes: 0 },
-    { key: CURRENT },
-  );
+  // Keyless: the topic keeps its last record only.
+  void bus.publish(parseProgress, { bytes: 0, lines: 0, ms: 0, reparsedBytes: 0 });
   return () => {};
 }

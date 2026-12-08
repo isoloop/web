@@ -30,10 +30,11 @@ export const fileOpened = topic('file.opened.v1', {
 });
 
 /**
- * The one key every record on the compacted topics (`query`, `parse.progress`,
- * `parse.stats`, `parse.checkpoint`) is published with. Compaction keeps the
- * newest record per key and never removes a record with no key, so a keyless
- * publish would grow the log forever. Watchers read this key.
+ * The one key every record on the compacted topics (`query`,
+ * `parse.checkpoint`) is published with. Compaction keeps the newest record
+ * per key and never removes a record with no key, so a keyless publish would
+ * grow the log forever. `parse.progress` and `parse.stats` are keyless and
+ * keep only their last record instead.
  */
 export const CURRENT = 'current';
 
@@ -50,7 +51,7 @@ export const plan = z.object({
 /** The current plan, from the query box, under {@link CURRENT}: compaction keeps only the newest. */
 export const query = topic('query.v1', { schema: plan, retention: { kind: 'compacted' } });
 
-/** The engine's `ParseProgress`, under {@link CURRENT}. Watched: readers want the newest, not every step. */
+/** The engine's `ParseProgress`, keyless, the last one only. Watched: readers want the newest, not every step. */
 export const parseProgress = topic('parse.progress.v1', {
   schema: z.object({
     bytes: count,
@@ -58,7 +59,7 @@ export const parseProgress = topic('parse.progress.v1', {
     ms: z.number().nonnegative(),
     reparsedBytes: count,
   }),
-  retention: { kind: 'compacted' },
+  retention: { kind: 'last-n', n: 1 },
 });
 
 /** A `parse.progress` record's value, as readers get it: the engine's `ParseProgress`. */
@@ -73,10 +74,10 @@ const stats = z.object({
   fields: z.record(z.string(), count),
 });
 
-/** The engine's `ParseStats`, under {@link CURRENT}. Changes thousands of times a second during a parse, so it's watched. */
+/** The engine's `ParseStats`, keyless, the last one only. Changes thousands of times a second during a parse, so it's watched. */
 export const parseStats = topic('parse.stats.v1', {
   schema: stats,
-  retention: { kind: 'compacted' },
+  retention: { kind: 'last-n', n: 1 },
 });
 
 /** Lines that aren't records, read with `subscribe` so none is skipped. */

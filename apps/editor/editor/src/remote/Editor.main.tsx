@@ -2,7 +2,7 @@
 // federation runtime's `loadRemote`, so `preact` is the shell's own copy
 // through the share scope, and passes its kernel as the bus.
 import type { EditorBus } from 'editor-contracts/bus';
-import { CURRENT, parseProgress, type Progress } from 'editor-contracts';
+import { parseProgress, type Progress } from 'editor-contracts';
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { Editor } from './Editor.tsx';
@@ -17,7 +17,7 @@ export function mountEditor(el: Element, bus: EditorBus): () => void {
   const useProgress = (): Progress | undefined => {
     const [progress, setProgress] = useState<Progress>();
     useEffect(
-      () => bus.watch(parseProgress, (view) => setProgress(view.get(CURRENT)), { keys: [CURRENT] }),
+      () => bus.watch(parseProgress, (view) => setProgress(view.get(null)), { keys: [null] }),
       [],
     );
     return progress;

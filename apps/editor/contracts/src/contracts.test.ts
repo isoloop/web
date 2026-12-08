@@ -63,6 +63,13 @@ describe('the editor topics', () => {
     expect(list.topics.every((t) => t.durability === undefined)).toBe(true);
   });
 
+  it('keep the plan and the checkpoint compacted, and only the last progress and stats', () => {
+    expect(query.retention).toEqual({ kind: 'compacted' });
+    expect(parseCheckpoint.retention).toEqual({ kind: 'compacted' });
+    expect(parseProgress.retention).toEqual({ kind: 'last-n', n: 1 });
+    expect(parseStats.retention).toEqual({ kind: 'last-n', n: 1 });
+  });
+
   it('cap a page request at the engine’s 1,000 lines', () => {
     expect(valid(resultsPage.schema, { of: 'input', from: 0, count: 1_000 })).toBe(true);
     expect(valid(resultsPage.schema, { of: 'input', from: 0, count: 1_001 })).toBe(false);
