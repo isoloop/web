@@ -11,8 +11,8 @@ export interface Fixture {
   /** The file stops at the first line end at or past this many bytes. */
   bytes: number;
   /**
-   * Hundreds of levels, services and top-level keys, some longer than 64
-   * characters and some integer-like, so every stats map passes its 256-key
+   * Hundreds of levels, services and top-level keys, some longer than 64 UTF-16
+   * code units and some integer-like, so every stats map passes its 256-key
    * cap early in the file, well before the suite's crash at a quarter.
    */
   wide?: boolean;
@@ -111,7 +111,7 @@ export function generate({ seed, bytes, wide = false }: Fixture): Uint8Array<Arr
       if (next() < 0.1) record['trace'] = Math.floor(next() * 2 ** 32).toString(16);
       // Only wide fixtures draw more numbers, so the others keep their bytes.
       if (wide) {
-        // 64 or 65 characters: the first can be kept, the second never.
+        // 64 or 65 UTF-16 code units: the first can be kept, the second never.
         const long = (): string =>
           `${'k'.repeat(60 + Math.floor(next() * 2))}${1000 + Math.floor(next() * 9000)}`;
         if (next() < 0.5)
