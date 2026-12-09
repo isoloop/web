@@ -192,6 +192,13 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
   let shown: Progress = EMPTY_PROGRESS;
   /** The newest checkpoint read from the bus for each file id. */
   const saved = new Map<string, Checkpoint>();
+  /**
+   * The watch on `parse.checkpoint` has given its first view. Until then the
+   * engine may parse (after the wait) but publishes no checkpoint short of
+   * the file's end: one could be below the checkpoint on the bus it hasn't
+   * seen. A restart meanwhile resumes from the older checkpoint.
+   */
+  let viewed = false;
 
   /** Errors found since the last flush: they go out with the checkpoint past them. */
   let held: ParseError[] = [];
@@ -223,7 +230,9 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
       ...publish(errors.slice(from)),
       bus.publish(parseProgress, (shown = step.progress)),
       bus.publish(parseStats, step.stats),
-      bus.publish(parseCheckpoint, step.checkpoint, { key: CURRENT }),
+      ...(viewed || step.done
+        ? [bus.publish(parseCheckpoint, step.checkpoint, { key: CURRENT })]
+        : []),
     ]);
   };
 
@@ -277,7 +286,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
   /** Opens the current file, from its saved checkpoint when there is one. */
   const open = (): void => {
     const file = opened;
-    if (!file) return;
+    if (!file || stopped) return;
     generation += 1;
     const mine = generation;
     ready = false;
@@ -289,6 +298,8 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     void run(async () => {
       if (mine !== generation) return;
       const blob = await readFile(file);
+      // Another open or a stop may have come while the file was read.
+      if (mine !== generation || stopped) return;
       await engine.open({ id: file.id, name: file.name, blob }, from);
     })
       .then(() => {
@@ -330,6 +341,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     bus.watch(
       parseCheckpoint,
       (view) => {
+        viewed = true;
         const checkpoint = view.get(CURRENT);
         if (checkpoint) read(checkpoint);
         prime();
