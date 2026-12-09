@@ -9,6 +9,8 @@
 # Dependencies and builds
 node_modules/
 dist/
+# The editor shell's development build, for its StrictMode E2E
+apps/editor/shell/dist-dev/
 coverage/
 *.tsbuildinfo
 

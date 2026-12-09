@@ -4,8 +4,12 @@
 // point a build elsewhere. Read by the page and by vite.config.ts, which puts the
 // origins in the CSP (decision 14).
 
-/** The shell's own port, and each remote's, in dev and E2E. */
-export const PORTS = { shell: 4797, editor: 4800, engine: 4801 } as const;
+/**
+ * The shell's own port, and each remote's, in dev and E2E. `shellDev` serves
+ * a development build of the shell in E2E, where React's StrictMode runs
+ * each effect twice.
+ */
+export const PORTS = { shell: 4797, editor: 4800, engine: 4801, shellDev: 4802 } as const;
 
 export type RemoteName = 'editor' | 'engine';
 

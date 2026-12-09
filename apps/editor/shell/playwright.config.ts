@@ -13,6 +13,7 @@ const ENGINES = [
   ['webkit', 'Desktop Safari'],
 ] as const;
 const shell = `http://localhost:${PORTS.shell}/`;
+const shellDev = `http://localhost:${PORTS.shellDev}/`;
 
 export default defineConfig({
   testDir: 'e2e',
@@ -21,12 +22,23 @@ export default defineConfig({
   retries: process.env['CI'] ? 1 : 0,
   reporter: process.env['CI'] ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: { baseURL: shell },
-  webServer: {
-    command: 'pnpm build && pnpm preview',
-    timeout: 180_000,
-    url: shell,
-    reuseExistingServer: !process.env['CI'],
-  },
+  webServer: [
+    {
+      command: 'pnpm build && pnpm preview',
+      timeout: 180_000,
+      url: shell,
+      reuseExistingServer: !process.env['CI'],
+    },
+    // A development build of the shell, for e2e/strict-mode.spec.ts: React
+    // runs StrictMode's double effects only in development. Its remotes come
+    // from the server above.
+    {
+      command: `pnpm build:dev && pnpm exec vite preview --configLoader runner --outDir dist-dev --port ${PORTS.shellDev}`,
+      timeout: 180_000,
+      url: shellDev,
+      reuseExistingServer: !process.env['CI'],
+    },
+  ],
   projects: ENGINES.flatMap(([name, device]) => [
     { name, use: { ...devices[device] } },
     { name: `${name}-load`, use: { ...devices[device] }, testMatch: /^$/ },

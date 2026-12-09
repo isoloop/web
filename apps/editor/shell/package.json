@@ -8,6 +8,7 @@
     "dev": "pnpm build:remotes && node scripts/serve.ts dev",
     "build": "pnpm build:remotes && vite build --configLoader runner",
     "build:remotes": "pnpm --filter editor-editor --filter editor-engine build",
+    "build:dev": "NODE_ENV=development vite build --configLoader runner --mode development --outDir dist-dev",
     "preview": "node scripts/serve.ts preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

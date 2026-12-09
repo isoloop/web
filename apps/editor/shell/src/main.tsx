@@ -2,7 +2,7 @@
 // (shared/browser-check.ts); otherwise the page's notice names what's missing.
 import '../../../../shared/guard.ts';
 import './page.css';
-import { useCallback, useState } from 'react';
+import { StrictMode, useCallback, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createEditorKernel } from './kernel.ts';
 import type { MainThreadRemotes } from './main-thread.ts';
@@ -51,4 +51,10 @@ function App() {
 
 const root = document.getElementById('root');
 if (!root) throw new Error('#root missing');
-createRoot(root).render(<App />);
+// StrictMode runs the surface's effect twice in development, a stop and a
+// start right after, which the parts must survive (src/parts.ts).
+createRoot(root).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);
