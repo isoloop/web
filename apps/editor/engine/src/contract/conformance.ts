@@ -251,6 +251,46 @@ export function describeEngineConformance(
         expect(page.cut).toEqual([0]);
       });
 
+      it('parses lines longer than a 1 MB read and every line after them', async () => {
+        const lines = [
+          '{"n":0}',
+          `{"n":1,"pad":"${'x'.repeat(1_600_000)}"}`,
+          `{"n":2,"pad":"${'x'.repeat(2_300_000)}"}`,
+          '{"n":3}',
+        ];
+        const text = `${lines.join('\n')}\n`;
+        const engine = create();
+        await engine.open(fileOf('long-lines', text));
+        const run = await runToDone(engine);
+        expect(run.last.stats).toMatchObject({ records: 4, errors: 0 });
+        expect(run.last.checkpoint.offset).toBe(new TextEncoder().encode(text).length);
+        expect(run.last.progress.lines).toBe(4);
+        // A plan set after the parse builds its output from the file again.
+        engine.query({ map: ['n'] });
+        await runToDone(engine);
+        expect(await readAll(engine, 'output')).toEqual([
+          '{"n":0}',
+          '{"n":1}',
+          '{"n":2}',
+          '{"n":3}',
+        ]);
+      });
+
+      it('parses a line whose \\r\\n falls across a 1 MB read', async () => {
+        // The \r is the last byte of the first 1 MiB, the \n the first of the next.
+        const first = `{"pad":"${'x'.repeat((1 << 20) - 11)}"}`;
+        expect(first.length).toBe((1 << 20) - 1);
+        const text = `${first}\r\n{"ok":true}\r\n`;
+        const engine = create();
+        await engine.open(fileOf('crlf', text));
+        const run = await runToDone(engine);
+        expect(run.last.stats).toMatchObject({ records: 2, errors: 0 });
+        expect(run.last.checkpoint.offset).toBe(text.length);
+        expect(await engine.page({ of: 'input', from: 1, count: 1 })).toMatchObject({
+          lines: ['{"ok":true}'],
+        });
+      });
+
       it(`keeps a page under ${PAGE_MAX_CHARS} characters and gives at least one line`, async () => {
         const long = `{"msg":"${'y'.repeat(30_000)}"}`;
         const engine = create();

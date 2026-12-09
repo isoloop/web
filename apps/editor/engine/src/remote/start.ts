@@ -183,7 +183,10 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
 
   /** Errors found since the last flush: they go out with the checkpoint past them. */
   let held: ParseError[] = [];
-  let lastFlush = -Infinity;
+  /** When the state last went out, or the file opened. */
+  let lastFlush = 0;
+  /** When the open file opened. */
+  let openedAt = 0;
 
   /**
    * Sends the held errors, then progress, stats and the checkpoint. The last
@@ -192,18 +195,21 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
    * engine doesn't resume from a checkpoint older than an error on the bus.
    * Past ERRORS_PER_FLUSH errors, the earlier ones go out first, a batch at
    * a time, so the bus never has 1,000 calls waiting; a crash between two
-   * batches reports those errors again after the restart.
+   * batches reports those errors again after the restart. Once the engine
+   * stops, or another file opens, the rest goes unsent.
    */
-  const flush = async (step: ParseStep): Promise<void> => {
+  const flush = async (step: ParseStep, current: () => boolean): Promise<void> => {
     lastFlush = performance.now();
     const errors = held;
     held = [];
     const publish = (some: ParseError[]): Promise<void>[] =>
       some.map((error) => bus.publish(parseErrors, error));
     let from = 0;
-    for (; errors.length - from > ERRORS_PER_FLUSH; from += ERRORS_PER_FLUSH)
+    for (; errors.length - from > ERRORS_PER_FLUSH; from += ERRORS_PER_FLUSH) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- a batch at a time
       await Promise.all(publish(errors.slice(from, from + ERRORS_PER_FLUSH)));
+      if (!current()) return;
+    }
     await Promise.all([
       ...publish(errors.slice(from)),
       bus.publish(parseProgress, (shown = step.progress)),
@@ -237,12 +243,16 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
         if (!current()) return;
         at = step.checkpoint;
         held.push(...step.errors);
+        // Nothing goes out in the first `publishEveryMs` after an open but
+        // the end: a checkpoint from before a restart may still be on its
+        // way, and a lower one published first would move it back.
+        const now = performance.now();
         if (
           step.done ||
-          held.length >= ERRORS_PER_FLUSH ||
-          performance.now() - lastFlush >= publishEveryMs
+          (now - openedAt >= publishEveryMs &&
+            (held.length >= ERRORS_PER_FLUSH || now - lastFlush >= publishEveryMs))
         )
-          await flush(step);
+          await flush(step, current);
         if (step.done) return;
         // Lets the bus deliver: a request, a new plan or a new file.
         await new Promise((resolve) => setTimeout(resolve, 0));
@@ -268,6 +278,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     ready = false;
     parsing = false;
     held = [];
+    openedAt = lastFlush = performance.now();
     const from = saved.get(file.id);
     shown = from ? { ...EMPTY_PROGRESS, bytes: from.offset, lines: from.line } : EMPTY_PROGRESS;
     at = from;

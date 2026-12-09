@@ -37,9 +37,14 @@ describe('output in memory', () => {
 const dataOf = (files: Map<string, Uint8Array>, name: string): Uint8Array =>
   files.get(name) ?? new Uint8Array(0);
 
-/** An OPFS directory in memory, counting the sync handles open at once. */
+/**
+ * An OPFS directory in memory, counting the sync handles open at once. As in
+ * a browser, a file with a handle open takes no second handle and can't be
+ * removed.
+ */
 function fakeDirectory() {
   const files = new Map<string, Uint8Array>();
+  const held = new Map<string, number>();
   let open = 0;
   let opened = 0;
   const dir: OutputDirectory = {
@@ -50,7 +55,9 @@ function fakeDirectory() {
       }
       return {
         async createSyncAccessHandle(): Promise<SyncHandle> {
-          if (open > 0) throw new DOMException('taken', 'NoModificationAllowedError');
+          if ((held.get(name) ?? 0) > 0)
+            throw new DOMException('taken', 'NoModificationAllowedError');
+          held.set(name, 1);
           open += 1;
           opened += 1;
           return {
@@ -72,6 +79,7 @@ function fakeDirectory() {
             },
             flush() {},
             close() {
+              held.set(name, 0);
               open -= 1;
             },
           };
@@ -79,6 +87,7 @@ function fakeDirectory() {
       };
     },
     async removeEntry(name) {
+      if ((held.get(name) ?? 0) > 0) throw new DOMException('taken', 'NoModificationAllowedError');
       files.delete(name);
     },
   };
@@ -144,6 +153,50 @@ describe('output in OPFS', () => {
     other.close();
     await store.append(['a']);
     expect(store.total).toBe(1);
+  });
+
+  it('leaves the file in place, with no error, when another holds it at close', async () => {
+    const fake = fakeDirectory();
+    const store = await createOpfsOutput(fake.dir, 'out.ndjson');
+    await store.append(['a']);
+    const other = await (
+      await fake.dir.getFileHandle('out.ndjson', { create: false })
+    ).createSyncAccessHandle();
+    await store.close();
+    expect(fake.files.has('out.ndjson')).toBe(true);
+    other.close();
+  });
+
+  it('opens a new file while another holds the last file’s output', async () => {
+    const fake = fakeDirectory();
+    const engine = createTsEngine({
+      openOutput: (id) => createOpfsOutput(fake.dir, `${id}.ndjson`),
+    });
+    await engine.open({ id: 'one', name: 'one.ndjson', blob: new Blob(['{"a":1}\n']) });
+    while (!(await engine.parse()).done);
+    const other = await (
+      await fake.dir.getFileHandle('one.ndjson', { create: false })
+    ).createSyncAccessHandle();
+    await engine.open({ id: 'two', name: 'two.ndjson', blob: new Blob(['{"a":2}\n']) });
+    while (!(await engine.parse()).done);
+    expect(await engine.page({ of: 'output', from: 0, count: 10 })).toMatchObject({
+      lines: ['{"a":2}'],
+    });
+    other.close();
+  });
+
+  it('has no file open after an open whose output fails', async () => {
+    const engine = createTsEngine({
+      openOutput: (id) =>
+        id === 'bad'
+          ? Promise.reject(new DOMException('taken', 'NoModificationAllowedError'))
+          : Promise.resolve(createMemoryOutput()),
+    });
+    await engine.open({ id: 'good', name: 'good.ndjson', blob: new Blob(['{"a":1}\n']) });
+    await expect(
+      engine.open({ id: 'bad', name: 'bad.ndjson', blob: new Blob(['{"a":2}\n']) }),
+    ).rejects.toThrow(/taken/);
+    await expect(engine.parse()).rejects.toThrow(/no file is open/);
   });
 
   it('serves the engine the same output as memory does', async () => {

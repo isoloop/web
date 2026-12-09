@@ -212,13 +212,9 @@ test('reports no error twice when the engine crashes just after reporting one', 
   expect(run.crashes).toBe(1);
 });
 
-test('tells the editor when another tab holds the file the engine writes', async ({ page }) => {
-  await page.goto('./');
-  await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
-    'data-engine',
-    'ready',
-  );
-  const id = await page.evaluate(() => {
+/** A fresh file id, from the page's `newFileId`. */
+const newId = (page: Page): Promise<string> =>
+  page.evaluate(() => {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
     const { topics } = Reflect.get(globalThis, 'editorE2E') as {
       topics: { newFileId: () => string };
@@ -226,8 +222,32 @@ test('tells the editor when another tab holds the file the engine writes', async
     return topics.newFileId();
   });
 
-  // A second tab of the same origin opens a writer on the output file this
-  // open will use; its lock refuses the engine's sync access handle.
+/** Publishes `text` on `file.opened` as the file `id`. */
+const openText = (page: Page, id: string, text: string): Promise<void> =>
+  page.evaluate(
+    ([fileId, body]) => {
+      type Kernel = { publish(topic: unknown, value: unknown): Promise<void> };
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
+      const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
+        kernel: Kernel;
+        topics: Record<string, unknown>;
+      };
+      const file = new File([body], `${fileId}.ndjson`);
+      void kernel.publish(topics['fileOpened'], {
+        id: fileId,
+        name: file.name,
+        size: file.size,
+        file,
+      });
+    },
+    [id, text] as const,
+  );
+
+/**
+ * Opens a second tab of the same origin that holds a writer on the output
+ * file of `id`; its lock refuses the engine's sync access handle on it.
+ */
+async function holdOutputInAnotherTab(page: Page, id: string): Promise<Page> {
   const other = await page.context().newPage();
   await other.goto('./');
   await other.evaluate(
@@ -241,25 +261,36 @@ test('tells the editor when another tab holds the file the engine writes', async
     },
     `${encodeURIComponent(id)}.ndjson`,
   );
+  return other;
+}
 
-  await page.evaluate((fileId) => {
-    type Kernel = { publish(topic: unknown, value: unknown): Promise<void> };
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
-    const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
-      kernel: Kernel;
-      topics: Record<string, unknown>;
-    };
-    const file = new File(['{"a":1}\n{"a":2}\n'], 'held.ndjson');
-    void kernel.publish(topics['fileOpened'], {
-      id: fileId,
-      name: file.name,
-      size: file.size,
-      file,
-    });
-  }, id);
+async function openEditor(page: Page) {
+  await page.goto('./');
+  await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
+    'data-engine',
+    'ready',
+  );
+  return page.locator('[data-surface="editor"] [data-part="editor"]');
+}
 
-  const editor = page.locator('[data-surface="editor"] [data-part="editor"]');
+test('tells the editor when another tab holds the file the engine writes', async ({ page }) => {
+  const editor = await openEditor(page);
+  const id = await newId(page);
+  const other = await holdOutputInAnotherTab(page, id);
+  await openText(page, id, '{"a":1}\n{"a":2}\n');
   await expect(editor.locator('output')).toHaveAttribute('data-blocked', 'open_elsewhere');
   await expect(editor.getByRole('alert')).toContainText('open in another tab');
+  await other.close();
+});
+
+test('opens the next file while another tab holds the last one’s output', async ({ page }) => {
+  const editor = await openEditor(page);
+  const first = await newId(page);
+  await openText(page, first, '{"a":1}\n{"a":2}\n');
+  await expect(editor.locator('output')).toHaveText('ready, 2 lines parsed');
+  const other = await holdOutputInAnotherTab(page, first);
+  await openText(page, await newId(page), '{"b":1}\n{"b":2}\n{"b":3}\n');
+  await expect(editor.locator('output')).toHaveText('ready, 3 lines parsed');
+  await expect(editor.locator('output')).not.toHaveAttribute('data-blocked');
   await other.close();
 });

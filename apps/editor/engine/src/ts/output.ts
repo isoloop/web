@@ -180,7 +180,9 @@ export async function createOpfsOutput(dir: OutputDirectory, name: string): Prom
     async close() {
       index.clear();
       size = 0;
-      await dir.removeEntry(name);
+      // Removing the file only tidies up: another tab may hold it, and the
+      // next file must open all the same. Files left here are removed later.
+      await dir.removeEntry(name).catch(() => {});
     },
   };
 }

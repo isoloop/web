@@ -303,8 +303,10 @@ export function createTsEngine(options: TsEngineOptions = {}): Engine {
     async open(next, from) {
       if (from && from.id !== next.id)
         throw new Error(`checkpoint is for ${from.id}, not ${next.id}`);
+      // No file is open until the new one's output store is: an open that
+      // fails leaves none, rather than a file with nowhere for its output.
+      input = undefined;
       await closeStore();
-      input = next;
       reader = newReader();
       index.clear();
       stats = new StatsCounter(from?.stats);
@@ -314,6 +316,7 @@ export function createTsEngine(options: TsEngineOptions = {}): Engine {
       resetOutput();
       store = await openOutput(next.id);
       stale = false;
+      input = next;
     },
 
     query(next) {
@@ -352,6 +355,9 @@ export function createTsEngine(options: TsEngineOptions = {}): Engine {
           // oxlint-disable-next-line eslint/no-await-in-loop -- a piece at a time, within the slice
           await readPiece(file, reader, file.blob.size);
           bytes = nextLine(file, reader);
+          // A line can end past this piece, or span several (\r\n across
+          // two pieces included): read on, slice by slice, until it ends.
+          if (!bytes && reader.next < file.blob.size) continue;
         }
         if (!bytes) {
           done = true;
