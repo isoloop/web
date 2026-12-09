@@ -154,7 +154,39 @@ describe('the editor topics', () => {
           false,
         );
       }
-      expect(valid(parseStats.schema, { ...statsWith('fields', {}), fields: [] })).toBe(false);
+      // The same range as `records` and `other`: safe integers only.
+      const top = Number.MAX_SAFE_INTEGER;
+      expect(valid(parseStats.schema, statsWith('fields', { a: top }))).toBe(true);
+      expect(valid(parseStats.schema, statsWith('fields', { a: top + 1 }))).toBe(false);
+      expect(valid(parseStats.schema, { ...statsWith('fields', {}), records: top + 1 })).toBe(
+        false,
+      );
+    });
+
+    it('and refuse a map that isn’t a plain object', () => {
+      const bad = [
+        [],
+        new Date(0),
+        new Map([['a', 1]]),
+        new Set(['a']),
+        /a/,
+        new Uint8Array([1, 2, 3]),
+        new Blob(['{}']),
+        new Error('a'),
+      ];
+      for (const map of ['byLevel', 'byService', 'fields'] as const) {
+        for (const value of bad) {
+          const stats = { ...statsWith(map, {}), [map]: value };
+          expect(valid(parseStats.schema, stats)).toBe(false);
+          expect(valid(parseCheckpoint.schema, { id: 'f1', offset: 0, line: 0, stats })).toBe(
+            false,
+          );
+        }
+        // No prototype is still a plain map.
+        const bare: Record<string, number> = { a: 1 };
+        Object.setPrototypeOf(bare, null);
+        expect(valid(parseStats.schema, statsWith(map, bare))).toBe(true);
+      }
     });
 
     it('and need the other counts', () => {

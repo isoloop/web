@@ -72,18 +72,22 @@ export const STATS_MAX_KEYS = 256;
 export const STATS_MAX_KEY_LENGTH = 64;
 
 const isCount = (value: unknown): boolean =>
-  typeof value === 'number' && Number.isInteger(value) && value >= 0;
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
 /**
  * A stats map: at most 256 keys of at most 64 UTF-16 code units, each to a
  * count, so the stats stay near 105 KiB. Checked by hand, not with
  * `z.record`: the bus keeps the schema's output, and `z.record` builds a new
  * object without a `"__proto__"` key, which is a key like any other here.
- * Zod's `max` would also count code points, not UTF-16 code units.
+ * Zod's `max` would also count code points, not UTF-16 code units. `z.custom`
+ * has no JSON Schema, which these topics don't need: no agent reads them.
  */
 const counts = z.custom<Record<string, number>>(
   (value) => {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+    if (typeof value !== 'object' || value === null) return false;
+    // A plain object only, as `z.record` took: not an array, a Date, a Map or a typed array.
+    const proto: unknown = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return false;
     const keys = Object.keys(value);
     return (
       keys.length <= STATS_MAX_KEYS &&

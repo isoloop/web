@@ -281,13 +281,15 @@ export function describeEngineConformance(name: string, create: () => Engine): v
       it('caps the stats maps, keeping keys in the order written', async () => {
         const k64 = 'a'.repeat(STATS_MAX_KEY_LENGTH);
         const k65 = 'b'.repeat(STATS_MAX_KEY_LENGTH + 1);
-        const f = Array.from({ length: 251 }, (_, i) => `f${i}`);
+        const f = Array.from({ length: 250 }, (_, i) => `f${i}`);
         const text = [
           // Keys of 64 code units are kept, of 65 never: level, and one field.
           JSON.stringify({ level: k65, service: k64, [k64]: 1, [k65]: 1 }),
           // A key like any other, though `counts["__proto__"] = 1` would set the prototype.
           '{"__proto__":1,"level":"__proto__","service":"__proto__"}',
-          // 251 more fields: 255 kept.
+          // Another, which `key in counts` or `counts[key] !== undefined` would take as already kept.
+          '{"constructor":1,"level":"constructor","service":"constructor"}',
+          // 250 more fields: 255 kept.
           JSON.stringify(Object.fromEntries(f.map((key) => [key, 1]))),
           // "b" is the 256th; "7", though Object.keys lists it first, and "c" aren't kept.
           '{"b":1,"7":2,"c":3,"level":"x"}',
@@ -298,16 +300,17 @@ export function describeEngineConformance(name: string, create: () => Engine): v
         const run = await runToDone(engine);
         // Computed keys, so ['__proto__'] is an own property here too.
         const want: ParseStats = {
-          records: 5,
+          records: 6,
           errors: 0,
           blank: 0,
-          byLevel: { ['__proto__']: 1, x: 1, y: 1 },
-          byService: { [k64]: 1, ['__proto__']: 1 },
+          byLevel: { ['__proto__']: 1, constructor: 1, x: 1, y: 1 },
+          byService: { [k64]: 1, ['__proto__']: 1, constructor: 1 },
           fields: {
-            level: 4,
-            service: 2,
+            level: 5,
+            service: 3,
             [k64]: 1,
             ['__proto__']: 1,
+            constructor: 1,
             ...Object.fromEntries(f.map((key) => [key, 1])),
             b: 1,
           },
@@ -315,7 +318,8 @@ export function describeEngineConformance(name: string, create: () => Engine): v
         };
         expect(run.last.stats).toEqual(want);
         for (const map of CAPPED)
-          expect(Object.hasOwn(run.last.stats[map], '__proto__'), map).toBe(true);
+          for (const key of ['__proto__', 'constructor'])
+            expect(Object.hasOwn(run.last.stats[map], key), `${map} ${key}`).toBe(true);
       });
 
       it('starts again on a second open', async () => {
