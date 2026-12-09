@@ -10,7 +10,7 @@ A change is done when all five hold:
 2. **A changeset** describes it for the app's changelog (`pnpm changeset`). An internal-only change (tests, CI, refactors nobody sees) takes the `no-changeset` label instead.
 3. **Docs** match it: the app's README, or `docs/` for repo-wide behaviour.
 4. **Site impact** closes the PR description: `none`, `update needed`, or `done in web#N`. Site-worthy means a new capability or a behaviour change users see, a new example or app, new or changed measurements, copy the change makes wrong, or a newly found limitation.
-5. **When Site impact is `update needed`,** run the `publish` skill in the same session, while the context is fresh.
+5. **When Site impact is `update needed`,** run the `publish` skill right away, while the context is fresh.
 
 ## Copy and claims
 
@@ -36,9 +36,3 @@ A change is done when all five hold:
 ## Look and build
 
 The design system, the site's build and the brand are in [ADR 0002](docs/adr/0002-site-build.md), [ADR 0003](docs/adr/0003-design-system.md) and [`docs/brand.md`](docs/brand.md). Pages run under `default-src 'self'`: scripts and styles as same-origin files, every request same-origin.
-
-## Handing over a task
-
-- **Work that needs judgement** stays with whoever holds the context of the decisions behind it: ADRs and other decisions, design, public API, generators and checks, changes across several packages, and anything that may contradict an ADR or a plan.
-- **A well-specified task with checks behind it** (a guide from a plan's task row, site plumbing, a mechanical fix) can be handed over with a brief. The brief names the task, the plan row, the files to read (this file, the docs rules, the skill it needs), the worktree, and what may be merged.
-- **Either way,** one PR per task, and the rest of this file applies as written.
