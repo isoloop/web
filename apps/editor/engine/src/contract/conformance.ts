@@ -11,10 +11,13 @@ import {
   MAX_SLICE_MS,
   PAGE_MAX_CHARS,
   PAGE_MAX_LINES,
+  STATS_MAX_KEY_LENGTH,
+  STATS_MAX_KEYS,
   type Checkpoint,
   type Engine,
   type EngineInput,
   type ParseError,
+  type ParseStats,
   type ParseStep,
 } from './engine.ts';
 import type { Expected } from './fixtures/expected.ts';
@@ -96,6 +99,20 @@ async function readAll(engine: Engine, of: 'input' | 'output'): Promise<string[]
     expect(page.from).toBe(lines.length);
     lines.push(...page.lines);
     if (page.lines.length === 0 || lines.length >= page.total) return lines;
+  }
+}
+
+const CAPPED = ['byLevel', 'byService', 'fields'] as const;
+
+/** Every stats map within its cap: at most 256 keys, none over 64 UTF-16 code units. */
+function expectWithinCap(stats: ParseStats): void {
+  for (const map of CAPPED) {
+    const keys = Object.keys(stats[map]);
+    expect(keys.length, map).toBeLessThanOrEqual(STATS_MAX_KEYS);
+    expect(
+      keys.filter((key) => key.length > STATS_MAX_KEY_LENGTH),
+      map,
+    ).toEqual([]);
   }
 }
 
@@ -261,6 +278,39 @@ export function describeEngineConformance(name: string, create: () => Engine): v
         await expect(engine.open(fileOf('other', SMALL_TEXT), last.checkpoint)).rejects.toThrow();
       });
 
+      it('caps the stats maps, keeping keys in the order written', async () => {
+        const k64 = 'a'.repeat(STATS_MAX_KEY_LENGTH);
+        const k65 = 'b'.repeat(STATS_MAX_KEY_LENGTH + 1);
+        const f = Array.from({ length: 252 }, (_, i) => `f${i}`);
+        const text = [
+          // Keys of 64 code units are kept, of 65 never: level, and one field.
+          JSON.stringify({ level: k65, service: k64, [k64]: 1, [k65]: 1 }),
+          // 252 more fields: 255 kept.
+          JSON.stringify(Object.fromEntries(f.map((key) => [key, 1]))),
+          // "b" is the 256th; "7", though Object.keys lists it first, and "c" aren't kept.
+          '{"b":1,"7":2,"c":3,"level":"x"}',
+          '{"7":1,"level":"y"}',
+        ].join('\n');
+        const engine = create();
+        await engine.open(fileOf('capped', text));
+        const run = await runToDone(engine);
+        expect(run.last.stats).toEqual({
+          records: 4,
+          errors: 0,
+          blank: 0,
+          byLevel: { x: 1, y: 1 },
+          byService: { [k64]: 1 },
+          fields: {
+            level: 3,
+            service: 1,
+            [k64]: 1,
+            ...Object.fromEntries(f.map((key) => [key, 1])),
+            b: 1,
+          },
+          other: { byLevel: 1, byService: 0, fields: 4 },
+        } satisfies ParseStats);
+      });
+
       it('starts again on a second open', async () => {
         const engine = create();
         await engine.open(fileOf('tail', '{"a":1}\n{"a":2}'));
@@ -297,6 +347,7 @@ export function describeEngineConformance(name: string, create: () => Engine): v
             lastLines = step.progress.lines;
           });
           expect(run.last.stats).toEqual(want?.stats);
+          expectWithinCap(run.last.stats);
           expect(run.errors).toEqual(want?.errors);
           expect(run.last.progress).toMatchObject({
             bytes: want?.bytes,
@@ -386,6 +437,13 @@ export function describeEngineConformance(name: string, create: () => Engine): v
           const { line } = checkpoint;
           expect(checkpoint.offset).toBeGreaterThan(0);
           expect(checkpoint.offset).toBeLessThan(want?.bytes ?? 0);
+          expectWithinCap(checkpoint.stats);
+          // A wide file crashes after every map is full, so the resume carries on past the cap.
+          if (fixture.wide)
+            for (const map of CAPPED) {
+              expect(Object.keys(checkpoint.stats[map]).length, map).toBe(STATS_MAX_KEYS);
+              expect(checkpoint.stats.other[map], map).toBeGreaterThan(0);
+            }
 
           // The restarted engine is a new one: nothing carries over but the
           // checkpoint, as when the isolate is restarted (decision 27).

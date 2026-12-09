@@ -66,13 +66,32 @@ export const parseProgress = topic('parse.progress.v1', {
 /** A `parse.progress` record's value, as readers get it: the engine's `ParseProgress`. */
 export type Progress = OutputOf<typeof parseProgress>;
 
+/** Most keys a stats map keeps: the engine's `STATS_MAX_KEYS`. */
+export const STATS_MAX_KEYS = 256;
+/** The longest key a stats map keeps, in UTF-16 code units: the engine's `STATS_MAX_KEY_LENGTH`. */
+export const STATS_MAX_KEY_LENGTH = 64;
+
+/** A stats map: at most 256 keys of at most 64 UTF-16 code units, so the stats stay near 105 KiB. */
+const counts = z
+  .record(
+    // Not `.max()`: Zod counts code points there, and the bus and the engines count UTF-16 units.
+    z.string().refine((key) => key.length <= STATS_MAX_KEY_LENGTH, {
+      message: `at most ${STATS_MAX_KEY_LENGTH} UTF-16 code units`,
+    }),
+    count,
+  )
+  .refine((map) => Object.keys(map).length <= STATS_MAX_KEYS, {
+    message: `at most ${STATS_MAX_KEYS} keys`,
+  });
+
 const stats = z.object({
   records: count,
   errors: count,
   blank: count,
-  byLevel: z.record(z.string(), count),
-  byService: z.record(z.string(), count),
-  fields: z.record(z.string(), count),
+  byLevel: counts,
+  byService: counts,
+  fields: counts,
+  other: z.object({ byLevel: count, byService: count, fields: count }),
 });
 
 /** The engine's `ParseStats`, keyless, the last one only. Changes thousands of times a second during a parse, so it's watched. */

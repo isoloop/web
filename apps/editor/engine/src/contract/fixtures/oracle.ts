@@ -2,8 +2,14 @@
 // decoded at once and split. It writes expected.json (write-expected.ts) and
 // gives the suite the input lines to compare pages with. Engines don't use it.
 
-import type { ParseError, ParseStats } from '../engine.ts';
+import {
+  STATS_MAX_KEY_LENGTH,
+  STATS_MAX_KEYS,
+  type ParseError,
+  type ParseStats,
+} from '../engine.ts';
 import { groupKey, groupLine, isJsonObject, matches, project, type QueryPlan } from '../plan.ts';
+import { keysInOrder } from '../source.ts';
 
 type JsonObject = Record<string, unknown>;
 
@@ -23,8 +29,15 @@ export interface Parsed {
   stats: ParseStats;
 }
 
-const bump = (counts: Record<string, number>, key: string): void => {
-  counts[key] = (counts[key] ?? 0) + 1;
+type Capped = 'byLevel' | 'byService' | 'fields';
+
+/** Counts `key` in `stats[map]` if the map keeps it, else in `stats.other[map]`. */
+const bump = (stats: ParseStats, map: Capped, key: string): void => {
+  const counts = stats[map];
+  if (Object.hasOwn(counts, key)) counts[key] = (counts[key] ?? 0) + 1;
+  else if (Object.keys(counts).length < STATS_MAX_KEYS && key.length <= STATS_MAX_KEY_LENGTH)
+    counts[key] = 1;
+  else stats.other[map] += 1;
 };
 
 export function parseAll(bytes: Uint8Array): Parsed {
@@ -40,6 +53,7 @@ export function parseAll(bytes: Uint8Array): Parsed {
       byLevel: {},
       byService: {},
       fields: {},
+      other: { byLevel: 0, byService: 0, fields: 0 },
     },
   };
   const { stats } = parsed;
@@ -64,9 +78,9 @@ export function parseAll(bytes: Uint8Array): Parsed {
     const record = value;
     parsed.records.push({ raw, value: record });
     stats.records += 1;
-    if (typeof record['level'] === 'string') bump(stats.byLevel, record['level']);
-    if (typeof record['service'] === 'string') bump(stats.byService, record['service']);
-    for (const key of Object.keys(record)) bump(stats.fields, key);
+    if (typeof record['level'] === 'string') bump(stats, 'byLevel', record['level']);
+    if (typeof record['service'] === 'string') bump(stats, 'byService', record['service']);
+    for (const key of keysInOrder(raw)) bump(stats, 'fields', key);
   });
   return parsed;
 }

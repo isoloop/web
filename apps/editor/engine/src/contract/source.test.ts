@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { sourceAt } from './source.ts';
+import { isJsonObject } from './plan.ts';
+import { keysInOrder, sourceAt } from './source.ts';
 
 describe('sourceAt', () => {
   it('gives numbers as written', () => {
@@ -29,5 +30,18 @@ describe('sourceAt', () => {
 
   it('takes the last of duplicate keys, as JSON.parse does', () => {
     expect(sourceAt('{"a":1,"a":2.0}', 'a')).toBe('2.0');
+  });
+});
+
+describe('keysInOrder', () => {
+  it('gives top-level keys as written, integer-like ones included, each once', () => {
+    const line = ' { "b" : {"x":1} , "7":[1,{"y":2}], "lo\\u0061d":"}", "b":2, "load":3 }';
+    const parsed: unknown = JSON.parse(line);
+    expect(isJsonObject(parsed) && Object.keys(parsed)).toEqual(['7', 'b', 'load']);
+    expect(keysInOrder(line)).toEqual(['b', '7', 'load']);
+  });
+
+  it('gives none for an empty object', () => {
+    expect(keysInOrder('{}')).toEqual([]);
   });
 });

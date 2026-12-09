@@ -10,11 +10,18 @@ export interface Fixture {
   seed: number;
   /** The file stops at the first line end at or past this many bytes. */
   bytes: number;
+  /**
+   * Hundreds of levels, services and top-level keys, some longer than 64
+   * characters and some integer-like, so every stats map passes its 256-key
+   * cap early in the file, well before the suite's crash at a quarter.
+   */
+  wide?: boolean;
 }
 
 export const FIXTURES: readonly Fixture[] = [
   { name: '1mb', seed: 1, bytes: 1_000_000 },
   { name: '10mb', seed: 10, bytes: 10_000_000 },
+  { name: 'wide-1mb', seed: 3, bytes: 1_000_000, wide: true },
 ];
 
 /** mulberry32: small, fast, and the same on every engine. */
@@ -62,7 +69,7 @@ const LOADS = ['1.0', '1.50', '1.5', '0.25', '2.5e3', '2500', '1E-2', '3.000'] a
 const STATUS_TEXT = ['500.0', '5e2', '5.0E2'] as const;
 
 /** The fixture's bytes. */
-export function generate({ seed, bytes }: Fixture): Uint8Array<ArrayBuffer> {
+export function generate({ seed, bytes, wide = false }: Fixture): Uint8Array<ArrayBuffer> {
   const next = random(seed);
   const pick = <T>(items: readonly T[]): T => {
     const item = items[Math.floor(next() * items.length)];
@@ -102,7 +109,20 @@ export function generate({ seed, bytes }: Fixture): Uint8Array<ArrayBuffer> {
         };
       if (next() < 0.4) record['user'] = { id: `u${Math.floor(next() * 5000)}` };
       if (next() < 0.1) record['trace'] = Math.floor(next() * 2 ** 32).toString(16);
+      // Only wide fixtures draw more numbers, so the others keep their bytes.
+      if (wide) {
+        // 64 or 65 characters: the first can be kept, the second never.
+        const long = (): string =>
+          `${'k'.repeat(60 + Math.floor(next() * 2))}${1000 + Math.floor(next() * 9000)}`;
+        if (next() < 0.5)
+          record['level'] = next() < 0.05 ? long() : `lvl-${Math.floor(next() * 600)}`;
+        if (next() < 0.5)
+          record['service'] = next() < 0.05 ? long() : `svc-${Math.floor(next() * 600)}`;
+        record[next() < 0.05 ? long() : `f${Math.floor(next() * 900)}`] = Math.floor(next() * 100);
+      }
       text = JSON.stringify(record);
+      // An integer-like key after the others: Object.keys would list it first.
+      if (wide && next() < 0.3) text = `${text.slice(0, -1)},"${Math.floor(next() * 900)}":true}`;
       // Number text JSON.stringify never writes, spliced in as written.
       if (next() < 0.3) text = `${text.slice(0, -1)},"load":${pick(LOADS)}}`;
       if (next() < 0.05)
