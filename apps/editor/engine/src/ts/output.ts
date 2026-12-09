@@ -1,0 +1,187 @@
+// Where the output of a plan without an aggregate goes (decisions 11 and 28):
+// a file in OPFS, written through a sync access handle opened only while it
+// reads or writes (decision 30), or memory where OPFS is missing, capped at
+// MEMORY_OUTPUT_MAX_BYTES. An aggregate's groups stay in the engine's memory.
+
+import { LineIndex } from './line-index.ts';
+import { pageOfBytes, pageOfStrings, type Lines } from './pages.ts';
+
+/** The most output kept in memory, as UTF-8 bytes (decision 28). */
+export const MEMORY_OUTPUT_MAX_BYTES = 60 * 1024 * 1024;
+
+/** The output lines of the current plan, appended in order. */
+export interface OutputStore {
+  /** Lines kept. 0 once `full`. */
+  readonly total: number;
+  /** Past its cap: what it held is dropped and appends are ignored until `clear`. */
+  readonly full: boolean;
+  append(lines: readonly string[]): Promise<void>;
+  page(from: number, count: number): Promise<Lines>;
+  /** Empties it for a new plan or file. */
+  clear(): Promise<void>;
+  /** Lets go of what it holds, the OPFS file included. */
+  close(): Promise<void>;
+}
+
+/** A string's length in UTF-8 bytes, without encoding it. */
+export function utf8Length(text: string): number {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        i += 1;
+      } else bytes += 3;
+    } else bytes += 3;
+  }
+  return bytes;
+}
+
+/** Output in memory, up to `maxBytes` of UTF-8 (a `\n` a line counted), then `full`. */
+export function createMemoryOutput(maxBytes = MEMORY_OUTPUT_MAX_BYTES): OutputStore {
+  let lines: string[] = [];
+  let bytes = 0;
+  let full = false;
+  return {
+    get total() {
+      return lines.length;
+    },
+    get full() {
+      return full;
+    },
+    async append(more) {
+      if (full) return;
+      for (const line of more) {
+        bytes += utf8Length(line) + 1;
+        if (bytes > maxBytes) {
+          full = true;
+          lines = [];
+          return;
+        }
+        lines.push(line);
+      }
+    },
+    async page(from, count) {
+      return pageOfStrings(from, count, lines.length, (index) => lines[index] ?? '');
+    },
+    async clear() {
+      lines = [];
+      bytes = 0;
+      full = false;
+    },
+    async close() {
+      lines = [];
+      bytes = 0;
+      full = false;
+    },
+  };
+}
+
+/** The part of `FileSystemSyncAccessHandle` the store uses. */
+export interface SyncHandle {
+  read(buffer: Uint8Array, options: { at: number }): number;
+  write(buffer: Uint8Array, options: { at: number }): number;
+  truncate(size: number): void;
+  flush(): void;
+  close(): void;
+}
+
+/** The part of `FileSystemFileHandle` the store uses: a sync access handle, in a worker only. */
+export interface SyncFile {
+  createSyncAccessHandle(): Promise<SyncHandle>;
+}
+
+/** The part of `FileSystemDirectoryHandle` the store uses. */
+export interface OutputDirectory {
+  getFileHandle(name: string, options: { create: boolean }): Promise<SyncFile>;
+  removeEntry(name: string): Promise<void>;
+}
+
+/**
+ * Output in the OPFS file `name` of `dir`. The sync access handle is opened
+ * for each append or page and closed after it, so another tab can open the
+ * file between two (decision 30).
+ */
+export async function createOpfsOutput(dir: OutputDirectory, name: string): Promise<OutputStore> {
+  const file = await dir.getFileHandle(name, { create: true });
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+  const index = new LineIndex();
+  let size = 0;
+
+  const withHandle = async <T>(use: (handle: SyncHandle) => T): Promise<T> => {
+    const handle = await file.createSyncAccessHandle();
+    try {
+      return use(handle);
+    } finally {
+      handle.close();
+    }
+  };
+
+  // A file left by an engine that crashed starts empty.
+  await withHandle((handle) => handle.truncate(0));
+
+  return {
+    get total() {
+      return index.length;
+    },
+    full: false,
+    async append(more) {
+      if (more.length === 0) return;
+      const parts = more.map((line) => encoder.encode(`${line}\n`));
+      const bytes = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+      const ends: number[] = [];
+      let at = 0;
+      for (const part of parts) {
+        bytes.set(part, at);
+        at += part.length;
+        ends.push(size + at);
+      }
+      // The index takes the lines only once they're written.
+      await withHandle((handle) => {
+        handle.write(bytes, { at: size });
+        handle.flush();
+      });
+      for (const end of ends) index.push(end);
+      size += bytes.length;
+    },
+    async page(from, count) {
+      if (from >= index.length) return { lines: [], cut: [] };
+      const handle = await file.createSyncAccessHandle();
+      try {
+        return await pageOfBytes(
+          {
+            read: async (start, end) => {
+              const buffer = new Uint8Array(end - start);
+              const read = handle.read(buffer, { at: start });
+              return buffer.subarray(0, read);
+            },
+            start: (line) => index.start(line),
+            end: (line) => index.end(line),
+            decode: (bytes) =>
+              decoder.decode(bytes.at(-1) === 0x0a ? bytes.subarray(0, -1) : bytes),
+          },
+          from,
+          count,
+          index.length,
+        );
+      } finally {
+        handle.close();
+      }
+    },
+    async clear() {
+      index.clear();
+      size = 0;
+      await withHandle((handle) => handle.truncate(0));
+    },
+    async close() {
+      index.clear();
+      size = 0;
+      await dir.removeEntry(name);
+    },
+  };
+}

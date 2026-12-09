@@ -4,7 +4,7 @@
 // that can't start says why: on the main thread the load rejects; as an
 // isolate the kernel retries it and then marks it `failed`.
 import type { IsolateManifest, KernelEvents } from '@isoloop/host';
-import type { EditorBus } from 'editor-contracts/bus';
+import { fromKernel, type EditorBus, type KernelBus } from 'editor-contracts/bus';
 import { EDITOR_GRANTS, ENGINE_GRANTS } from 'editor-contracts/grants';
 import type { MainThreadRemotes } from './main-thread.ts';
 import { POOLS, type Modes } from './mode.ts';
@@ -12,8 +12,12 @@ import type { RemoteName } from './remotes.ts';
 
 export type Stop = () => void;
 
-/** What the parts need of the kernel: spawning, its `failed` event, and the bus a main-thread part gets. */
-export type PartsKernel = EditorBus & {
+/**
+ * What the parts need of the kernel: spawning, its `failed` event, and the
+ * bus calls a main-thread part gets, through `fromKernel` (its `respond`
+ * answers nothing until the main-thread build wires `kernel.respond`, A7).
+ */
+export type PartsKernel = KernelBus & {
   spawn(manifest: IsolateManifest): { stop(): Promise<void> };
   on(event: 'isolate:failed', fn: (e: KernelEvents['isolate:failed']) => void): () => void;
 };
@@ -71,6 +75,7 @@ export function startParts(
 ): Stop {
   let stopped = false;
   const stops: Stop[] = [];
+  const bus = fromKernel(kernel);
   for (const part of PARTS) {
     const fail = (e: unknown): void => {
       if (!stopped) onFail(part, e);
@@ -94,7 +99,7 @@ export function startParts(
     } else {
       void loadOnMain(part, remotes)
         .then((mount) => {
-          if (!stopped) stops.push(mount(surface, kernel));
+          if (!stopped) stops.push(mount(surface, bus));
         })
         .catch(fail);
     }
