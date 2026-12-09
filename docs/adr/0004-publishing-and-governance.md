@@ -6,6 +6,7 @@
 - **Amended:** 2026-11-20, decision 6: the maintainer's approval gets its own label, `maintainer-approved`, apart from `steward-override` (see [the amendment](#amended-two-labels-for-the-maintainer-2026-11-20))
 - **Amended:** 2026-11-22, decision 6: the steward reviews search (see [the amendment](#amended-the-steward-reviews-search-2026-11-22)); Proposed
 - **Amended:** 2026-11-23, decision 1: `/changelog/` shows the library's public packages only, one section per package (see [the amendment](#amended-changelog-shows-the-librarys-packages-2026-11-23)); Proposed
+- **Amended:** 2026-12-08, decision 6: a sync of `main` into a library milestone branch passes the steward check without a review, and one with a resolved conflict is reviewed on the resolution only (see [the amendment](#amended-syncs-of-main-in-the-library-2026-12-08)); Proposed
 - **Answers:** how a shipped change reaches the changelogs and `isoloop.dev`, who checks it, and what keeps the site in order. Grilled 2026-11-17 (Q1–Q14, G1–G14). Covers `isoloop/isoloop` and `isoloop/web`.
 
 ## Context
@@ -135,6 +136,10 @@ After `0.1.0`, `/changelog/` was one 250 KB list: fourteen previews, every packa
 - **Only what an app imports.** Packages whose npm description starts with "Internal" (`codec`, `dom`, `protocol`) are left out. A package that ships a command is marked "CLI".
 - **Only changes.** Entries that only update dependencies are left out, and so is a release left with nothing.
 - **The apps aren't on it.** The site's and the examples' release notes stay in their own `CHANGELOG.md` and in the GitHub Release of each app tag, as the second row says.
+
+### Amended: syncs of main in the library (2026-12-08)
+
+A sync of `main` into a library milestone branch (the library's ADR 0029, decision 8) passes the steward check without a review: each change in it was reviewed on its own PR into `main`. The workflow tells a sync from git, never from a name, title or label. A sync with a resolved conflict is reviewed on the resolution only.
 
 ## Consequences
 
