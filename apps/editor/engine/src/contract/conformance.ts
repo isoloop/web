@@ -333,7 +333,7 @@ export function describeEngineConformance(name: string, create: () => Engine): v
         const text = [
           `{"${pair}":1,"${over}":1,"${escaped}":1,"level":"${pair}","service":"${escaped}"}`,
           `{"level":"${over}","service":"${over}"}`,
-          `{"level":"${escaped}"}`,
+          `{"level":"${escaped}","service":"${pair}"}`,
         ].join('\n');
         const engine = create();
         await engine.open(fileOf('lengths', text));
@@ -343,8 +343,8 @@ export function describeEngineConformance(name: string, create: () => Engine): v
           errors: 0,
           blank: 0,
           byLevel: { [pair]: 1, [a64]: 1 },
-          byService: { [a64]: 1 },
-          fields: { [pair]: 1, [a64]: 1, level: 3, service: 2 },
+          byService: { [a64]: 1, [pair]: 1 },
+          fields: { [pair]: 1, [a64]: 1, level: 3, service: 3 },
           other: { byLevel: 1, byService: 1, fields: 1 },
         } satisfies ParseStats);
       });
