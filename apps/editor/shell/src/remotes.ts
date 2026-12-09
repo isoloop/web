@@ -17,15 +17,22 @@ export const LOCAL_BASES: RemoteBases = {
   engine: `http://localhost:${PORTS.engine}/`,
 };
 
+/** `value` without surrounding spaces, or `fallback` when nothing is left. */
+const orLocal = (value: string | undefined, fallback: string): string => {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : fallback;
+};
+
 /**
  * Each remote's base: the one a build was pointed at (`VITE_EDITOR_REMOTE`,
- * `VITE_ENGINE_REMOTE`), or the local port when that is unset or empty.
+ * `VITE_ENGINE_REMOTE`), trimmed, or the local port when that is unset,
+ * empty or only spaces.
  */
 export const basesFrom = (
   set: Readonly<Partial<Record<RemoteName, string | undefined>>>,
 ): RemoteBases => ({
-  editor: set.editor ? set.editor : LOCAL_BASES.editor,
-  engine: set.engine ? set.engine : LOCAL_BASES.engine,
+  editor: orLocal(set.editor, LOCAL_BASES.editor),
+  engine: orLocal(set.engine, LOCAL_BASES.engine),
 });
 
 /** Each remote's `remoteEntry.js`. */

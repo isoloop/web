@@ -8,8 +8,8 @@ import { createEditorKernel } from './kernel.ts';
 import type { MainThreadRemotes } from './main-thread.ts';
 import { modesFrom } from './mode.ts';
 import { startParts } from './parts.ts';
-import { basesFrom, entriesOf } from './remotes.ts';
-import { Shell } from './Shell.tsx';
+import { basesFrom, entriesOf, type RemoteName } from './remotes.ts';
+import { Shell, type Failures } from './Shell.tsx';
 import '../../../../shared/booted.ts';
 
 const entries = entriesOf(
@@ -34,17 +34,19 @@ const mainThread = (): Promise<MainThreadRemotes> =>
     }));
 
 function App() {
-  const [failure, setFailure] = useState<string>();
+  const [failures, setFailures] = useState<Failures>({});
   // Starts both parts once the surface is in the page; the cleanup stops them.
+  // Each part keeps its own failure, so two failed parts both show.
   const onSurface = useCallback(
     (surface: HTMLElement) =>
-      startParts(kernel, modes, surface, mainThread, (part, e) => {
+      startParts(kernel, modes, surface, mainThread, (part: RemoteName, e: unknown) => {
         console.error(e);
-        setFailure(`The ${part} didn't start: ${e instanceof Error ? e.message : String(e)}`);
+        const message = `The ${part} didn't start: ${e instanceof Error ? e.message : String(e)}`;
+        setFailures((f) => ({ ...f, [part]: message }));
       }),
     [],
   );
-  return <Shell kernel={kernel} modes={modes} onSurface={onSurface} failure={failure} />;
+  return <Shell kernel={kernel} modes={modes} onSurface={onSurface} failures={failures} />;
 }
 
 const root = document.getElementById('root');

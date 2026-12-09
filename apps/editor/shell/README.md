@@ -23,7 +23,9 @@ Set by URL parameters, with a reload:
 
 Both default to `isolate`. As an isolate, a remote loads through the `mf:` source scheme (`src: 'mf:editor/Editor.isolate'`), in a pool of its own (`editor`, `engine`). On the main thread the shell loads `./X` with Module Federation's runtime and passes its kernel as the bus.
 
-A remote that can't start shows why in the status bar, wherever it runs. On the main thread that's the federation runtime's error. As an isolate, the kernel restarts it three times and then marks it `failed`, and the status bar shows the last crash's message.
+A remote that can't start shows why in the status bar, wherever it runs, one message per part. On the main thread that's the federation runtime's error. As an isolate, the kernel restarts it three times and then marks it `failed`, and the status bar shows the last crash's message.
+
+The shell spawns the isolates before `startParts` returns, and its stop never starts a main-thread part that loads afterwards, so an unmount and a remount right after leave one engine and one editor running.
 
 ## Shared Preact
 
@@ -45,7 +47,7 @@ pnpm e2e      # the smoke and start-failure specs on Chromium, Firefox and WebKi
 pnpm test     # unit tests
 ```
 
-`VITE_EDITOR_REMOTE` and `VITE_ENGINE_REMOTE` at build time point the shell at remotes served elsewhere (base URLs ending in `/`); the CSP follows them. Unset or empty, each falls back on its local port.
+`VITE_EDITOR_REMOTE` and `VITE_ENGINE_REMOTE` at build time point the shell at remotes served elsewhere (base URLs ending in `/`); the CSP follows them. Each is trimmed; unset, empty or only spaces, it falls back on its local port.
 
 ## Not yet
 

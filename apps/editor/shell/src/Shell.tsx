@@ -4,20 +4,25 @@ import type { Kernel } from '@isoloop/host';
 import { parseProgress, type Progress } from 'editor-contracts';
 import { useEffect, useRef, useState } from 'react';
 import { MF_CHANNEL } from './mf-channel.ts';
+import { PARTS } from './parts.ts';
 import type { Modes } from './mode.ts';
+import type { RemoteName } from './remotes.ts';
 
 const WHERE = { main: 'main thread', isolate: 'isolate' } as const;
+
+/** Why each part that failed to start didn't, by part. */
+export type Failures = Readonly<Partial<Record<RemoteName, string>>>;
 
 export type ShellProps = {
   kernel: Kernel;
   modes: Modes;
   /** Starts the parts, the editor into its surface, once it's in the page; returns the function that stops them. */
   onSurface: (surface: HTMLElement) => () => void;
-  /** Why a remote failed to start, if one did. */
-  failure: string | undefined;
+  /** Why each remote that failed to start didn't. */
+  failures: Failures;
 };
 
-export function Shell({ kernel, modes, onSurface, failure }: ShellProps) {
+export function Shell({ kernel, modes, onSurface, failures }: ShellProps) {
   const surface = useRef<HTMLDivElement>(null);
   const progress = useProgress(kernel);
   const mfMessages = useMfMessages();
@@ -42,7 +47,14 @@ export function Shell({ kernel, modes, onSurface, failure }: ShellProps) {
             ? 'Shared modules: one copy'
             : `${mfMessages.length} mf: messages`}
         </span>
-        {failure && <span data-failure>{failure}</span>}
+        {PARTS.map(
+          (part) =>
+            failures[part] && (
+              <span key={part} data-failure={part}>
+                {failures[part]}
+              </span>
+            ),
+        )}
       </footer>
     </>
   );

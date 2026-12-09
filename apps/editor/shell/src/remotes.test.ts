@@ -11,4 +11,12 @@ describe('basesFrom', () => {
     expect(basesFrom({})).toEqual(LOCAL_BASES);
     expect(basesFrom({ editor: undefined, engine: '' })).toEqual(LOCAL_BASES);
   });
+
+  it('falls back on the local port for a base of only spaces, and trims one around a URL', () => {
+    expect(basesFrom({ editor: '  ', engine: '\t\n' })).toEqual(LOCAL_BASES);
+    expect(basesFrom({ editor: ' https://editor.example/ ', engine: '' })).toEqual({
+      editor: 'https://editor.example/',
+      engine: LOCAL_BASES.engine,
+    });
+  });
 });

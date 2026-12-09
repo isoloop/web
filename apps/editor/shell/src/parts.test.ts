@@ -1,41 +1,47 @@
 import { readFileSync } from 'node:fs';
 import type { IsolateManifest, KernelEvents } from '@isoloop/host';
+import type { EditorBus } from 'editor-contracts/bus';
 import { EDITOR_GRANTS, ENGINE_GRANTS } from 'editor-contracts/grants';
 import { describe, expect, it, vi } from 'vitest';
 import type { MainThreadRemotes } from './main-thread.ts';
-import { modesFrom } from './mode.ts';
-import { startEditor, startEngine, startParts, type PartsKernel } from './parts.ts';
+import { modesFrom, type Modes } from './mode.ts';
+import { startParts, type PartsKernel, type Stop } from './parts.ts';
 import { PREACT_VERSION } from './preact.ts';
+import type { RemoteName } from './remotes.ts';
 
 type Failed = KernelEvents['isolate:failed'];
 
-const fakeKernel = (
-  opts: { failOnSpawn?: Failed; throwOnSpawn?: Error } = {},
-): {
-  kernel: PartsKernel;
-  spawned: IsolateManifest[];
-  stopped: string[];
-  listeners: Set<(e: Failed) => void>;
-  emit: (e: Failed) => void;
-} => {
+/**
+ * A kernel that keeps ids as `@isoloop/host` does: `stop` frees the id before
+ * it returns and throws for an unknown one, a handle's `stop` stops whatever
+ * isolate has its id now, and `spawn` throws at once for an id in use.
+ */
+const hostLikeKernel = (opts: { failOnSpawn?: Failed; throwOnSpawn?: Error } = {}) => {
+  const live = new Map<string, IsolateManifest>();
   const spawned: IsolateManifest[] = [];
   const stopped: string[] = [];
+  /** Every stop asked for, including one for an unknown id. */
+  const stopCalls: string[] = [];
   const listeners = new Set<(e: Failed) => void>();
   const emit = (e: Failed): void => {
     for (const fn of listeners) fn(e);
   };
+  const stop = (id: string): Promise<void> => {
+    stopCalls.push(id);
+    if (!live.has(id)) throw new Error(`Unknown isolate "${id}"`);
+    live.delete(id);
+    stopped.push(id);
+    return Promise.resolve();
+  };
   const kernel: PartsKernel = {
     spawn: (m) => {
       if (opts.throwOnSpawn) throw opts.throwOnSpawn;
+      if (live.has(m.id)) throw new Error(`Isolate "${m.id}" already exists`);
+      live.set(m.id, m);
       spawned.push(m);
       // As a kernel that marks the isolate failed before `spawn` returns.
       if (opts.failOnSpawn) emit(opts.failOnSpawn);
-      return {
-        stop: () => {
-          stopped.push(m.id);
-          return Promise.resolve();
-        },
-      };
+      return { stop: () => stop(m.id) };
     },
     on: (_event, fn) => {
       listeners.add(fn);
@@ -44,18 +50,61 @@ const fakeKernel = (
     publish: () => Promise.resolve(),
     watch: () => () => {},
   };
-  return { kernel, spawned, stopped, listeners, emit };
-};
-
-const noFailure = (e: Error): never => {
-  throw e;
+  return { kernel, live, spawned, stopped, stopCalls, listeners, emit };
 };
 
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in the parts only pass on
 const surface = {} as Element;
 
+const ISOLATES: Modes = { editor: 'isolate', engine: 'isolate' };
+const ON_MAIN: Modes = { editor: 'main', engine: 'main' };
+
 const noRemotes = (): Promise<MainThreadRemotes> =>
   Promise.reject(new Error('the main thread loads nothing for an isolate'));
+
+/** Main-thread remotes whose load waits for `settle`, and records what each part started on. */
+const slowRemotes = () => {
+  const started: { part: RemoteName; bus: EditorBus; surface?: Element }[] = [];
+  const stopped: RemoteName[] = [];
+  const pending: (() => void)[] = [];
+  const startOf =
+    (part: RemoteName): Stop =>
+    () => {
+      stopped.push(part);
+    };
+  const exposed: Record<string, unknown> = {
+    'engine/Engine': {
+      startEngine: (bus: EditorBus) => {
+        started.push({ part: 'engine', bus });
+        return startOf('engine');
+      },
+    },
+    'editor/Editor': {
+      mountEditor: (el: Element, bus: EditorBus) => {
+        started.push({ part: 'editor', bus, surface: el });
+        return startOf('editor');
+      },
+    },
+  };
+  const remotes = (): Promise<MainThreadRemotes> =>
+    Promise.resolve({
+      load: <T>(remote: string, expose: string): Promise<T> =>
+        new Promise<T>((resolve) => {
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as the federation runtime types it
+          pending.push(() => resolve(exposed[`${remote}/${expose}`] as T));
+        }),
+    });
+  /** Lets every load asked for so far finish. */
+  const settle = async (): Promise<void> => {
+    await vi.waitFor(() => expect(pending.length).toBeGreaterThan(0));
+    for (const done of pending.splice(0)) done();
+    await new Promise((r) => setTimeout(r, 0));
+  };
+  return { remotes, started, stopped, settle };
+};
+
+/** Lets queued promise callbacks run. */
+const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
 const field = (file: string, ...path: string[]): unknown =>
   path.reduce<unknown>(
@@ -78,10 +127,9 @@ describe('modesFrom', () => {
 });
 
 describe('the parts as isolates', () => {
-  it('load through mf:, each in its own remote’s pool, with its grants', async () => {
-    const { kernel, spawned } = fakeKernel();
-    await startEngine(kernel, 'isolate', noRemotes, noFailure);
-    await startEditor(kernel, 'isolate', surface, noRemotes, noFailure);
+  it('spawn through mf:, each in its own remote’s pool, with its grants, before startParts returns', () => {
+    const { kernel, spawned } = hostLikeKernel();
+    startParts(kernel, ISOLATES, surface, noRemotes, vi.fn());
     expect(spawned).toEqual([
       { id: 'engine', src: 'mf:engine/Engine.isolate', grants: ENGINE_GRANTS, pool: 'engine' },
       {
@@ -94,116 +142,85 @@ describe('the parts as isolates', () => {
     ]);
   });
 
-  it('report their own `failed` event, with the last crash’s message, and no other isolate’s', async () => {
-    const { kernel, emit } = fakeKernel();
-    const engine = vi.fn<(e: Error) => void>();
-    const editor = vi.fn<(e: Error) => void>();
-    await startEngine(kernel, 'isolate', noRemotes, engine);
-    await startEditor(kernel, 'isolate', surface, noRemotes, editor);
+  it('report their own `failed` event, with the last crash’s message, as their own part', () => {
+    const { kernel, emit } = hostLikeKernel();
+    const onFail = vi.fn();
+    startParts(kernel, ISOLATES, surface, noRemotes, onFail);
     emit({ id: 'engine', reason: 'error', message: 'remote "engine" unreachable', pool: 'engine' });
-    expect(engine).toHaveBeenCalledExactlyOnceWith(new Error('remote "engine" unreachable'));
-    expect(editor).not.toHaveBeenCalled();
+    expect(onFail).toHaveBeenCalledExactlyOnceWith(
+      'engine',
+      new Error('remote "engine" unreachable'),
+    );
   });
 
-  it('hear a failure the kernel reports before `spawn` returns', async () => {
-    const { kernel } = fakeKernel({
+  it('hear a failure the kernel reports before `spawn` returns', () => {
+    const { kernel } = hostLikeKernel({
       failOnSpawn: { id: 'engine', reason: 'spawn_failed', message: 'no worker' },
     });
-    const failed = vi.fn<(e: Error) => void>();
-    await startEngine(kernel, 'isolate', noRemotes, failed);
-    expect(failed).toHaveBeenCalledExactlyOnceWith(new Error('no worker'));
+    const onFail = vi.fn();
+    startParts(
+      kernel,
+      { editor: 'main', engine: 'isolate' },
+      surface,
+      slowRemotes().remotes,
+      onFail,
+    );
+    expect(onFail).toHaveBeenCalledExactlyOnceWith('engine', new Error('no worker'));
   });
 
-  it('stop the isolate and stop listening when stopped', async () => {
-    const { kernel, stopped, listeners, emit } = fakeKernel();
-    const failed = vi.fn<(e: Error) => void>();
-    const stop = await startEngine(kernel, 'isolate', noRemotes, failed);
+  it('listen while running, then stop both and stop listening when stopped', async () => {
+    const { kernel, live, stopped, listeners, emit } = hostLikeKernel();
+    const onFail = vi.fn();
+    const stop = startParts(kernel, ISOLATES, surface, noRemotes, onFail);
+    expect(listeners.size).toBe(2);
     stop();
-    expect(stopped).toEqual(['engine']);
+    expect(stopped).toEqual(['engine', 'editor']);
+    expect(live.size).toBe(0);
     expect(listeners.size).toBe(0);
     emit({ id: 'engine', reason: 'error', message: 'late' });
-    expect(failed).not.toHaveBeenCalled();
+    await flush();
+    expect(onFail).not.toHaveBeenCalled();
   });
 
-  it('stop listening when `spawn` throws, and reject with its error', async () => {
+  it('stop listening when `spawn` throws, and say why that part didn’t start', () => {
     const thrown = new Error('invalid_manifest');
-    const { kernel, listeners } = fakeKernel({ throwOnSpawn: thrown });
-    await expect(startEditor(kernel, 'isolate', surface, noRemotes, noFailure)).rejects.toBe(
-      thrown,
+    const { kernel, listeners } = hostLikeKernel({ throwOnSpawn: thrown });
+    const subscribed: number[] = [];
+    const on = kernel.on.bind(kernel);
+    kernel.on = (event, fn) => {
+      const off = on(event, fn);
+      subscribed.push(listeners.size);
+      return off;
+    };
+    const onFail = vi.fn();
+    startParts(
+      kernel,
+      { editor: 'main', engine: 'isolate' },
+      surface,
+      slowRemotes().remotes,
+      onFail,
     );
+    expect(subscribed).toEqual([1]);
     expect(listeners.size).toBe(0);
+    expect(onFail).toHaveBeenCalledExactlyOnceWith('engine', thrown);
   });
 });
 
 describe('the parts on the main thread', () => {
-  it('load ./Engine and ./Editor and give them the kernel as their bus', async () => {
-    const { kernel, spawned } = fakeKernel();
-    const start = vi.fn(() => () => {});
-    const mount = vi.fn(() => () => {});
-    const exposed: Record<string, unknown> = {
-      'engine/Engine': { startEngine: start },
-      'editor/Editor': { mountEditor: mount },
-    };
-    const remotes = async (): Promise<MainThreadRemotes> => ({
-      load: <T>(remote: string, expose: string): Promise<T> =>
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as the federation runtime types it
-        Promise.resolve(exposed[`${remote}/${expose}`] as T),
-    });
-    await startEngine(kernel, 'main', remotes, noFailure);
-    await startEditor(kernel, 'main', surface, remotes, noFailure);
+  it('load ./Engine and ./Editor and start them with the kernel as their bus', async () => {
+    const { kernel, spawned } = hostLikeKernel();
+    const main = slowRemotes();
+    startParts(kernel, ON_MAIN, surface, main.remotes, vi.fn());
+    await main.settle();
     expect(spawned).toEqual([]);
-    expect(start).toHaveBeenCalledWith(kernel);
-    expect(mount).toHaveBeenCalledWith(surface, kernel);
+    expect(main.started).toEqual([
+      { part: 'engine', bus: kernel },
+      { part: 'editor', bus: kernel, surface },
+    ]);
   });
 
-  it('reject when the remote doesn’t load, so the shell can say why', async () => {
-    const { kernel } = fakeKernel();
-    const unreachable = new Error('remote "engine" unreachable');
-    const remotes = async (): Promise<MainThreadRemotes> => ({
-      load: () => Promise.reject(unreachable),
-    });
-    await expect(startEngine(kernel, 'main', remotes, noFailure)).rejects.toBe(unreachable);
-  });
-});
-
-describe('both parts, as the shell starts them', () => {
-  it('stop both isolates, and hear no failure after', async () => {
-    const { kernel, stopped, emit } = fakeKernel();
-    const onFail = vi.fn();
-    const stop = startParts(kernel, modesFrom(new URLSearchParams('')), surface, noRemotes, onFail);
-    stop();
-    await vi.waitFor(() => expect(stopped.toSorted()).toEqual(['editor', 'engine']));
-    emit({ id: 'engine', reason: 'error', message: 'late' });
-    expect(onFail).not.toHaveBeenCalled();
-  });
-
-  it('stop a main-thread part that was still loading, once it has loaded', async () => {
-    const { kernel } = fakeKernel();
-    const unmount = vi.fn();
-    const loading: { resolve?: (remotes: MainThreadRemotes) => void } = {};
-    const remotes = (): Promise<MainThreadRemotes> =>
-      new Promise((resolve) => {
-        loading.resolve = resolve;
-      });
-    const stop = startParts(
-      kernel,
-      { editor: 'main', engine: 'isolate' },
-      surface,
-      remotes,
-      vi.fn(),
-    );
-    stop();
-    expect(unmount).not.toHaveBeenCalled();
-    loading.resolve?.({
-      load: <T>(): Promise<T> =>
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as the federation runtime types it
-        Promise.resolve({ mountEditor: () => unmount } as T),
-    });
-    await vi.waitFor(() => expect(unmount).toHaveBeenCalledOnce());
-  });
-
-  it('say which part didn’t start, in either mode', async () => {
-    const { kernel, emit } = fakeKernel();
+  it('say which part didn’t load, so the shell can say why', async () => {
+    const { kernel } = hostLikeKernel();
     const onFail = vi.fn();
     const unreachable = new Error('remote "editor" unreachable');
     startParts(
@@ -213,10 +230,66 @@ describe('both parts, as the shell starts them', () => {
       async () => ({ load: () => Promise.reject(unreachable) }),
       onFail,
     );
-    emit({ id: 'engine', reason: 'error', message: 'not an ES module entry' });
-    await vi.waitFor(() => expect(onFail).toHaveBeenCalledTimes(2));
-    expect(onFail).toHaveBeenCalledWith('engine', new Error('not an ES module entry'));
+    await vi.waitFor(() => expect(onFail).toHaveBeenCalledOnce());
     expect(onFail).toHaveBeenCalledWith('editor', unreachable);
+  });
+
+  it('never start a part that loads after the stop', async () => {
+    const { kernel } = hostLikeKernel();
+    const main = slowRemotes();
+    const stop = startParts(kernel, ON_MAIN, surface, main.remotes, vi.fn());
+    stop();
+    await main.settle();
+    expect(main.started).toEqual([]);
+  });
+});
+
+describe('a stop and a start right after, as React’s StrictMode runs an effect', () => {
+  it('leave both isolates running, with no failure', async () => {
+    const { kernel, live, spawned } = hostLikeKernel();
+    const onFail = vi.fn();
+    const first = startParts(kernel, ISOLATES, surface, noRemotes, onFail);
+    first();
+    startParts(kernel, ISOLATES, surface, noRemotes, onFail);
+    await flush();
+    expect(spawned.map((m) => m.id)).toEqual(['engine', 'editor', 'engine', 'editor']);
+    expect([...live.keys()]).toEqual(['engine', 'editor']);
+    expect(onFail).not.toHaveBeenCalled();
+  });
+
+  it('leave one editor and one engine on the main thread, from the second start', async () => {
+    const { kernel } = hostLikeKernel();
+    const main = slowRemotes();
+    const onFail = vi.fn();
+    const first = startParts(kernel, ON_MAIN, surface, main.remotes, onFail);
+    first();
+    startParts(kernel, ON_MAIN, surface, main.remotes, onFail);
+    await main.settle();
+    expect(main.started.map((s) => s.part)).toEqual(['engine', 'editor']);
+    expect(main.stopped).toEqual([]);
+    expect(onFail).not.toHaveBeenCalled();
+  });
+});
+
+describe('stopping twice', () => {
+  it('stops each isolate once', async () => {
+    const { kernel, stopped, stopCalls } = hostLikeKernel();
+    const stop = startParts(kernel, ISOLATES, surface, noRemotes, vi.fn());
+    stop();
+    expect(() => stop()).not.toThrow();
+    await flush();
+    expect(stopCalls).toEqual(['engine', 'editor']);
+    expect(stopped).toEqual(['engine', 'editor']);
+  });
+
+  it('stops each main-thread part once', async () => {
+    const { kernel } = hostLikeKernel();
+    const main = slowRemotes();
+    const stop = startParts(kernel, ON_MAIN, surface, main.remotes, vi.fn());
+    await main.settle();
+    stop();
+    stop();
+    expect(main.stopped).toEqual(['engine', 'editor']);
   });
 });
 

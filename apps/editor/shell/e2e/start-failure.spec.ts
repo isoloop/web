@@ -64,7 +64,8 @@ for (const part of PARTS)
         const other = part === 'engine' ? 'editor' : 'engine';
         await page.goto(`./?${part}=${mode}&${other}=isolate`);
 
-        const failure = page.getByRole('status').locator('[data-failure]');
+        const failures = page.getByRole('status').locator('[data-failure]');
+        const failure = page.getByRole('status').locator(`[data-failure="${part}"]`);
         // As an isolate: a crash, three restarts with backoff (about 1.75 s), then `failed`.
         await expect(failure).toHaveText(new RegExp(`^The ${part} didn't start: \\S`), {
           timeout: 30_000,
@@ -82,5 +83,29 @@ for (const part of PARTS)
             'ready',
           );
         await expect(failure).toHaveText(new RegExp(`^The ${part} didn't start: `));
+        await expect(failures).toHaveCount(1);
       });
     }
+
+for (const mode of MODES)
+  test(`both parts on the ${mode === 'main' ? 'main thread' : 'isolate'}, both unreachable, show both failures`, async ({
+    context,
+    page,
+  }) => {
+    const caught = await Promise.all(
+      PARTS.map((part) => breakRemote(context, part, 'unreachable')),
+    );
+    await page.goto(`./?editor=${mode}&engine=${mode}`);
+
+    const status = page.getByRole('status');
+    await Promise.all(
+      PARTS.map((part) =>
+        expect(status.locator(`[data-failure="${part}"]`)).toHaveText(
+          new RegExp(`^The ${part} didn't start: .*${SAYS[mode].unreachable.source}`),
+          { timeout: 30_000 },
+        ),
+      ),
+    );
+    await expect(status.locator('[data-failure]')).toHaveCount(2);
+    for (const count of caught) expect(count()).toBeGreaterThan(0);
+  });
