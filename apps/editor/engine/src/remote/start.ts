@@ -10,8 +10,9 @@
 //   of the parse, opens the file again from it.
 // - The parse runs in slices of at most 10 ms, one engine call at a time,
 //   so a `results.page` request waits at most a slice (decision 26).
-// - Progress, stats and the checkpoint are published at most every
-//   PUBLISH_EVERY_MS, and once more when the parse is done; errors as found.
+// - Errors, progress, stats and the checkpoint go out together, at most
+//   every PUBLISH_EVERY_MS (sooner past ERRORS_PER_FLUSH errors), and once
+//   more when the parse is done.
 import {
   CURRENT,
   fileOpened,
@@ -24,7 +25,14 @@ import {
   type Progress,
 } from 'editor-contracts';
 import type { EditorBus } from 'editor-contracts/bus';
-import type { Checkpoint, Engine, Page, PageRequest, ParseStep } from '../contract/engine.ts';
+import type {
+  Checkpoint,
+  Engine,
+  Page,
+  PageRequest,
+  ParseError,
+  ParseStep,
+} from '../contract/engine.ts';
 import type { QueryPlan } from '../contract/plan.ts';
 import {
   createMemoryOutput,
@@ -36,8 +44,8 @@ import { createTsEngine } from '../ts/ts-engine.ts';
 
 /** How often progress, stats and the checkpoint go out during a parse. */
 export const PUBLISH_EVERY_MS = 100;
-/** Errors published at once, so the bus never has too many calls waiting. */
-const ERRORS_AT_ONCE = 100;
+/** Most errors in one flush, so the bus never has 1,000 calls waiting (it refuses more). */
+const ERRORS_PER_FLUSH = 500;
 /** Where the output files go in OPFS, apart from the bus's `isoloop/` (decision 29). */
 const OUTPUT_DIR = ['editor', 'output'] as const;
 
@@ -162,18 +170,31 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
   /** The newest checkpoint read from the bus for each file id. */
   const saved = new Map<string, Checkpoint>();
 
-  const publishErrors = async (step: ParseStep): Promise<void> => {
-    for (let i = 0; i < step.errors.length; i += ERRORS_AT_ONCE)
-      // oxlint-disable-next-line eslint/no-await-in-loop -- a batch at a time, so the bus never has too many calls waiting
-      await Promise.all(
-        step.errors.slice(i, i + ERRORS_AT_ONCE).map((error) => bus.publish(parseErrors, error)),
-      );
-  };
+  /** Errors found since the last flush: they go out with the checkpoint past them. */
+  let held: ParseError[] = [];
+  let lastFlush = -Infinity;
 
-  let lastPublish = -Infinity;
-  const publishState = async (step: ParseStep): Promise<void> => {
-    lastPublish = performance.now();
+  /**
+   * Sends the held errors, then progress, stats and the checkpoint. The last
+   * errors and the state are handed to the bus in one go, with no await
+   * between, and a crash ends a worker between two tasks, so a restarted
+   * engine doesn't resume from a checkpoint older than an error on the bus.
+   * Past ERRORS_PER_FLUSH errors, the earlier ones go out first, a batch at
+   * a time, so the bus never has 1,000 calls waiting; a crash between two
+   * batches reports those errors again after the restart.
+   */
+  const flush = async (step: ParseStep): Promise<void> => {
+    lastFlush = performance.now();
+    const errors = held;
+    held = [];
+    const publish = (some: ParseError[]): Promise<void>[] =>
+      some.map((error) => bus.publish(parseErrors, error));
+    let from = 0;
+    for (; errors.length - from > ERRORS_PER_FLUSH; from += ERRORS_PER_FLUSH)
+      // oxlint-disable-next-line eslint/no-await-in-loop -- a batch at a time
+      await Promise.all(publish(errors.slice(from, from + ERRORS_PER_FLUSH)));
     await Promise.all([
+      ...publish(errors.slice(from)),
       bus.publish(parseProgress, step.progress),
       bus.publish(parseStats, step.stats),
       bus.publish(parseCheckpoint, step.checkpoint, { key: CURRENT }),
@@ -192,9 +213,13 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
         const step = await run(() => engine.parse());
         if (!current()) return;
         at = step.checkpoint;
-        await publishErrors(step);
-        if (step.done || performance.now() - lastPublish >= publishEveryMs)
-          await publishState(step);
+        held.push(...step.errors);
+        if (
+          step.done ||
+          held.length >= ERRORS_PER_FLUSH ||
+          performance.now() - lastFlush >= publishEveryMs
+        )
+          await flush(step);
         if (step.done) return;
         // Lets the bus deliver: a request, a new plan or a new file.
         await new Promise((resolve) => setTimeout(resolve, 0));
@@ -219,6 +244,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     const mine = generation;
     ready = false;
     parsing = false;
+    held = [];
     const from = saved.get(file.id);
     at = from;
     void run(async () => {

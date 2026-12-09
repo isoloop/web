@@ -51,8 +51,14 @@ type Topic<T> = {
 };
 type Sub = { fn: (r: Record_) => void | Promise<void>; late: number };
 
-/** A bus in memory. `lateFor` delays a topic's delivery to new subscribers by that many ms. */
+/**
+ * A bus in memory. `lateFor` delays a topic's delivery to new subscribers by
+ * that many ms. Each publish settles on a later task, and `maxWaiting` is the
+ * most that were waiting at once: the real bus refuses past 1,000.
+ */
 function memoryBus(lateFor: Record<string, number> = {}) {
+  let waiting = 0;
+  let maxWaiting = 0;
   const logs = new Map<string, Record_[]>();
   const subs = new Map<string, Set<Sub>>();
   const responders = new Map<string, (value: unknown, info: RespondInfo) => unknown>();
@@ -79,6 +85,10 @@ function memoryBus(lateFor: Record<string, number> = {}) {
       logs.set(topic.name, [...(logs.get(topic.name) ?? []), record]);
       for (const watcher of watchers) watcher(topic.name, record.value);
       for (const sub of subs.get(topic.name) ?? []) void sub.fn(record);
+      waiting += 1;
+      maxWaiting = Math.max(maxWaiting, waiting);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      waiting -= 1;
     },
     subscribe(topic, fn, opts) {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the records are the topic's
@@ -116,7 +126,16 @@ function memoryBus(lateFor: Record<string, number> = {}) {
     watchers.push(fn);
   };
 
-  return { bus, logs, values, request, onPublish };
+  return {
+    bus,
+    logs,
+    values,
+    request,
+    onPublish,
+    get maxWaiting() {
+      return maxWaiting;
+    },
+  };
 }
 
 const lastOf = <T>(items: T[]): T => items.at(-1) ?? expect.fail('nothing published');
@@ -246,6 +265,45 @@ describe('startEngine', () => {
     expect(errorsBefore).toBeGreaterThan(0);
     const progress: ParseProgress = lastOf(values(parseProgress));
     expect(progress.reparsedBytes).toBe(crashedAt.offset);
+  });
+
+  it('reports no error twice after a crash between two publishes of the state', async () => {
+    const { bus, values, onPublish } = memoryBus();
+    // The default interval: errors are found every slice, the checkpoint goes out every 100 ms.
+    const stop = startEngine(bus);
+    let crashed = false;
+    onPublish((name, value) => {
+      if (crashed || name !== parseErrors.name) return;
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the errors topic's value
+      const { line } = value as ParseError;
+      // An error past the last checkpoint on the bus: a crash now loses that checkpoint's lead.
+      if (line <= (values(parseCheckpoint).at(-1)?.line ?? Infinity)) return;
+      crashed = true;
+      stop();
+    });
+    await bus.publish(fileOpened, opened);
+    await vi.waitFor(() => expect(crashed).toBe(true));
+
+    stops.push(startEngine(bus));
+    await parsed(() => values(parseCheckpoint));
+    expect(values(parseErrors)).toEqual(want.errors);
+  });
+
+  it("keeps fewer than 1,000 publishes waiting on a file of lines that aren't JSON", async () => {
+    const fake = memoryBus();
+    stops.push(startEngine(fake.bus));
+    // A plain-text log: every line an `invalid_json` error, thousands a slice.
+    const lines = 20_000;
+    const text = Array.from({ length: lines }, (_, i) => `line ${i + 1} of a plain-text log`);
+    const file = new Blob([`${text.join('\n')}\n`]);
+    await fake.bus.publish(fileOpened, { id: 'text', name: 'text.log', size: file.size, file });
+    await vi.waitFor(() => expect(fake.values(parseCheckpoint).at(-1)?.offset).toBe(file.size), {
+      timeout: 20_000,
+    });
+    expect(fake.values(parseErrors)).toEqual(
+      Array.from({ length: lines }, (_, i) => ({ line: i + 1, reason: 'invalid_json' })),
+    );
+    expect(fake.maxWaiting).toBeLessThan(1_000);
   });
 
   it('opens the file again from a checkpoint that arrives after it', async () => {

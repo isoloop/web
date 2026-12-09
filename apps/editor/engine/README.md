@@ -59,7 +59,7 @@ pnpm fixtures:expected
 
 - `parse.checkpoint`, `query` and `file.opened` are read from `earliest`, in that order, so a restarted engine gets its checkpoint, the plan and the file back from the bus and resumes. An isolate's subscriptions share one port, which delivers in order. A checkpoint for the open file that arrives later, ahead of the parse, opens the file again from it; one for another file is dropped. A file published with `path` is read from OPFS.
 - It parses in slices of at most 10 ms, one engine call at a time, so a `results.page` request waits at most a slice.
-- `parse.progress`, `parse.stats` and `parse.checkpoint` (key `current`) go out at most every 100 ms and once more when the parse is done; `parse.errors` as they're found, 100 at a time.
+- `parse.errors`, then `parse.progress`, `parse.stats` and `parse.checkpoint` (key `current`) go out together, at most every 100 ms, sooner once 500 errors are waiting, and once more when the parse is done. The errors go out with the checkpoint past them, handed to the bus in one task, so an engine that crashes and resumes from the checkpoint on the bus reports none of them again. Past 500 errors in one slice, as in a plain-text log where every line is `invalid_json`, the earlier ones go out first, 500 at a time, so the bus never has 1,000 calls waiting; a crash between two of those batches reports their errors again.
 - It answers `results.page` with `EditorBus.respond`. A request before a file is open gets an empty page.
 - At start it publishes an empty `parse.progress`, so the page knows the engine is up. A restarted engine does it too; its first step then publishes the checkpoint's progress again.
 

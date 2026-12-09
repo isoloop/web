@@ -23,16 +23,16 @@ type Run = {
  * Opens the editor, makes an NDJSON file of about 20 MB in the page, publishes
  * it on `file.opened`, and records the engine's checkpoints, progress and
  * errors. `crashAt` lists the checkpoints (by count, from 1) after which the
- * engine's worker is killed, as a crash.
+ * engine's worker is killed, as a crash; `crashOnError` the error, by count.
  */
-async function openAndParse(page: Page, crashAt: number[]): Promise<void> {
+async function openAndParse(page: Page, crashAt: number[], crashOnError?: number): Promise<void> {
   await page.goto('./');
   await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
     'data-engine',
     'ready',
   );
   await page.evaluate(
-    ({ lines, badEvery, crashAfter }) => {
+    ({ lines, badEvery, crashAfter, killOnError }) => {
       type Kernel = {
         publish(topic: unknown, value: unknown, opts?: { key?: string }): Promise<void>;
         subscribe(
@@ -82,7 +82,13 @@ async function openAndParse(page: Page, crashAt: number[]): Promise<void> {
       });
       kernel.subscribe(
         topics['parseErrors'],
-        (r: { value: { line: number } }) => run.errors.push(r.value.line),
+        (r: { value: { line: number } }) => {
+          run.errors.push(r.value.line);
+          if (run.errors.length === killOnError) {
+            run.crashes += 1;
+            void kernel.inspect().kill('engine');
+          }
+        },
         { from: 'earliest' },
       );
       void kernel.publish(topics['fileOpened'], {
@@ -92,7 +98,7 @@ async function openAndParse(page: Page, crashAt: number[]): Promise<void> {
         file,
       });
     },
-    { lines: LINES, badEvery: BAD_EVERY, crashAfter: crashAt },
+    { lines: LINES, badEvery: BAD_EVERY, crashAfter: crashAt, killOnError: crashOnError },
   );
 }
 
@@ -195,4 +201,12 @@ test('never moves the checkpoint back after two crashes in a row', async ({ page
   const run = await expectParsed(page);
   expect(run.crashes).toBe(2);
   expect(run.progress.at(-1)?.reparsedBytes).toBeGreaterThan(0);
+});
+
+test('reports no error twice when the engine crashes just after reporting one', async ({
+  page,
+}) => {
+  await openAndParse(page, [], 30);
+  const run = await expectParsed(page);
+  expect(run.crashes).toBe(1);
 });
