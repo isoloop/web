@@ -56,6 +56,10 @@ describe('the editor topics', () => {
     expect(valid(fileOpened.schema, { ...base, path: 'editor/logs.ndjson' })).toBe(true);
     expect(valid(fileOpened.schema, base)).toBe(false);
     expect(valid(fileOpened.schema, { ...base, file: '{}' })).toBe(false);
+    expect(
+      valid(fileOpened.schema, { ...base, file: new Blob(['{}\n']), path: 'editor/logs.ndjson' }),
+    ).toBe(false);
+    expect(valid(fileOpened.schema, { ...base, path: 'editor/logs.ndjson', bytes: 3 })).toBe(false);
   });
 
   it('keep the last file only, in memory', () => {

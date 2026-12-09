@@ -22,9 +22,10 @@ const opened = { id: fileId, name: z.string(), size: count };
  * restarted engine reads it again from `earliest` (decision 27).
  */
 export const fileOpened = topic('file.opened.v1', {
+  // Strict, so a record with both `file` and `path`, or any other key, is refused.
   schema: z.union([
-    z.object({ ...opened, file: z.instanceof(Blob) }),
-    z.object({ ...opened, path: z.string().min(1) }),
+    z.strictObject({ ...opened, file: z.instanceof(Blob) }),
+    z.strictObject({ ...opened, path: z.string().min(1) }),
   ]),
   retention: { kind: 'last-n', n: 1 },
 });
