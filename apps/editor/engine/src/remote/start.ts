@@ -66,6 +66,15 @@ export interface StartOptions {
 
 const EMPTY_PROGRESS: Progress = { bytes: 0, lines: 0, ms: 0, reparsedBytes: 0 };
 
+/**
+ * Whether opening a file failed because another tab holds it (decision 30):
+ * `NoModificationAllowedError` on Chromium and Firefox, `InvalidStateError`
+ * on WebKit.
+ */
+const isOpenElsewhere = (e: unknown): boolean =>
+  e instanceof DOMException &&
+  (e.name === 'NoModificationAllowedError' || e.name === 'InvalidStateError');
+
 /** The OPFS directory for output, or undefined where a sync access handle can't be had. */
 async function outputDirectory(): Promise<FileSystemDirectoryHandle | undefined> {
   const syncHandles =
@@ -167,6 +176,8 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
   let parsing = false;
   /** The newest checkpoint of the open file: the engine's own, or one read from the bus. */
   let at: Checkpoint | undefined;
+  /** The progress last published for the open file. */
+  let shown: Progress = EMPTY_PROGRESS;
   /** The newest checkpoint read from the bus for each file id. */
   const saved = new Map<string, Checkpoint>();
 
@@ -195,10 +206,22 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
       await Promise.all(publish(errors.slice(from, from + ERRORS_PER_FLUSH)));
     await Promise.all([
       ...publish(errors.slice(from)),
-      bus.publish(parseProgress, step.progress),
+      bus.publish(parseProgress, (shown = step.progress)),
       bus.publish(parseStats, step.stats),
       bus.publish(parseCheckpoint, step.checkpoint, { key: CURRENT }),
     ]);
+  };
+
+  /**
+   * The parse of open number `mine` stopped on `e`. When another tab holds a
+   * file, the progress it had goes out again with `blocked`, and the engine
+   * waits for the next file; the page offers what to do (decision 30).
+   */
+  const stoppedBy = (e: unknown, mine: number): void => {
+    console.error(`The engine stopped on ${opened?.name ?? 'a file'}:`, e);
+    if (stopped || mine !== generation || !isOpenElsewhere(e)) return;
+    ready = false;
+    void bus.publish(parseProgress, { ...shown, blocked: 'open_elsewhere' });
   };
 
   const loop = async (mine: number): Promise<void> => {
@@ -226,7 +249,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
       }
       /* oxlint-enable eslint/no-await-in-loop */
     } catch (e) {
-      console.error('The engine stopped parsing:', e);
+      stoppedBy(e, mine);
     } finally {
       if (mine === generation) parsing = false;
     }
@@ -246,6 +269,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     parsing = false;
     held = [];
     const from = saved.get(file.id);
+    shown = from ? { ...EMPTY_PROGRESS, bytes: from.offset, lines: from.line } : EMPTY_PROGRESS;
     at = from;
     void run(async () => {
       if (mine !== generation) return;
@@ -257,7 +281,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
         ready = true;
         parseAgain();
       })
-      .catch((e: unknown) => console.error(`The engine couldn't open ${file.name}:`, e));
+      .catch((e: unknown) => stoppedBy(e, mine));
   };
 
   const offs = [

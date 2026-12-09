@@ -1,3 +1,4 @@
+import type { ReplyOutputOf } from '@isoloop/bus';
 import type { TypedRecord } from '@isoloop/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { fromIsolateBus, fromKernel, type IsolateBus, type RespondInfo } from './bus.ts';
@@ -38,7 +39,8 @@ function fakeIsolateBus() {
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-const page = (from: number) => ({ of: 'input' as const, from, lines: [], cut: [], total: 0 });
+type Reply = ReplyOutputOf<typeof resultsPage>;
+const page = (from: number): Reply => ({ of: 'input', from, lines: [], cut: [], total: 0 });
 
 describe('fromIsolateBus', () => {
   it('answers each request with what the handler returns, from latest', async () => {

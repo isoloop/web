@@ -1,13 +1,12 @@
 // Where the output of a plan without an aggregate goes (decisions 11 and 28):
 // a file in OPFS, written through a sync access handle opened only while it
 // reads or writes (decision 30), or memory where OPFS is missing, capped at
-// MEMORY_OUTPUT_MAX_BYTES. An aggregate's groups stay in the engine's memory.
+// `MEMORY_MAX_BYTES` from `editor-contracts`: 60 MiB of UTF-8, decision 28's
+// "60 MB". An aggregate's groups stay in the engine's memory.
 
+import { MEMORY_MAX_BYTES } from 'editor-contracts';
 import { LineIndex } from './line-index.ts';
 import { pageOfBytes, pageOfStrings, type Lines } from './pages.ts';
-
-/** The most output kept in memory, as UTF-8 bytes (decision 28). */
-export const MEMORY_OUTPUT_MAX_BYTES = 60 * 1024 * 1024;
 
 /** The output lines of the current plan, appended in order. */
 export interface OutputStore {
@@ -42,7 +41,7 @@ export function utf8Length(text: string): number {
 }
 
 /** Output in memory, up to `maxBytes` of UTF-8 (a `\n` a line counted), then `full`. */
-export function createMemoryOutput(maxBytes = MEMORY_OUTPUT_MAX_BYTES): OutputStore {
+export function createMemoryOutput(maxBytes = MEMORY_MAX_BYTES): OutputStore {
   let lines: string[] = [];
   let bytes = 0;
   let full = false;

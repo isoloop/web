@@ -4,6 +4,7 @@
 // and nothing bigger; the real engine keeps a line index and writes its output
 // to OPFS (decisions 9, 11 and 28).
 
+import { MEMORY_MAX_BYTES } from 'editor-contracts';
 import {
   MAX_SLICE_MS,
   PAGE_MAX_CHARS,
@@ -67,8 +68,16 @@ const bump = (stats: ParseStats, map: 'byLevel' | 'byService' | 'fields', key: s
   else stats.other[map] += 1;
 };
 
-export function createStubEngine(): Engine {
+export interface StubEngineOptions {
+  /** The most its output or groups may take, as UTF-8 bytes. Default `MEMORY_MAX_BYTES`, 60 MiB. */
+  memoryMaxBytes?: number;
+}
+
+export function createStubEngine({
+  memoryMaxBytes = MEMORY_MAX_BYTES,
+}: StubEngineOptions = {}): Engine {
   const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+  const encoder = new TextEncoder();
   let plan: QueryPlan = {};
 
   // The open file and how far the parse got.
@@ -88,11 +97,26 @@ export function createStubEngine(): Engine {
   let outputFrom = 0;
   let outputLines: string[] = [];
   let groups = new Map<string, Group>();
+  /** Bytes the output or the groups take, until past the cap: then they're dropped. */
+  let outputBytes = 0;
+  let overCap = false;
 
   const resetOutput = (): void => {
     outputFrom = 0;
     outputLines = [];
     groups = new Map();
+    outputBytes = 0;
+    overCap = false;
+  };
+
+  /** Counts `text` against the cap, and drops the output once past it. */
+  const take = (text: string): boolean => {
+    outputBytes += encoder.encode(text).length + 1;
+    if (outputBytes <= memoryMaxBytes) return true;
+    overCap = true;
+    outputLines = [];
+    groups = new Map();
+    return false;
   };
 
   const openFile = (): EngineInput => {
@@ -166,14 +190,15 @@ export function createStubEngine(): Engine {
     const end = Math.min(outputFrom + BATCH * 4, records.length);
     for (; outputFrom < end; outputFrom += 1) {
       const record = records[outputFrom];
-      if (!record || !matches(record.value, plan)) continue;
+      if (!record || overCap || !matches(record.value, plan)) continue;
       if (plan.aggregate) {
         const key = groupKey(record.value, plan.groupBy ?? []);
         const group = groups.get(key);
         if (group) group.count += 1;
-        else groups.set(key, { first: record, count: 1 });
+        else if (take(key)) groups.set(key, { first: record, count: 1 });
       } else {
-        outputLines.push(plan.map ? project(record.raw, plan.map) : record.raw);
+        const line = plan.map ? project(record.raw, plan.map) : record.raw;
+        if (take(line)) outputLines.push(line);
       }
     }
   };
@@ -275,6 +300,8 @@ export function createStubEngine(): Engine {
         throw new RangeError(`from must be 0 or more, not ${from}`);
       if (!Number.isInteger(count) || count < 1 || count > PAGE_MAX_LINES)
         throw new RangeError(`count must be 1 to ${PAGE_MAX_LINES}, not ${count}`);
+      if (of === 'output' && overCap)
+        return { of, from, lines: [], cut: [], total: 0, unavailable: 'over_memory_cap' };
       const total = of === 'input' ? lines.length : outputTotal();
       const page: Page = { of, from, lines: [], cut: [], total };
       let chars = 0;

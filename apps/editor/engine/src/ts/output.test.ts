@@ -170,6 +170,34 @@ describe('output in OPFS', () => {
   });
 });
 
+describe('a store that is slow to write', () => {
+  it('still leaves half of each slice to parsing when a write takes longer than a slice', async () => {
+    // Each append costs 15 ms however few lines it gets, as opening a sync
+    // access handle can in a browser: more than a whole 10 ms slice.
+    const slow = createMemoryOutput();
+    const engine = createTsEngine({
+      openOutput: async () => ({
+        ...slow,
+        get total() {
+          return slow.total;
+        },
+        async append(more) {
+          const until = performance.now() + 15;
+          while (performance.now() < until);
+          await slow.append(more);
+        },
+      }),
+    });
+    const text = Array.from({ length: 200_000 }, (_, i) => JSON.stringify({ i })).join('\n');
+    await engine.open({ id: 'f', name: 'f.ndjson', blob: new Blob([text]) });
+    // Each slice parses for at least 5 ms, so the file takes about 20 slices;
+    // slices that shrank to one batch of 16 lines would need thousands.
+    let slices = 0;
+    while (!(await engine.parse()).done && slices < 60) slices += 1;
+    expect(slices).toBeLessThan(60);
+  });
+});
+
 describe('the engine past its memory cap', () => {
   const text = Array.from({ length: 50 }, (_, i) => JSON.stringify({ id: `id-${i}` })).join('\n');
   const file = { id: 'f', name: 'f.ndjson', blob: new Blob([text]) };

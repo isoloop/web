@@ -23,6 +23,8 @@ import type { Expected } from '../contract/fixtures/expected.ts';
 import expectedJson from '../contract/fixtures/expected.json';
 import { FIXTURES, generate, sha256 } from '../contract/fixtures/generate.ts';
 import { PLANS } from '../contract/fixtures/plans.ts';
+import { createMemoryOutput } from '../ts/output.ts';
+import { createTsEngine } from '../ts/ts-engine.ts';
 import { startEngine } from './start.ts';
 
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- our own file, written by write-expected.ts
@@ -179,6 +181,9 @@ afterEach(() => {
   for (const stop of stops.splice(0)) stop();
 });
 
+/** The error opening a sync access handle gives while another tab holds the file. */
+const taken = (): DOMException => new DOMException('taken', 'NoModificationAllowedError');
+
 describe('startEngine', () => {
   it('publishes its first progress with no key, before any file', () => {
     const { bus, logs } = memoryBus();
@@ -327,6 +332,97 @@ describe('startEngine', () => {
     const later = second.values(parseErrors).filter((e) => e.line > checkpoint.line);
     expect(later).toEqual(want.errors.filter((e) => e.line > checkpoint.line));
     expect(errorsBefore.length).toBeGreaterThan(0);
+  });
+
+  describe('when another tab holds a file the engine must open', () => {
+    it("says so on parse.progress when the output file can't be opened", async () => {
+      const { bus, values } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      stops.push(
+        startEngine(bus, {
+          createEngine: () =>
+            createTsEngine({
+              openOutput: () => Promise.reject(taken()),
+            }),
+        }),
+      );
+      await bus.publish(fileOpened, opened);
+      await vi.waitFor(() =>
+        expect(values(parseProgress).at(-1)).toEqual({
+          bytes: 0,
+          lines: 0,
+          ms: 0,
+          reparsedBytes: 0,
+          blocked: 'open_elsewhere',
+        }),
+      );
+      error.mockRestore();
+    });
+
+    it('says so with the progress it had when a write is refused mid-parse', async () => {
+      const { bus, values } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      let appends = 0;
+      stops.push(
+        startEngine(bus, {
+          publishEveryMs: 0,
+          createEngine: () =>
+            createTsEngine({
+              openOutput: async () => {
+                const store = createMemoryOutput();
+                return {
+                  ...store,
+                  get total() {
+                    return store.total;
+                  },
+                  get full() {
+                    return store.full;
+                  },
+                  append: (lines) => {
+                    appends += 1;
+                    return appends > 3 ? Promise.reject(taken()) : store.append(lines);
+                  },
+                };
+              },
+            }),
+        }),
+      );
+      await bus.publish(fileOpened, opened);
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('open_elsewhere'));
+      const progress = values(parseProgress);
+      const last = progress.at(-1);
+      expect(last?.bytes).toBeGreaterThan(0);
+      expect(last).toMatchObject({ bytes: progress.at(-2)?.bytes, lines: progress.at(-2)?.lines });
+      // It stops there: the offer to read a copy is the page's (decision 30).
+      const count = progress.length;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(values(parseProgress).length).toBe(count);
+      error.mockRestore();
+    });
+
+    it('drops the code when a file opens again', async () => {
+      const { bus, values } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      let refuse = true;
+      stops.push(
+        startEngine(bus, {
+          createEngine: () =>
+            createTsEngine({
+              openOutput: async () => {
+                if (refuse) throw taken();
+                return createMemoryOutput();
+              },
+            }),
+        }),
+      );
+      await bus.publish(fileOpened, opened);
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('open_elsewhere'));
+      refuse = false;
+      await bus.publish(fileOpened, { ...opened, id: 'f2' });
+      await parsed(() => values(parseCheckpoint));
+      expect(values(parseProgress).at(-1)).not.toHaveProperty('blocked');
+      error.mockRestore();
+    });
   });
 
   it('drops a checkpoint from another file', async () => {

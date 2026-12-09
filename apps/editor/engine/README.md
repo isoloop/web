@@ -28,10 +28,12 @@ The rules an engine must keep, in short:
 import { describeEngineConformance } from '../contract/conformance.ts';
 import { createMyEngine } from './my-engine.ts';
 
-describeEngineConformance('my engine', createMyEngine);
+describeEngineConformance('my engine', createMyEngine, {
+  withMemoryCap: (maxBytes) => createMyEngine({ memoryMaxBytes: maxBytes }),
+});
 ```
 
-It checks a hand-written file with every expected result written out ([`small.ts`](src/contract/fixtures/small.ts)), edge cases (an empty file, no final newline, a character split across a 1 MB read, pages over the size cap, bad arguments, the stats cap), and three generated files, 1 MB, 10 MB and a 1 MB "wide" one whose stats maps pass the cap before the crash: stats, errors, the input, thirteen plans' output, a plan set before the file and one changed mid-parse, page reads during the parse, slices near 10 ms, a restart from a checkpoint, and two crashes in a row.
+It checks a hand-written file with every expected result written out ([`small.ts`](src/contract/fixtures/small.ts)), edge cases (an empty file, no final newline, a character split across a 1 MB read, pages over the size cap, bad arguments, the stats cap), and three generated files, 1 MB, 10 MB and a 1 MB "wide" one whose stats maps pass the cap before the crash: stats, errors, the input, thirteen plans' output, a plan set before the file and one changed mid-parse, page reads during the parse, slices near 10 ms, a restart from a checkpoint, and two crashes in a row. `withMemoryCap` gives it an engine with a small memory cap, to check output and groups past it.
 
 ## The fixtures
 
@@ -49,7 +51,8 @@ pnpm fixtures:expected
 
 - It reads the file in 1 MB pieces with `slice().arrayBuffer()`, and keeps no line in memory: a line index holds where each line ends, 8 bytes a line, and an input page is read back from the file through it.
 - Each line is parsed once, with `JSON.parse`, which reads a record as the contract does: lone surrogates, `1e400` and duplicate keys included. Stats count keys through `Object.keys`, and the line's keys are read in the order written only for the record that takes `fields` past 256 keys, the one case where that order decides which are kept.
-- The output of a plan without an aggregate goes to OPFS, `editor/output/<file id>.ndjson`, through a sync access handle opened for each write or page and closed after it. Where there is no sync access handle (the main thread, or no OPFS, as in WebKit's temporary sessions) it stays in memory. An aggregate's groups always stay in memory. Output in memory, or groups, past 60 MiB are dropped: output pages are then empty, with a `total` of 0, while stats, errors and input pages go on.
+- The output of a plan without an aggregate goes to OPFS, `editor/output/<file id>.ndjson`, through a sync access handle opened for each write or page and closed after it. Where there is no sync access handle (the main thread, or no OPFS, as in WebKit's temporary sessions) it stays in memory; whether the main thread should write OPFS another way is task A7's call. An aggregate's groups always stay in memory. Output in memory, or groups, past `MEMORY_MAX_BYTES` from `editor-contracts` (60 MiB of UTF-8, decision 28's "60 MB") are dropped: output pages are then empty, with a `total` of 0 and `unavailable: 'over_memory_cap'`, while stats, errors and input pages go on. A plan whose output fits again has it back.
+- A parse slice keeps time to write its output, from what the last writes took per line, but never more than half the slice, so a write that costs more than a slice whatever its size (opening a sync access handle can) still leaves half of each slice to parsing.
 - A new plan builds the output again from the first line, reading the parsed lines back from the file.
 - After `open(input, from)` it reads the file again from its start, rebuilding the line index and the output, and counts nothing below `from.line` a second time. `progress.reparsedBytes` is the bytes read again so far, up to `from.offset`.
 
@@ -59,7 +62,8 @@ pnpm fixtures:expected
 
 - `parse.checkpoint`, `query` and `file.opened` are read from `earliest`, in that order, so a restarted engine gets its checkpoint, the plan and the file back from the bus and resumes. An isolate's subscriptions share one port, which delivers in order. A checkpoint for the open file that arrives later, ahead of the parse, opens the file again from it; one for another file is dropped. A file published with `path` is read from OPFS.
 - It parses in slices of at most 10 ms, one engine call at a time, so a `results.page` request waits at most a slice.
-- `parse.errors`, then `parse.progress`, `parse.stats` and `parse.checkpoint` (key `current`) go out together, at most every 100 ms, sooner once 500 errors are waiting, and once more when the parse is done. The errors go out with the checkpoint past them, handed to the bus in one task, so an engine that crashes and resumes from the checkpoint on the bus reports none of them again. Past 500 errors in one slice, as in a plain-text log where every line is `invalid_json`, the earlier ones go out first, 500 at a time, so the bus never has 1,000 calls waiting; a crash between two of those batches reports their errors again.
+- `parse.errors`, then `parse.progress`, `parse.stats` and `parse.checkpoint` (key `current`) go out together, at most every 100 ms, sooner once 500 errors are waiting, and once more when the parse is done. The errors go out with the checkpoint past them, handed to the bus in one task, so an engine that crashes and resumes from the checkpoint on the bus reports none of them again. Past 500 errors in one slice, as in a plain-text log where every line is `invalid_json`, the earlier ones go out first, 500 at a time, so the bus never has 1,000 calls waiting; a crash between two of those batches reports their errors again. So `parse.errors` is at least once: a reader keeps one entry per line.
+- When another tab holds the output file (opening its sync access handle fails with `NoModificationAllowedError`, or `InvalidStateError` in WebKit), the engine stops parsing that file and publishes its last `parse.progress` again with `blocked: 'open_elsewhere'`, which the editor shows. It doesn't retry; a new `file.opened` starts over. Each open has a fresh id (`newFileId`), so two tabs never write the same output file themselves.
 - It answers `results.page` with `EditorBus.respond`. A request before a file is open gets an empty page.
 - At start it publishes an empty `parse.progress`, so the page knows the engine is up. A restarted engine does it too; its first step then publishes the checkpoint's progress again.
 

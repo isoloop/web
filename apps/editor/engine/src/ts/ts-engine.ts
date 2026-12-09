@@ -11,6 +11,7 @@
 // starts at the file's start and stays quiet up to the checkpoint's line,
 // rebuilding the index and the output without counting anything twice.
 
+import { MEMORY_MAX_BYTES } from 'editor-contracts';
 import {
   MAX_SLICE_MS,
   PAGE_MAX_LINES,
@@ -32,12 +33,7 @@ import {
 } from '../contract/plan.ts';
 import { sourceAt } from '../contract/source.ts';
 import { LineIndex } from './line-index.ts';
-import {
-  createMemoryOutput,
-  MEMORY_OUTPUT_MAX_BYTES,
-  utf8Length,
-  type OutputStore,
-} from './output.ts';
+import { createMemoryOutput, utf8Length, type OutputStore } from './output.ts';
 import { pageOfBytes, pageOfStrings } from './pages.ts';
 import { StatsCounter } from './stats.ts';
 
@@ -50,7 +46,7 @@ const BATCH = 16;
 export interface TsEngineOptions {
   /** Where a file's output goes. Default: memory, capped at `memoryMaxBytes`. */
   openOutput?: (fileId: string) => Promise<OutputStore>;
-  /** The most an aggregate's groups, or output in memory, may take. Default {@link MEMORY_OUTPUT_MAX_BYTES}. */
+  /** The most an aggregate's groups, or output in memory, may take. Default `MEMORY_MAX_BYTES` (`editor-contracts`), 60 MiB. */
   memoryMaxBytes?: number;
 }
 
@@ -95,7 +91,7 @@ function readRecord(text: string): JsonObject | ParseError['reason'] | 'blank' {
 }
 
 export function createTsEngine(options: TsEngineOptions = {}): Engine {
-  const memoryMaxBytes = options.memoryMaxBytes ?? MEMORY_OUTPUT_MAX_BYTES;
+  const memoryMaxBytes = options.memoryMaxBytes ?? MEMORY_MAX_BYTES;
   const openOutput = options.openOutput ?? (async () => createMemoryOutput(memoryMaxBytes));
   const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
   let plan: QueryPlan = {};
@@ -122,8 +118,9 @@ export function createTsEngine(options: TsEngineOptions = {}): Engine {
   /**
    * What writing one output line to the store took, in ms, from the last
    * slices. A slice stops parsing early enough for its output to be written
-   * within `sliceMs` too. It starts at about what a line of a few hundred
-   * bytes takes, so the first slice keeps to its time as well.
+   * within `sliceMs` too, keeping at most half of it for that. It starts at
+   * about what a line of a few hundred bytes takes, so the first slice keeps
+   * to its time as well.
    */
   let flushMsPerLine = 0.0005;
 
@@ -337,7 +334,13 @@ export function createTsEngine(options: TsEngineOptions = {}): Engine {
       const errors: ParseError[] = [];
       let done = false;
 
-      while (performance.now() - started + pending.length * flushMsPerLine < sliceMs) {
+      // A write can cost more than a slice however few lines it gets (opening
+      // a sync access handle); what's kept for it stops at half the slice, or
+      // each slice would parse fewer lines than the last.
+      while (
+        performance.now() - started + Math.min(pending.length * flushMsPerLine, sliceMs / 2) <
+        sliceMs
+      ) {
         if (outLine < index.length) {
           for (let n = 0; n < BATCH && outLine < index.length; n += 1)
             // oxlint-disable-next-line eslint/no-await-in-loop -- a piece at a time, within the slice
@@ -411,6 +414,8 @@ export function createTsEngine(options: TsEngineOptions = {}): Engine {
         return { of, from, ...lines, total };
       }
       await settle();
+      if (plan.aggregate ? groupsFull : store?.full)
+        return { of, from, lines: [], cut: [], total: 0, unavailable: 'over_memory_cap' };
       const total = outputTotal();
       if (!plan.aggregate) {
         const lines = await (store?.page(from, count) ?? { lines: [], cut: [] });

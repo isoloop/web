@@ -1,8 +1,9 @@
 // The TypeScript engine in its isolate (M9 A3): a file opened on the bus is
 // parsed, paged through `results.page`, and resumed from `parse.checkpoint`
 // after the engine crashes, once or twice in a row, with the checkpoint never
-// going back (decisions 27 and 45). The page has no file or crash controls
-// yet (A6, A7), so the specs use the kernel the E2E build exposes.
+// going back (decisions 27 and 45), and stopped with a message when another
+// tab holds the file it writes. The page has no file or crash controls yet
+// (A6, A7), so the specs use the kernel the E2E build exposes.
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 
@@ -45,7 +46,7 @@ async function openAndParse(page: Page, crashAt: number[], crashOnError?: number
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
       const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
         kernel: Kernel;
-        topics: Record<string, unknown>;
+        topics: Record<string, unknown> & { newFileId: () => string };
       };
       const parts: string[] = [];
       for (let i = 1; i <= lines; i += 1)
@@ -92,7 +93,7 @@ async function openAndParse(page: Page, crashAt: number[], crashOnError?: number
         { from: 'earliest' },
       );
       void kernel.publish(topics['fileOpened'], {
-        id: 'generated',
+        id: topics.newFileId(),
         name: file.name,
         size: file.size,
         file,
@@ -209,4 +210,56 @@ test('reports no error twice when the engine crashes just after reporting one', 
   await openAndParse(page, [], 30);
   const run = await expectParsed(page);
   expect(run.crashes).toBe(1);
+});
+
+test('tells the editor when another tab holds the file the engine writes', async ({ page }) => {
+  await page.goto('./');
+  await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
+    'data-engine',
+    'ready',
+  );
+  const id = await page.evaluate(() => {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
+    const { topics } = Reflect.get(globalThis, 'editorE2E') as {
+      topics: { newFileId: () => string };
+    };
+    return topics.newFileId();
+  });
+
+  // A second tab of the same origin opens a writer on the output file this
+  // open will use; its lock refuses the engine's sync access handle.
+  const other = await page.context().newPage();
+  await other.goto('./');
+  await other.evaluate(
+    async (name) => {
+      const root = await navigator.storage.getDirectory();
+      const dir = await (
+        await root.getDirectoryHandle('editor', { create: true })
+      ).getDirectoryHandle('output', { create: true });
+      const writer = await (await dir.getFileHandle(name, { create: true })).createWritable();
+      Reflect.set(globalThis, 'heldWriter', writer);
+    },
+    `${encodeURIComponent(id)}.ndjson`,
+  );
+
+  await page.evaluate((fileId) => {
+    type Kernel = { publish(topic: unknown, value: unknown): Promise<void> };
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
+    const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
+      kernel: Kernel;
+      topics: Record<string, unknown>;
+    };
+    const file = new File(['{"a":1}\n{"a":2}\n'], 'held.ndjson');
+    void kernel.publish(topics['fileOpened'], {
+      id: fileId,
+      name: file.name,
+      size: file.size,
+      file,
+    });
+  }, id);
+
+  const editor = page.locator('[data-surface="editor"] [data-part="editor"]');
+  await expect(editor.locator('output')).toHaveAttribute('data-blocked', 'open_elsewhere');
+  await expect(editor.getByRole('alert')).toContainText('open in another tab');
+  await other.close();
 });

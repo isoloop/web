@@ -47,7 +47,7 @@ pnpm e2e      # the smoke, start-failure and engine specs on Chromium, Firefox a
 pnpm test     # unit tests
 ```
 
-The E2E specs run against a build made with `VITE_EDITOR_E2E=1` (`playwright.config.ts` sets it), which puts the kernel and the topics on `globalThis.editorE2E`: the engine spec publishes a generated file on `file.opened` and kills the engine's worker through `kernel.inspect()`, since the page has no controls for either yet. Other builds leave it out.
+The E2E specs run against a build made with `VITE_EDITOR_E2E=1` (`playwright.config.ts` sets it), which puts the kernel and the topics on `globalThis.editorE2E`: the engine spec publishes a generated file on `file.opened` with a fresh id from `newFileId()`, kills the engine's worker through `kernel.inspect()`, and holds the output file from a second tab to see the editor say so, since the page has no controls for any of these yet. A7 removes the hook. Other builds leave it out.
 
 `VITE_EDITOR_REMOTE` and `VITE_ENGINE_REMOTE` at build time point the shell at remotes served elsewhere (base URLs ending in `/`); the CSP follows them. Each is trimmed; unset, empty or only spaces, it falls back on its local port.
 

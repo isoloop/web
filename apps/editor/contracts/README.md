@@ -16,6 +16,11 @@ Records on the compacted topics (`query.v1`, `parse.checkpoint.v1`) are publishe
 
 The shapes are the engine contract's ([`../engine/src/contract/`](../engine/src/contract/)), and `contracts.test.ts` checks that they agree. The stats on `parse.stats.v1` and in the checkpoint are refused when a map (`byLevel`, `byService`, `fields`) has more than 256 keys or a key longer than 64 UTF-16 code units, the cap the engine keeps them to. The schemas call `z.config({ jitless: true })` (decision 31), since the app's CSP has no `'unsafe-eval'`.
 
+Two optional codes say why the engine can't do what was asked: `blocked: 'open_elsewhere'` on `parse.progress.v1` when another tab holds the file the engine writes, and `unavailable: 'over_memory_cap'` on a `results.page.v1` reply for output past the memory cap. Each is an enum, so more reasons can join it.
+
+- `newFileId()` mints the id for a `file.opened.v1` record, fresh for each open, so tabs never share an output file.
+- `MEMORY_MAX_BYTES` is the most the editor keeps in memory, 60 MiB of UTF-8 (decision 28's "60 MB"); the engine's cap, and the one the generator can reuse.
+- `parse.errors.v1` is at least once: an engine that crashes between two batches of errors sends them again, so a reader keeps one entry per line.
 - [`src/grants.ts`](src/grants.ts): what each remote's isolate may publish and read.
 - [`src/bus.ts`](src/bus.ts): `EditorBus`, the bus calls a remote's code uses (`publish`, `subscribe`, `watch` and `respond`), so the same code runs on the main thread and in an isolate. `respond(topic, handler)` answers a requestable topic: the handler gets the request's value and `{ id, from, via, key, signal }`, and what it returns is the reply. `fromIsolateBus(ctx.bus, signal)` builds it on `ctx.bus` subscribe and reply; `fromKernel(kernel)` passes the kernel's calls through, and its `respond` answers nothing until the kernel has `kernel.respond`.
 
