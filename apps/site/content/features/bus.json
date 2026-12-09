@@ -7,6 +7,7 @@
   "line": "Typed topics in their own worker, every record checked against its schema.",
   "text": [
     "The bus runs in a worker of its own. Each isolate talks to it over its own channel, so records never pass through the main thread. Every topic has a schema, written with any Standard Schema library (Zod, Valibot, ArkType), and the bus checks each record before it’s appended. One that fails is rejected with `invalid` and no reader ever sees it.",
+    "A topic with a `reply` schema also takes requests: the caller waits for the first answer, which the bus checks against that schema. An isolate answers with `ctx.bus.reply`. The page can answer too, with `kernel.respond`, for work that has to run on the main thread, such as an API that needs `window` or an engine the app runs there. Callers can’t tell the two apart. Request and reply are experimental, so the API may still change.",
     "Publishes an isolate makes in one go, such as a loop of `ctx.bus.publish` calls, reach the bus as one message. Each still settles on its own, so one can be rejected while the others get their offsets.",
     "A busy stream reaches a subscriber in fewer, larger deliveries. A subscription that was sent nothing within its window gets a new record at once, so one published by a click isn’t delayed. Records that arrive while the window is open wait for its end, or until 64 are ready, and go out together. The window is 1 ms by default, and a consumer group has one for all its members. The handler still runs once per record, in order. `KernelConfig.bus.delivery` sets the window and the cap, and `windowMs: 0` sends every record as soon as it’s appended. The setting is experimental, so it may still change.",
     "The bus delivers more records a second than in 0.2.0: 3 to 8 times more when records arrive in bursts, and 2 to 3 times more when they arrive one at a time. With 10 subscribers that is 230,000 to 420,000 records a second for bursts, and 68,000 to 213,000 one at a time. Bursts are the best case, a publisher sending hundreds of records in one loop; real apps fall between the two. A lone record is still sent at once (on WebKit it reads 1 ms later, on a clock that ticks in whole milliseconds), and click-to-paint and memory per isolate are unchanged. How much an app gains depends on how its records arrive. Counted as port messages a second on Chromium, the plant dashboard sent 3% fewer, because its feeds already gather samples into records, and the markets dashboard 48% fewer, because its replay publishes several records at once.",
@@ -29,6 +30,11 @@
       "repo": "isoloop",
       "path": "packages/bus/src/contracts/topic.ts",
       "symbol": "topic"
+    },
+    {
+      "repo": "isoloop",
+      "path": "packages/host/src/bus/kernel-respond.test.ts",
+      "test": "answers with what the handler returns; the handler gets the value, id, from, via, key and a signal"
     },
     {
       "repo": "isoloop",
