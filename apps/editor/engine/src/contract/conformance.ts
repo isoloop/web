@@ -281,11 +281,13 @@ export function describeEngineConformance(name: string, create: () => Engine): v
       it('caps the stats maps, keeping keys in the order written', async () => {
         const k64 = 'a'.repeat(STATS_MAX_KEY_LENGTH);
         const k65 = 'b'.repeat(STATS_MAX_KEY_LENGTH + 1);
-        const f = Array.from({ length: 252 }, (_, i) => `f${i}`);
+        const f = Array.from({ length: 251 }, (_, i) => `f${i}`);
         const text = [
           // Keys of 64 code units are kept, of 65 never: level, and one field.
           JSON.stringify({ level: k65, service: k64, [k64]: 1, [k65]: 1 }),
-          // 252 more fields: 255 kept.
+          // A key like any other, though `counts["__proto__"] = 1` would set the prototype.
+          '{"__proto__":1,"level":"__proto__","service":"__proto__"}',
+          // 251 more fields: 255 kept.
           JSON.stringify(Object.fromEntries(f.map((key) => [key, 1]))),
           // "b" is the 256th; "7", though Object.keys lists it first, and "c" aren't kept.
           '{"b":1,"7":2,"c":3,"level":"x"}',
@@ -294,21 +296,26 @@ export function describeEngineConformance(name: string, create: () => Engine): v
         const engine = create();
         await engine.open(fileOf('capped', text));
         const run = await runToDone(engine);
-        expect(run.last.stats).toEqual({
-          records: 4,
+        // Computed keys, so ['__proto__'] is an own property here too.
+        const want: ParseStats = {
+          records: 5,
           errors: 0,
           blank: 0,
-          byLevel: { x: 1, y: 1 },
-          byService: { [k64]: 1 },
+          byLevel: { ['__proto__']: 1, x: 1, y: 1 },
+          byService: { [k64]: 1, ['__proto__']: 1 },
           fields: {
-            level: 3,
-            service: 1,
+            level: 4,
+            service: 2,
             [k64]: 1,
+            ['__proto__']: 1,
             ...Object.fromEntries(f.map((key) => [key, 1])),
             b: 1,
           },
           other: { byLevel: 1, byService: 0, fields: 4 },
-        } satisfies ParseStats);
+        };
+        expect(run.last.stats).toEqual(want);
+        for (const map of CAPPED)
+          expect(Object.hasOwn(run.last.stats[map], '__proto__'), map).toBe(true);
       });
 
       it('starts again on a second open', async () => {

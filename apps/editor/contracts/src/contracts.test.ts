@@ -128,6 +128,35 @@ describe('the editor topics', () => {
       },
     );
 
+    it('and keep a "__proto__" key as it is, on parse.stats and in the checkpoint', () => {
+      // A computed key is an own property, as JSON.parse makes it.
+      const map: Record<string, number> = { ['__proto__']: 2, a: 1 };
+      expect(Object.keys(map)).toEqual(['__proto__', 'a']);
+      for (const name of ['byLevel', 'byService', 'fields'] as const) {
+        const stats = statsWith(name, map);
+        const out = parseStats.schema['~standard'].validate(stats);
+        if (out instanceof Promise || out.issues) throw new Error('refused');
+        expect(Object.hasOwn(out.value[name], '__proto__')).toBe(true);
+        expect(out.value[name]).toEqual(map);
+        const checkpoint = parseCheckpoint.schema['~standard'].validate(checkpointWith(stats));
+        if (checkpoint instanceof Promise || checkpoint.issues) throw new Error('refused');
+        expect(Object.hasOwn(checkpoint.value.stats[name], '__proto__')).toBe(true);
+        // It counts toward the 256.
+        const full = { ...keys(255), ...map };
+        expect(Object.keys(full)).toHaveLength(257);
+        expect(valid(parseStats.schema, statsWith(name, full))).toBe(false);
+      }
+    });
+
+    it('and refuse counts that aren’t whole numbers of 0 or more', () => {
+      for (const bad of [-1, 1.5, '1', null]) {
+        expect(valid(parseStats.schema, { ...statsWith('fields', {}), fields: { a: bad } })).toBe(
+          false,
+        );
+      }
+      expect(valid(parseStats.schema, { ...statsWith('fields', {}), fields: [] })).toBe(false);
+    });
+
     it('and need the other counts', () => {
       const { other: _, ...withoutOther } = statsWith('fields', {});
       expect(valid(parseStats.schema, withoutOther)).toBe(false);

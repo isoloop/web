@@ -35,8 +35,14 @@ type Capped = 'byLevel' | 'byService' | 'fields';
 const bump = (stats: ParseStats, map: Capped, key: string): void => {
   const counts = stats[map];
   if (Object.hasOwn(counts, key)) counts[key] = (counts[key] ?? 0) + 1;
+  // A new key as an own property: `counts[key] = 1` would set the prototype for "__proto__".
   else if (Object.keys(counts).length < STATS_MAX_KEYS && key.length <= STATS_MAX_KEY_LENGTH)
-    counts[key] = 1;
+    Object.defineProperty(counts, key, {
+      value: 1,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
   else stats.other[map] += 1;
 };
 

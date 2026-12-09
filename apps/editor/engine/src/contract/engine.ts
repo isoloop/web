@@ -30,7 +30,7 @@ export const PAGE_MAX_CHARS = 100_000;
  */
 export const STATS_MAX_KEYS = 256;
 
-/** The longest key {@link ParseStats} keeps, in UTF-16 code units (JavaScript's `length`). */
+/** The longest key {@link ParseStats} keeps, in UTF-16 code units after unescaping (JavaScript's `length`). */
 export const STATS_MAX_KEY_LENGTH = 64;
 
 /**

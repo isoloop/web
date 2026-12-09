@@ -71,18 +71,29 @@ export const STATS_MAX_KEYS = 256;
 /** The longest key a stats map keeps, in UTF-16 code units: the engine's `STATS_MAX_KEY_LENGTH`. */
 export const STATS_MAX_KEY_LENGTH = 64;
 
-/** A stats map: at most 256 keys of at most 64 UTF-16 code units, so the stats stay near 105 KiB. */
-const counts = z
-  .record(
-    // Not `.max()`: Zod counts code points there, and the bus and the engines count UTF-16 units.
-    z.string().refine((key) => key.length <= STATS_MAX_KEY_LENGTH, {
-      message: `at most ${STATS_MAX_KEY_LENGTH} UTF-16 code units`,
-    }),
-    count,
-  )
-  .refine((map) => Object.keys(map).length <= STATS_MAX_KEYS, {
-    message: `at most ${STATS_MAX_KEYS} keys`,
-  });
+const isCount = (value: unknown): boolean =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0;
+
+/**
+ * A stats map: at most 256 keys of at most 64 UTF-16 code units, each to a
+ * count, so the stats stay near 105 KiB. Checked by hand, not with
+ * `z.record`: the bus keeps the schema's output, and `z.record` builds a new
+ * object without a `"__proto__"` key, which is a key like any other here.
+ * Zod's `max` would also count code points, not UTF-16 code units.
+ */
+const counts = z.custom<Record<string, number>>(
+  (value) => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+    const keys = Object.keys(value);
+    return (
+      keys.length <= STATS_MAX_KEYS &&
+      keys.every((key) => key.length <= STATS_MAX_KEY_LENGTH && isCount(Reflect.get(value, key)))
+    );
+  },
+  {
+    message: `a map of at most ${STATS_MAX_KEYS} keys, each at most ${STATS_MAX_KEY_LENGTH} UTF-16 code units, to counts`,
+  },
+);
 
 const stats = z.object({
   records: count,
