@@ -1,5 +1,5 @@
 /* oxlint-disable eslint/no-await-in-loop -- engine calls are one at a time */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PAGE_MAX_CHARS } from '../contract/engine.ts';
 import {
   createMemoryOutput,
@@ -162,9 +162,28 @@ describe('output in OPFS', () => {
     const other = await (
       await fake.dir.getFileHandle('out.ndjson', { create: false })
     ).createSyncAccessHandle();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await store.close();
     expect(fake.files.has('out.ndjson')).toBe(true);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
     other.close();
+  });
+
+  it('says so when the file fails to go at close for another reason', async () => {
+    const fake = fakeDirectory();
+    const store = await createOpfsOutput(fake.dir, 'out.ndjson');
+    const dir: OutputDirectory = {
+      ...fake.dir,
+      removeEntry: () => Promise.reject(new DOMException('disk gone', 'UnknownError')),
+    };
+    const broken = await createOpfsOutput(dir, 'other.ndjson');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await store.close();
+    expect(warn).not.toHaveBeenCalled();
+    await broken.close();
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
   });
 
   it('opens a new file while another holds the last file’s output', async () => {

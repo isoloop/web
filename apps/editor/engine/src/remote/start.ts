@@ -6,8 +6,10 @@
 //   so a restarted engine gets the file, the plan and where it got to back
 //   from the bus and resumes there (decision 27). The checkpoint and the plan
 //   are subscribed to first: in an isolate one port delivers in order, so
-//   they arrive before the file. A checkpoint that comes later anyway, ahead
-//   of the parse, opens the file again from it.
+//   they arrive before the file. Before it opens a file, the engine reads
+//   the checkpoint on the bus with a `watch` (under the subscribe grant), so
+//   its first publish is never below it. A checkpoint that comes later
+//   anyway, ahead of the parse, opens the file again from it.
 // - The parse runs in slices of at most 10 ms, one engine call at a time,
 //   so a `results.page` request waits at most a slice (decision 26).
 // - Errors, progress, stats and the checkpoint go out together, at most
@@ -44,6 +46,12 @@ import { createTsEngine } from '../ts/ts-engine.ts';
 
 /** How often progress, stats and the checkpoint go out during a parse. */
 export const PUBLISH_EVERY_MS = 100;
+/**
+ * How long the engine waits for the first view of its watch on
+ * `parse.checkpoint` before it opens a file without it. A watch can be
+ * refused, and `watch` has no error callback to say so.
+ */
+export const WATCH_WAIT_MS = 1_000;
 /** Most errors in one flush, so the bus never has 1,000 calls waiting (it refuses more). */
 const ERRORS_PER_FLUSH = 500;
 /** Where the output files go in OPFS, apart from the bus's `isoloop/` (decision 29). */
@@ -62,6 +70,8 @@ export interface StartOptions {
   readFile?: (opened: Opened) => Promise<Blob>;
   /** How often progress, stats and the checkpoint go out during a parse. Default {@link PUBLISH_EVERY_MS}. */
   publishEveryMs?: number;
+  /** How long to wait for the checkpoint on the bus before opening without it. Default {@link WATCH_WAIT_MS}. */
+  watchWaitMs?: number;
 }
 
 const EMPTY_PROGRESS: Progress = { bytes: 0, lines: 0, ms: 0, reparsedBytes: 0 };
@@ -183,10 +193,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
 
   /** Errors found since the last flush: they go out with the checkpoint past them. */
   let held: ParseError[] = [];
-  /** When the state last went out, or the file opened. */
-  let lastFlush = 0;
-  /** When the open file opened. */
-  let openedAt = 0;
+  let lastFlush = -Infinity;
 
   /**
    * Sends the held errors, then progress, stats and the checkpoint. The last
@@ -243,14 +250,10 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
         if (!current()) return;
         at = step.checkpoint;
         held.push(...step.errors);
-        // Nothing goes out in the first `publishEveryMs` after an open but
-        // the end: a checkpoint from before a restart may still be on its
-        // way, and a lower one published first would move it back.
-        const now = performance.now();
         if (
           step.done ||
-          (now - openedAt >= publishEveryMs &&
-            (held.length >= ERRORS_PER_FLUSH || now - lastFlush >= publishEveryMs))
+          held.length >= ERRORS_PER_FLUSH ||
+          performance.now() - lastFlush >= publishEveryMs
         )
           await flush(step, current);
         if (step.done) return;
@@ -278,7 +281,6 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     ready = false;
     parsing = false;
     held = [];
-    openedAt = lastFlush = performance.now();
     const from = saved.get(file.id);
     shown = from ? { ...EMPTY_PROGRESS, bytes: from.offset, lines: from.line } : EMPTY_PROGRESS;
     at = from;
@@ -295,13 +297,47 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
       .catch((e: unknown) => stoppedBy(e, mine));
   };
 
+  /** Keeps the newest checkpoint seen for its file. */
+  const keep = (checkpoint: Checkpoint): void => {
+    const known = saved.get(checkpoint.id);
+    if (!known || checkpoint.offset > known.offset) saved.set(checkpoint.id, checkpoint);
+  };
+
+  /**
+   * The checkpoint on the bus is known: the watch's first view came, or it
+   * didn't in time. No file opens before, so the first publish is never
+   * below the checkpoint on the bus.
+   */
+  let primed = false;
+  const prime = (): void => {
+    if (primed || stopped) return;
+    primed = true;
+    clearTimeout(waiting);
+    open();
+  };
+  const waiting = setTimeout(() => {
+    if (primed || stopped) return;
+    console.warn(
+      `The engine got no view of parse.checkpoint in ${options.watchWaitMs ?? WATCH_WAIT_MS} ms; it opens files without it.`,
+    );
+    prime();
+  }, options.watchWaitMs ?? WATCH_WAIT_MS);
+
   const offs = [
+    bus.watch(
+      parseCheckpoint,
+      (view) => {
+        const checkpoint = view.get(CURRENT);
+        if (checkpoint) keep(checkpoint);
+        prime();
+      },
+      { keys: [CURRENT] },
+    ),
     bus.subscribe(
       parseCheckpoint,
       (record) => {
         const checkpoint = record.value;
-        const known = saved.get(checkpoint.id);
-        if (!known || checkpoint.offset > known.offset) saved.set(checkpoint.id, checkpoint);
+        keep(checkpoint);
         // One from before a restart, ahead of where the parse is: resume from it.
         if (opened?.id === checkpoint.id && checkpoint.offset > (at?.offset ?? 0)) open();
       },
@@ -321,7 +357,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
       fileOpened,
       (record) => {
         opened = record.value;
-        open();
+        if (primed) open();
       },
       { from: 'earliest' },
     ),
@@ -337,6 +373,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
 
   return () => {
     stopped = true;
+    clearTimeout(waiting);
     generation += 1;
     for (const off of offs) off();
     void run(() => engine.close());

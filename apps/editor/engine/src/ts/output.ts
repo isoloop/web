@@ -182,7 +182,12 @@ export async function createOpfsOutput(dir: OutputDirectory, name: string): Prom
       size = 0;
       // Removing the file only tidies up: another tab may hold it, and the
       // next file must open all the same. Files left here are removed later.
-      await dir.removeEntry(name).catch(() => {});
+      await dir.removeEntry(name).catch((e: unknown) => {
+        const expected =
+          e instanceof DOMException &&
+          ['NoModificationAllowedError', 'InvalidStateError', 'NotFoundError'].includes(e.name);
+        if (!expected) console.warn(`The output file ${name} was not removed:`, e);
+      });
     },
   };
 }

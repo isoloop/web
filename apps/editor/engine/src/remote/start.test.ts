@@ -55,16 +55,19 @@ type Sub = { fn: (r: Record_) => void | Promise<void>; late: number };
 
 /**
  * A bus in memory. `lateFor` delays a topic's delivery to new subscribers by
- * that many ms. Each publish settles on a later task, and `maxWaiting` is the
- * most that were waiting at once: the real bus refuses past 1,000.
+ * that many ms. A watch gets the kept value per key on a later task (or
+ * after `watchLate` ms, or never), then each change. Each publish settles on
+ * a later task, and `maxWaiting` is the most that were waiting at once: the
+ * real bus refuses past 1,000.
  */
-function memoryBus(lateFor: Record<string, number> = {}) {
+function memoryBus(lateFor: Record<string, number> = {}, watchLate: number | 'never' = 0) {
   let waiting = 0;
   let maxWaiting = 0;
   const logs = new Map<string, Record_[]>();
   const subs = new Map<string, Set<Sub>>();
   const responders = new Map<string, (value: unknown, info: RespondInfo) => unknown>();
   const watchers: ((name: string, value: unknown) => void)[] = [];
+  const views = new Map<string, Set<(r: Record_) => void>>();
   let offset = 0;
 
   const kept = (name: string): Record_[] => {
@@ -86,6 +89,7 @@ function memoryBus(lateFor: Record<string, number> = {}) {
       };
       logs.set(topic.name, [...(logs.get(topic.name) ?? []), record]);
       for (const watcher of watchers) watcher(topic.name, record.value);
+      for (const view of views.get(topic.name) ?? []) view(record);
       for (const sub of subs.get(topic.name) ?? []) void sub.fn(record);
       waiting += 1;
       maxWaiting = Math.max(maxWaiting, waiting);
@@ -103,7 +107,31 @@ function memoryBus(lateFor: Record<string, number> = {}) {
       else start();
       return () => subs.get(topic.name)?.delete(sub);
     },
-    watch: () => () => {},
+    watch(topic, onView, opts) {
+      const keys = opts?.keys;
+      const wanted = (key: string | null): boolean => !keys || keys.includes(key);
+      const call = (changed: Set<string | null>): void => {
+        const view = new Map<string | null, unknown>();
+        for (const r of kept(topic.name))
+          if (wanted(r.key ?? null)) view.set(r.key ?? null, r.value);
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the topic's values
+        void onView(view as Parameters<typeof onView>[0], changed);
+      };
+      const onRecord = (r: Record_): void => {
+        if (wanted(r.key ?? null)) call(new Set([r.key ?? null]));
+      };
+      let on = true;
+      const start = (): void => {
+        if (!on) return;
+        call(new Set(keys ?? []));
+        views.set(topic.name, new Set([...(views.get(topic.name) ?? []), onRecord]));
+      };
+      if (watchLate !== 'never') setTimeout(start, watchLate);
+      return () => {
+        on = false;
+        views.get(topic.name)?.delete(onRecord);
+      };
+    },
     respond(topic, handler) {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the handler takes the topic's value
       responders.set(topic.name, handler as (value: unknown, info: RespondInfo) => unknown);
@@ -326,8 +354,9 @@ describe('startEngine', () => {
     expect(checkpoint.offset).toBeLessThan(want.bytes);
     const errorsBefore: ParseError[] = first.values(parseErrors);
 
-    // The same records, but the checkpoint comes 30 ms after the file.
-    const second = memoryBus({ [parseCheckpoint.name]: 30 });
+    // The same records, but the subscription's checkpoint comes 150 ms after
+    // the file, past a whole publish interval.
+    const second = memoryBus({ [parseCheckpoint.name]: 150 });
     await second.bus.publish(fileOpened, opened);
     await second.bus.publish(parseCheckpoint, checkpoint, { key: CURRENT });
     stops.push(startEngine(second.bus));
@@ -361,7 +390,7 @@ describe('startEngine', () => {
     const checkpoint = await crash;
     const errorsBefore: ParseError[] = first.values(parseErrors);
 
-    const second = memoryBus({ [parseCheckpoint.name]: 25 });
+    const second = memoryBus({ [parseCheckpoint.name]: 150 });
     await second.bus.publish(fileOpened, log);
     await second.bus.publish(parseCheckpoint, checkpoint, { key: CURRENT });
     stops.push(startEngine(second.bus));
@@ -461,6 +490,25 @@ describe('startEngine', () => {
       expect(values(parseProgress).at(-1)).not.toHaveProperty('blocked');
       error.mockRestore();
     });
+  });
+
+  it('waits for the checkpoint on the bus before it opens a file', async () => {
+    const fake = memoryBus({}, 150);
+    stops.push(startEngine(fake.bus));
+    await fake.bus.publish(fileOpened, opened);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(fake.values(parseCheckpoint)).toEqual([]);
+    await parsed(() => fake.values(parseCheckpoint));
+  });
+
+  it('opens the file without the checkpoint on the bus when its watch never answers', async () => {
+    const fake = memoryBus({}, 'never');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    stops.push(startEngine(fake.bus, { watchWaitMs: 50 }));
+    await fake.bus.publish(fileOpened, opened);
+    await parsed(() => fake.values(parseCheckpoint));
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
   });
 
   it('drops a checkpoint from another file', async () => {
