@@ -322,6 +322,33 @@ export function describeEngineConformance(name: string, create: () => Engine): v
             expect(Object.hasOwn(run.last.stats[map], key), `${map} ${key}`).toBe(true);
       });
 
+      it('measures keys in UTF-16 code units, after unescaping', async () => {
+        // 62 characters and a surrogate pair: 64 units, 63 code points, 66 UTF-8 bytes. Kept.
+        const pair = `${'x'.repeat(62)}🚀`;
+        // One unit more: 65 units but 64 code points. Never kept.
+        const over = `${pair}y`;
+        // 64 \u0061 escapes: 384 characters as written, 64 units once unescaped. Kept.
+        const escaped = '\\u0061'.repeat(STATS_MAX_KEY_LENGTH);
+        const a64 = 'a'.repeat(STATS_MAX_KEY_LENGTH);
+        const text = [
+          `{"${pair}":1,"${over}":1,"${escaped}":1,"level":"${pair}","service":"${escaped}"}`,
+          `{"level":"${over}","service":"${over}"}`,
+          `{"level":"${escaped}"}`,
+        ].join('\n');
+        const engine = create();
+        await engine.open(fileOf('lengths', text));
+        const run = await runToDone(engine);
+        expect(run.last.stats).toEqual({
+          records: 3,
+          errors: 0,
+          blank: 0,
+          byLevel: { [pair]: 1, [a64]: 1 },
+          byService: { [a64]: 1 },
+          fields: { [pair]: 1, [a64]: 1, level: 3, service: 2 },
+          other: { byLevel: 1, byService: 1, fields: 1 },
+        } satisfies ParseStats);
+      });
+
       it('starts again on a second open', async () => {
         const engine = create();
         await engine.open(fileOf('tail', '{"a":1}\n{"a":2}'));
