@@ -119,6 +119,13 @@ export function createTsEngine(options: TsEngineOptions = {}): Engine {
   let groupsFull = false;
   /** The plan changed since the store was last emptied. */
   let stale = false;
+  /**
+   * What writing one output line to the store took, in ms, from the last
+   * slices. A slice stops parsing early enough for its output to be written
+   * within `sliceMs` too. It starts at about what a line of a few hundred
+   * bytes takes, so the first slice keeps to its time as well.
+   */
+  let flushMsPerLine = 0.0005;
 
   const openFile = (): EngineInput => {
     if (!input) throw new Error('no file is open');
@@ -330,7 +337,7 @@ export function createTsEngine(options: TsEngineOptions = {}): Engine {
       const errors: ParseError[] = [];
       let done = false;
 
-      while (performance.now() - started < sliceMs) {
+      while (performance.now() - started + pending.length * flushMsPerLine < sliceMs) {
         if (outLine < index.length) {
           for (let n = 0; n < BATCH && outLine < index.length; n += 1)
             // oxlint-disable-next-line eslint/no-await-in-loop -- a piece at a time, within the slice
@@ -354,7 +361,11 @@ export function createTsEngine(options: TsEngineOptions = {}): Engine {
           parseLine(more, errors);
         }
       }
+      const lines = pending.length;
+      const flushStarted = performance.now();
       await flush();
+      if (lines > 0)
+        flushMsPerLine = (flushMsPerLine + (performance.now() - flushStarted) / lines) / 2;
 
       ms += performance.now() - started;
       const ahead = behind();
