@@ -23,6 +23,8 @@ Set by URL parameters, with a reload:
 
 Both default to `isolate`. As an isolate, a remote loads through the `mf:` source scheme (`src: 'mf:editor/Editor.isolate'`), in a pool of its own (`editor`, `engine`). On the main thread the shell loads `./X` with Module Federation's runtime and passes its kernel as the bus.
 
+A remote that can't start shows why in the status bar, wherever it runs. On the main thread that's the federation runtime's error. As an isolate, the kernel restarts it three times and then marks it `failed`, and the status bar shows the last crash's message.
+
 ## Shared Preact
 
 The editor remote shares `preact`, `preact/hooks` and `preact/jsx-runtime` as singletons. The shell gives it Preact on the main thread, and the worker's loader entry ([`src/mf-loader.ts`](src/mf-loader.ts)) gives it Preact in a worker, both from [`src/preact.ts`](src/preact.ts). The shell and the editor remote pin the same exact version (the `preact` catalog), so the remote always takes that copy and the loader prints no `mf:` message. The status bar counts any it does print, and the smoke spec fails on one.
@@ -39,11 +41,11 @@ Sent as a header on every dev and preview response ([`csp.ts`](csp.ts)), since a
 pnpm dev      # builds both remotes, serves them on :4800 and :4801, and the shell's dev server on :4797
 pnpm build    # both remotes, then the shell
 pnpm preview  # the built remotes and the built shell, on the same ports
-pnpm e2e      # the smoke spec on Chromium, Firefox and WebKit (WebKit in a persistent profile)
+pnpm e2e      # the smoke and start-failure specs on Chromium, Firefox and WebKit (WebKit in a persistent profile)
 pnpm test     # unit tests
 ```
 
-`VITE_EDITOR_REMOTE` and `VITE_ENGINE_REMOTE` at build time point the shell at remotes served elsewhere (base URLs ending in `/`); the CSP follows them.
+`VITE_EDITOR_REMOTE` and `VITE_ENGINE_REMOTE` at build time point the shell at remotes served elsewhere (base URLs ending in `/`); the CSP follows them. Unset or empty, each falls back on its local port.
 
 ## Not yet
 

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { IsolateManifest } from '@isoloop/host';
+import type { IsolateManifest, KernelEvents } from '@isoloop/host';
 import { EDITOR_GRANTS, ENGINE_GRANTS } from 'editor-contracts/grants';
 import { describe, expect, it, vi } from 'vitest';
 import type { MainThreadRemotes } from './main-thread.ts';
@@ -7,17 +7,48 @@ import { modesFrom } from './mode.ts';
 import { startEditor, startEngine, type PartsKernel } from './parts.ts';
 import { PREACT_VERSION } from './preact.ts';
 
-const fakeKernel = (): { kernel: PartsKernel; spawned: IsolateManifest[] } => {
+type Failed = KernelEvents['isolate:failed'];
+
+const fakeKernel = (
+  opts: { failOnSpawn?: Failed; throwOnSpawn?: Error } = {},
+): {
+  kernel: PartsKernel;
+  spawned: IsolateManifest[];
+  stopped: string[];
+  listeners: Set<(e: Failed) => void>;
+  emit: (e: Failed) => void;
+} => {
   const spawned: IsolateManifest[] = [];
+  const stopped: string[] = [];
+  const listeners = new Set<(e: Failed) => void>();
+  const emit = (e: Failed): void => {
+    for (const fn of listeners) fn(e);
+  };
   const kernel: PartsKernel = {
     spawn: (m) => {
+      if (opts.throwOnSpawn) throw opts.throwOnSpawn;
       spawned.push(m);
-      return { stop: () => Promise.resolve() };
+      // As a kernel that marks the isolate failed before `spawn` returns.
+      if (opts.failOnSpawn) emit(opts.failOnSpawn);
+      return {
+        stop: () => {
+          stopped.push(m.id);
+          return Promise.resolve();
+        },
+      };
+    },
+    on: (_event, fn) => {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
     },
     publish: () => Promise.resolve(),
     watch: () => () => {},
   };
-  return { kernel, spawned };
+  return { kernel, spawned, stopped, listeners, emit };
+};
+
+const noFailure = (e: Error): never => {
+  throw e;
 };
 
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in the parts only pass on
@@ -49,8 +80,8 @@ describe('modesFrom', () => {
 describe('the parts as isolates', () => {
   it('load through mf:, each in its own remote’s pool, with its grants', async () => {
     const { kernel, spawned } = fakeKernel();
-    await startEngine(kernel, 'isolate', noRemotes);
-    await startEditor(kernel, 'isolate', surface, noRemotes);
+    await startEngine(kernel, 'isolate', noRemotes, noFailure);
+    await startEditor(kernel, 'isolate', surface, noRemotes, noFailure);
     expect(spawned).toEqual([
       { id: 'engine', src: 'mf:engine/Engine.isolate', grants: ENGINE_GRANTS, pool: 'engine' },
       {
@@ -61,6 +92,46 @@ describe('the parts as isolates', () => {
         pool: 'editor',
       },
     ]);
+  });
+
+  it('report their own `failed` event, with the last crash’s message, and no other isolate’s', async () => {
+    const { kernel, emit } = fakeKernel();
+    const engine = vi.fn<(e: Error) => void>();
+    const editor = vi.fn<(e: Error) => void>();
+    await startEngine(kernel, 'isolate', noRemotes, engine);
+    await startEditor(kernel, 'isolate', surface, noRemotes, editor);
+    emit({ id: 'engine', reason: 'error', message: 'remote "engine" unreachable', pool: 'engine' });
+    expect(engine).toHaveBeenCalledExactlyOnceWith(new Error('remote "engine" unreachable'));
+    expect(editor).not.toHaveBeenCalled();
+  });
+
+  it('hear a failure the kernel reports before `spawn` returns', async () => {
+    const { kernel } = fakeKernel({
+      failOnSpawn: { id: 'engine', reason: 'spawn_failed', message: 'no worker' },
+    });
+    const failed = vi.fn<(e: Error) => void>();
+    await startEngine(kernel, 'isolate', noRemotes, failed);
+    expect(failed).toHaveBeenCalledExactlyOnceWith(new Error('no worker'));
+  });
+
+  it('stop the isolate and stop listening when stopped', async () => {
+    const { kernel, stopped, listeners, emit } = fakeKernel();
+    const failed = vi.fn<(e: Error) => void>();
+    const stop = await startEngine(kernel, 'isolate', noRemotes, failed);
+    stop();
+    expect(stopped).toEqual(['engine']);
+    expect(listeners.size).toBe(0);
+    emit({ id: 'engine', reason: 'error', message: 'late' });
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it('stop listening when `spawn` throws, and reject with its error', async () => {
+    const thrown = new Error('invalid_manifest');
+    const { kernel, listeners } = fakeKernel({ throwOnSpawn: thrown });
+    await expect(startEditor(kernel, 'isolate', surface, noRemotes, noFailure)).rejects.toBe(
+      thrown,
+    );
+    expect(listeners.size).toBe(0);
   });
 });
 
@@ -78,11 +149,20 @@ describe('the parts on the main thread', () => {
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as the federation runtime types it
         Promise.resolve(exposed[`${remote}/${expose}`] as T),
     });
-    await startEngine(kernel, 'main', remotes);
-    await startEditor(kernel, 'main', surface, remotes);
+    await startEngine(kernel, 'main', remotes, noFailure);
+    await startEditor(kernel, 'main', surface, remotes, noFailure);
     expect(spawned).toEqual([]);
     expect(start).toHaveBeenCalledWith(kernel);
     expect(mount).toHaveBeenCalledWith(surface, kernel);
+  });
+
+  it('reject when the remote doesn’t load, so the shell can say why', async () => {
+    const { kernel } = fakeKernel();
+    const unreachable = new Error('remote "engine" unreachable');
+    const remotes = async (): Promise<MainThreadRemotes> => ({
+      load: () => Promise.reject(unreachable),
+    });
+    await expect(startEngine(kernel, 'main', remotes, noFailure)).rejects.toBe(unreachable);
   });
 });
 

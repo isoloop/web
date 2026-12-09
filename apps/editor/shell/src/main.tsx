@@ -8,15 +8,16 @@ import { createEditorKernel } from './kernel.ts';
 import type { MainThreadRemotes } from './main-thread.ts';
 import { modesFrom } from './mode.ts';
 import { startEditor, startEngine } from './parts.ts';
-import { entriesOf, LOCAL_BASES, type RemoteBases } from './remotes.ts';
+import { basesFrom, entriesOf } from './remotes.ts';
 import { Shell } from './Shell.tsx';
 import '../../../../shared/booted.ts';
 
-const bases: RemoteBases = {
-  editor: import.meta.env.VITE_EDITOR_REMOTE ?? LOCAL_BASES.editor,
-  engine: import.meta.env.VITE_ENGINE_REMOTE ?? LOCAL_BASES.engine,
-};
-const entries = entriesOf(bases);
+const entries = entriesOf(
+  basesFrom({
+    editor: import.meta.env.VITE_EDITOR_REMOTE,
+    engine: import.meta.env.VITE_ENGINE_REMOTE,
+  }),
+);
 const modes = modesFrom(new URLSearchParams(location.search));
 const kernel = createEditorKernel(entries);
 
@@ -34,20 +35,24 @@ const mainThread = (): Promise<MainThreadRemotes> =>
 
 function App() {
   const [failure, setFailure] = useState<string>();
-  const fail = useCallback(
-    (part: string) => (e: unknown) => {
+  // Starts both parts once the surface is in the page; the cleanup stops them,
+  // including a part still loading when the shell unmounts.
+  const onSurface = useCallback((surface: HTMLElement) => {
+    let stopped = false;
+    const fail = (part: string) => (e: unknown) => {
+      if (stopped) return;
       console.error(e);
       setFailure(`The ${part} didn't start: ${e instanceof Error ? e.message : String(e)}`);
-    },
-    [],
-  );
-  const onSurface = useCallback(
-    (surface: HTMLElement) => {
-      startEngine(kernel, modes.engine, mainThread).catch(fail('engine'));
-      startEditor(kernel, modes.editor, surface, mainThread).catch(fail('editor'));
-    },
-    [fail],
-  );
+    };
+    const parts = [
+      startEngine(kernel, modes.engine, mainThread, fail('engine')).catch(fail('engine')),
+      startEditor(kernel, modes.editor, surface, mainThread, fail('editor')).catch(fail('editor')),
+    ];
+    return () => {
+      stopped = true;
+      for (const part of parts) void part.then((stop) => stop?.());
+    };
+  }, []);
   return <Shell kernel={kernel} modes={modes} onSurface={onSurface} failure={failure} />;
 }
 

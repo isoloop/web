@@ -11,8 +11,8 @@ const WHERE = { main: 'main thread', isolate: 'isolate' } as const;
 export type ShellProps = {
   kernel: Kernel;
   modes: Modes;
-  /** Starts the editor into its surface, once it's in the page. */
-  onSurface: (surface: HTMLElement) => void;
+  /** Starts the parts, the editor into its surface, once it's in the page; returns the function that stops them. */
+  onSurface: (surface: HTMLElement) => () => void;
   /** Why a remote failed to start, if one did. */
   failure: string | undefined;
 };
@@ -22,7 +22,8 @@ export function Shell({ kernel, modes, onSurface, failure }: ShellProps) {
   const progress = useProgress(kernel);
   const mfMessages = useMfMessages();
   useEffect(() => {
-    if (surface.current) onSurface(surface.current);
+    const el = surface.current;
+    return el ? onSurface(el) : undefined;
   }, [onSurface]);
   return (
     <>
