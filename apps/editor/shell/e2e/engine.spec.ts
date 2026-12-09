@@ -1,0 +1,198 @@
+// The TypeScript engine in its isolate (M9 A3): a file opened on the bus is
+// parsed, paged through `results.page`, and resumed from `parse.checkpoint`
+// after the engine crashes, once or twice in a row, with the checkpoint never
+// going back (decisions 27 and 45). The page has no file or crash controls
+// yet (A6, A7), so the specs use the kernel the E2E build exposes.
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures.ts';
+
+/** Lines in the generated file; every 1,000th isn't JSON. */
+const LINES = 120_000;
+const BAD_EVERY = 1_000;
+
+type Run = {
+  size: number;
+  checkpoints: number[];
+  progress: { bytes: number; lines: number; reparsedBytes: number }[];
+  stats?: { records: number; errors: number; blank: number };
+  errors: number[];
+  crashes: number;
+};
+
+/**
+ * Opens the editor, makes an NDJSON file of about 20 MB in the page, publishes
+ * it on `file.opened`, and records the engine's checkpoints, progress and
+ * errors. `crashAt` lists the checkpoints (by count, from 1) after which the
+ * engine's worker is killed, as a crash.
+ */
+async function openAndParse(page: Page, crashAt: number[]): Promise<void> {
+  await page.goto('./');
+  await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
+    'data-engine',
+    'ready',
+  );
+  await page.evaluate(
+    ({ lines, badEvery, crashAfter }) => {
+      type Kernel = {
+        publish(topic: unknown, value: unknown, opts?: { key?: string }): Promise<void>;
+        subscribe(
+          topic: unknown,
+          fn: (r: { value: never }) => void,
+          opts?: { from?: string },
+        ): () => void;
+        inspect(): { kill(id: string): Promise<void> };
+      };
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
+      const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
+        kernel: Kernel;
+        topics: Record<string, unknown>;
+      };
+      const parts: string[] = [];
+      for (let i = 1; i <= lines; i += 1)
+        parts.push(
+          i % badEvery === 0
+            ? `not json ${i}`
+            : JSON.stringify({
+                ts: 1_700_000_000_000 + i,
+                level: ['info', 'warn', 'error'][i % 3],
+                service: ['api', 'auth', 'billing', 'search'][i % 4],
+                i,
+                msg: `request ${i} handled in ${i % 97} ms, ${'x'.repeat(100)}`,
+              }),
+        );
+      const file = new File([`${parts.join('\n')}\n`], 'generated.ndjson');
+      const run: Run = { size: file.size, checkpoints: [], progress: [], errors: [], crashes: 0 };
+      Reflect.set(globalThis, 'run', run);
+      kernel.subscribe(
+        topics['parseCheckpoint'],
+        (r: { value: { offset: number } }) => {
+          run.checkpoints.push(r.value.offset);
+          if (crashAfter.includes(run.checkpoints.length) && r.value.offset < file.size) {
+            run.crashes += 1;
+            void kernel.inspect().kill('engine');
+          }
+        },
+        { from: 'earliest' },
+      );
+      kernel.subscribe(topics['parseProgress'], (r: { value: Run['progress'][number] }) =>
+        run.progress.push(r.value),
+      );
+      kernel.subscribe(topics['parseStats'], (r: { value: NonNullable<Run['stats']> }) => {
+        run.stats = r.value;
+      });
+      kernel.subscribe(
+        topics['parseErrors'],
+        (r: { value: { line: number } }) => run.errors.push(r.value.line),
+        { from: 'earliest' },
+      );
+      void kernel.publish(topics['fileOpened'], {
+        id: 'generated',
+        name: file.name,
+        size: file.size,
+        file,
+      });
+    },
+    { lines: LINES, badEvery: BAD_EVERY, crashAfter: crashAt },
+  );
+}
+
+const runOf = (page: Page): Promise<Run> =>
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by openAndParse
+  page.evaluate(() => Reflect.get(globalThis, 'run') as Run);
+
+/** Waits for the checkpoint at the file's end, then checks what every parse must give. */
+async function expectParsed(page: Page): Promise<Run> {
+  await expect
+    .poll(
+      async () => {
+        const run = await runOf(page);
+        return run.checkpoints.at(-1) === run.size;
+      },
+      { timeout: 60_000 },
+    )
+    .toBe(true);
+  // The last stats follow the last checkpoint in the same step.
+  await expect.poll(async () => (await runOf(page)).stats?.records).toBe(LINES - LINES / BAD_EVERY);
+  const run = await runOf(page);
+  expect(run.stats).toMatchObject({ errors: LINES / BAD_EVERY, blank: 0 });
+  // No error reported twice, none missed.
+  expect(run.errors).toEqual(
+    Array.from({ length: LINES / BAD_EVERY }, (_, i) => (i + 1) * BAD_EVERY),
+  );
+  // The checkpoint never goes back (decision 45).
+  expect(run.checkpoints).toEqual(run.checkpoints.toSorted((a, b) => a - b));
+  return run;
+}
+
+test('parses an opened file and answers page requests from it and its output', async ({ page }) => {
+  await openAndParse(page, []);
+  const run = await expectParsed(page);
+  expect(run.progress.at(-1)).toMatchObject({ bytes: run.size, lines: LINES, reparsedBytes: 0 });
+
+  const pages = await page.evaluate(async () => {
+    type Kernel = {
+      request(topic: unknown, value: unknown): Promise<{ lines: string[]; total: number }>;
+      publish(topic: unknown, value: unknown, opts?: { key?: string }): Promise<void>;
+    };
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
+    const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
+      kernel: Kernel;
+      topics: Record<string, unknown>;
+    };
+    const input = await kernel.request(topics['resultsPage'], { of: 'input', from: 999, count: 2 });
+    // With no plan the output is every record as it is, written to OPFS in a worker.
+    const records = await kernel.request(topics['resultsPage'], {
+      of: 'output',
+      from: 998,
+      count: 2,
+    });
+    await kernel.publish(
+      topics['query'],
+      { groupBy: ['service'], aggregate: { count: { fn: 'count' } } },
+      { key: String(topics['CURRENT']) },
+    );
+    for (;;) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- until the new plan's output is built
+      const output = await kernel.request(topics['resultsPage'], {
+        of: 'output',
+        from: 0,
+        count: 10,
+      });
+      if (output.total === 4 && output.lines.join().includes('"count":29880'))
+        return { input, records, output };
+      // oxlint-disable-next-line eslint/no-await-in-loop -- a short wait between asks
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  });
+  expect(pages.input.lines).toEqual(['not json 1000', expect.stringContaining('"i":1001,')]);
+  expect(pages.input.total).toBe(LINES);
+  expect(pages.records.lines).toEqual([
+    expect.stringContaining('"i":999,'),
+    expect.stringContaining('"i":1001,'),
+  ]);
+  expect(pages.records.total).toBe(LINES - LINES / BAD_EVERY);
+  // 30,000 lines per service, in the order each first appears; the lines that
+  // aren't JSON are every 1,000th, all `api`'s (i % 4 === 0).
+  expect(pages.output.lines).toEqual([
+    '{"service":"auth","count":30000}',
+    '{"service":"billing","count":30000}',
+    '{"service":"search","count":30000}',
+    '{"service":"api","count":29880}',
+  ]);
+});
+
+test('resumes from the checkpoint after the engine crashes mid-parse', async ({ page }) => {
+  await openAndParse(page, [2]);
+  const run = await expectParsed(page);
+  expect(run.crashes).toBe(1);
+  // The restarted engine read the file again below the checkpoint it resumed from.
+  expect(run.progress.at(-1)?.reparsedBytes).toBeGreaterThan(0);
+});
+
+test('never moves the checkpoint back after two crashes in a row', async ({ page }) => {
+  // The second crash comes on the first checkpoint the restarted engine publishes.
+  await openAndParse(page, [2, 3]);
+  const run = await expectParsed(page);
+  expect(run.crashes).toBe(2);
+  expect(run.progress.at(-1)?.reparsedBytes).toBeGreaterThan(0);
+});

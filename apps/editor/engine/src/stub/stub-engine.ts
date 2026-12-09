@@ -1,5 +1,5 @@
 // A stub engine: the plainest code that passes the conformance suite, so the
-// suite can be checked before the TypeScript engine (A3) exists. It keeps
+// suite was checked before the TypeScript engine (A3) existed. It keeps
 // every line and record in memory, which is fine for the 1 and 10 MB fixtures
 // and nothing bigger; the real engine keeps a line index and writes its output
 // to OPFS (decisions 9, 11 and 28).

@@ -162,7 +162,7 @@ export function createTsEngine(options: TsEngineOptions = {}): Engine {
     }
   };
 
-  /** Runs the plan on record `line`, which comes next in the output. */
+  /** Runs the plan on a record, the next one in the output. */
   const output = (text: string, value: JsonObject): void => {
     if (!matches(value, plan)) return;
     if (!plan.aggregate) {

@@ -1,6 +1,6 @@
 # Large-file editor
 
-An editor and parser for large NDJSON files (M9, [plan](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-large-file-editor.md)), built from a shell and two Module Federation remotes. This folder is the shell; the remotes are [`../editor`](../editor/) and [`../engine`](../engine/), and the topics they share are in [`../contracts`](../contracts/). So far it's the skeleton (task A1): each part starts and the engine's first progress reaches the editor and the status bar. Opening, parsing and viewing files come with the next tasks.
+An editor and parser for large NDJSON files (M9, [plan](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-large-file-editor.md)), built from a shell and two Module Federation remotes. This folder is the shell; the remotes are [`../editor`](../editor/) and [`../engine`](../engine/), and the topics they share are in [`../contracts`](../contracts/). Each part starts, and the engine parses a file published on `file.opened` and answers `results.page` (tasks A1 and A3). Opening files from the page and viewing them come with the next tasks.
 
 It builds on `@isoloop/*@0.3.0-next.2`, the first preview with source schemes and `@isoloop/federation` (isoloop ADR 0027), and moves to `0.3.0` when it's released.
 
@@ -43,13 +43,15 @@ Sent as a header on every dev and preview response ([`csp.ts`](csp.ts)), since a
 pnpm dev      # builds both remotes, serves them on :4800 and :4801, and the shell's dev server on :4797
 pnpm build    # both remotes, then the shell
 pnpm preview  # the built remotes and the built shell, on the same ports
-pnpm e2e      # the smoke and start-failure specs on Chromium, Firefox and WebKit (WebKit in a persistent profile)
+pnpm e2e      # the smoke, start-failure and engine specs on Chromium, Firefox and WebKit (WebKit in a persistent profile)
 pnpm test     # unit tests
 ```
+
+The E2E specs run against a build made with `VITE_EDITOR_E2E=1` (`playwright.config.ts` sets it), which puts the kernel and the topics on `globalThis.editorE2E`: the engine spec publishes a generated file on `file.opened` and kills the engine's worker through `kernel.inspect()`, since the page has no controls for either yet. Other builds leave it out.
 
 `VITE_EDITOR_REMOTE` and `VITE_ENGINE_REMOTE` at build time point the shell at remotes served elsewhere (base URLs ending in `/`); the CSP follows them. Each is trimmed; unset, empty or only spaces, it falls back on its local port.
 
 ## Not yet
 
-- The engine on the main thread can't answer `results.page` requests: the kernel has `request` but no `reply`. The main-thread build (A7) needs another path for pages.
+- The engine on the main thread can't answer `results.page` requests yet. A main-thread part gets the kernel through `fromKernel` (`editor-contracts/bus`), whose `respond` answers nothing until the kernel has its own `kernel.respond` (isoloop ADR 0030), which the main-thread build wires in (A7).
 - React's StrictMode. On `@isoloop/*` 0.3.0-next.2, an isolate stopped and spawned again at once under the same id sometimes never receives `parse.progress`, or its own progress never arrives (isoloop/isoloop#648). StrictMode does exactly that in a development build, so the shell doesn't use it yet. Production builds run the effect once. The remount is covered by unit tests on a kernel that keeps ids as the host does, not yet in a browser.
