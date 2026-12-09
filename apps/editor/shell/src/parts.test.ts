@@ -4,7 +4,7 @@ import { EDITOR_GRANTS, ENGINE_GRANTS } from 'editor-contracts/grants';
 import { describe, expect, it, vi } from 'vitest';
 import type { MainThreadRemotes } from './main-thread.ts';
 import { modesFrom } from './mode.ts';
-import { startEditor, startEngine, type PartsKernel } from './parts.ts';
+import { startEditor, startEngine, startParts, type PartsKernel } from './parts.ts';
 import { PREACT_VERSION } from './preact.ts';
 
 type Failed = KernelEvents['isolate:failed'];
@@ -163,6 +163,60 @@ describe('the parts on the main thread', () => {
       load: () => Promise.reject(unreachable),
     });
     await expect(startEngine(kernel, 'main', remotes, noFailure)).rejects.toBe(unreachable);
+  });
+});
+
+describe('both parts, as the shell starts them', () => {
+  it('stop both isolates, and hear no failure after', async () => {
+    const { kernel, stopped, emit } = fakeKernel();
+    const onFail = vi.fn();
+    const stop = startParts(kernel, modesFrom(new URLSearchParams('')), surface, noRemotes, onFail);
+    stop();
+    await vi.waitFor(() => expect(stopped.toSorted()).toEqual(['editor', 'engine']));
+    emit({ id: 'engine', reason: 'error', message: 'late' });
+    expect(onFail).not.toHaveBeenCalled();
+  });
+
+  it('stop a main-thread part that was still loading, once it has loaded', async () => {
+    const { kernel } = fakeKernel();
+    const unmount = vi.fn();
+    const loading: { resolve?: (remotes: MainThreadRemotes) => void } = {};
+    const remotes = (): Promise<MainThreadRemotes> =>
+      new Promise((resolve) => {
+        loading.resolve = resolve;
+      });
+    const stop = startParts(
+      kernel,
+      { editor: 'main', engine: 'isolate' },
+      surface,
+      remotes,
+      vi.fn(),
+    );
+    stop();
+    expect(unmount).not.toHaveBeenCalled();
+    loading.resolve?.({
+      load: <T>(): Promise<T> =>
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as the federation runtime types it
+        Promise.resolve({ mountEditor: () => unmount } as T),
+    });
+    await vi.waitFor(() => expect(unmount).toHaveBeenCalledOnce());
+  });
+
+  it('say which part didn’t start, in either mode', async () => {
+    const { kernel, emit } = fakeKernel();
+    const onFail = vi.fn();
+    const unreachable = new Error('remote "editor" unreachable');
+    startParts(
+      kernel,
+      { editor: 'main', engine: 'isolate' },
+      surface,
+      async () => ({ load: () => Promise.reject(unreachable) }),
+      onFail,
+    );
+    emit({ id: 'engine', reason: 'error', message: 'not an ES module entry' });
+    await vi.waitFor(() => expect(onFail).toHaveBeenCalledTimes(2));
+    expect(onFail).toHaveBeenCalledWith('engine', new Error('not an ES module entry'));
+    expect(onFail).toHaveBeenCalledWith('editor', unreachable);
   });
 });
 

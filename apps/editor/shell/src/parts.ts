@@ -8,7 +8,8 @@ import type { IsolateManifest, KernelEvents } from '@isoloop/host';
 import type { EditorBus } from 'editor-contracts/bus';
 import { EDITOR_GRANTS, ENGINE_GRANTS } from 'editor-contracts/grants';
 import type { MainThreadRemotes } from './main-thread.ts';
-import { POOLS, type Mode } from './mode.ts';
+import { POOLS, type Mode, type Modes } from './mode.ts';
+import type { RemoteName } from './remotes.ts';
 
 export type Stop = () => void;
 
@@ -85,4 +86,34 @@ export async function startEditor(
     mountEditor: (el: Element, bus: EditorBus) => Stop;
   }>('editor', 'Editor');
   return mountEditor(surface, kernel);
+}
+
+/**
+ * Starts both parts, each where `modes` says, and returns the function that
+ * stops them, including a part still loading on the main thread, which is
+ * stopped once it has loaded. `onFail` hears why a part didn't start, until
+ * the parts are stopped.
+ */
+export function startParts(
+  kernel: PartsKernel,
+  modes: Modes,
+  surface: Element,
+  remotes: () => Promise<MainThreadRemotes>,
+  onFail: (part: RemoteName, error: unknown) => void,
+): Stop {
+  let stopped = false;
+  const fail =
+    (part: RemoteName) =>
+    (e: unknown): undefined => {
+      if (!stopped) onFail(part, e);
+      return undefined;
+    };
+  const parts = [
+    startEngine(kernel, modes.engine, remotes, fail('engine')).catch(fail('engine')),
+    startEditor(kernel, modes.editor, surface, remotes, fail('editor')).catch(fail('editor')),
+  ];
+  return () => {
+    stopped = true;
+    for (const part of parts) void part.then((stop) => stop?.());
+  };
 }

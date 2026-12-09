@@ -7,7 +7,7 @@ import { createRoot } from 'react-dom/client';
 import { createEditorKernel } from './kernel.ts';
 import type { MainThreadRemotes } from './main-thread.ts';
 import { modesFrom } from './mode.ts';
-import { startEditor, startEngine } from './parts.ts';
+import { startParts } from './parts.ts';
 import { basesFrom, entriesOf } from './remotes.ts';
 import { Shell } from './Shell.tsx';
 import '../../../../shared/booted.ts';
@@ -35,24 +35,15 @@ const mainThread = (): Promise<MainThreadRemotes> =>
 
 function App() {
   const [failure, setFailure] = useState<string>();
-  // Starts both parts once the surface is in the page; the cleanup stops them,
-  // including a part still loading when the shell unmounts.
-  const onSurface = useCallback((surface: HTMLElement) => {
-    let stopped = false;
-    const fail = (part: string) => (e: unknown) => {
-      if (stopped) return;
-      console.error(e);
-      setFailure(`The ${part} didn't start: ${e instanceof Error ? e.message : String(e)}`);
-    };
-    const parts = [
-      startEngine(kernel, modes.engine, mainThread, fail('engine')).catch(fail('engine')),
-      startEditor(kernel, modes.editor, surface, mainThread, fail('editor')).catch(fail('editor')),
-    ];
-    return () => {
-      stopped = true;
-      for (const part of parts) void part.then((stop) => stop?.());
-    };
-  }, []);
+  // Starts both parts once the surface is in the page; the cleanup stops them.
+  const onSurface = useCallback(
+    (surface: HTMLElement) =>
+      startParts(kernel, modes, surface, mainThread, (part, e) => {
+        console.error(e);
+        setFailure(`The ${part} didn't start: ${e instanceof Error ? e.message : String(e)}`);
+      }),
+    [],
+  );
   return <Shell kernel={kernel} modes={modes} onSurface={onSurface} failure={failure} />;
 }
 

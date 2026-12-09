@@ -71,7 +71,16 @@ for (const part of PARTS)
         });
         await expect(failure).toHaveText(SAYS[mode][fault]);
         expect(caught()).toBeGreaterThan(0);
-        // Only the part asked for failed.
-        await expect(failure).toHaveCount(1);
+        // The other part starts as usual, and the failure still names only the broken one.
+        if (other === 'editor')
+          await expect(
+            page.locator('[data-surface="editor"] [data-part="editor"]'),
+          ).toHaveAttribute('data-where', 'isolate');
+        else
+          await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
+            'data-engine',
+            'ready',
+          );
+        await expect(failure).toHaveText(new RegExp(`^The ${part} didn't start: `));
       });
     }
