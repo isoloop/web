@@ -25,7 +25,7 @@ Both default to `isolate`. As an isolate, a remote loads through the `mf:` sourc
 
 A remote that can't start shows why in the status bar, wherever it runs, one message per part. On the main thread that's the federation runtime's error. As an isolate, the kernel restarts it three times and then marks it `failed`, and the status bar shows the last crash's message.
 
-The shell spawns the isolates before `startParts` returns, and its stop never starts a main-thread part that loads afterwards, so an unmount and a remount right after leave one engine and one editor running.
+The shell spawns the isolates before `startParts` returns, and its stop never starts a main-thread part that loads afterwards, so an unmount and a remount right after never find an id taken or start a part twice. Whether a respawned isolate keeps its bus connection is the library's side, which has a known fault; see "Not yet".
 
 ## Shared Preact
 
@@ -52,3 +52,4 @@ pnpm test     # unit tests
 ## Not yet
 
 - The engine on the main thread can't answer `results.page` requests: the kernel has `request` but no `reply`. The main-thread build (A7) needs another path for pages.
+- React's StrictMode. On `@isoloop/*` 0.3.0-next.2, an isolate stopped and spawned again at once under the same id sometimes never receives `parse.progress`, or its own progress never arrives (isoloop/isoloop#648). StrictMode does exactly that in a development build, so the shell doesn't use it yet. Production builds run the effect once. The remount is covered by unit tests on a kernel that keeps ids as the host does, not yet in a browser.
