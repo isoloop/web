@@ -1,0 +1,90 @@
+import type { OutputOf, ReplyOutputOf } from '@isoloop/bus';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import type {
+  Checkpoint,
+  Page,
+  PageRequest,
+  ParseError,
+  ParseProgress,
+  ParseStats,
+} from '../../engine/src/contract/engine.ts';
+import type { QueryPlan } from '../../engine/src/contract/plan.ts';
+import list, {
+  fileOpened,
+  parseCheckpoint,
+  parseErrors,
+  parseProgress,
+  parseStats,
+  query,
+  resultsPage,
+} from './contracts.ts';
+import { EDITOR_GRANTS, ENGINE_GRANTS } from './grants.ts';
+
+const valid = (schema: (typeof list.topics)[number]['schema'], value: unknown): boolean => {
+  const r = schema['~standard'].validate(value);
+  if (r instanceof Promise) throw new Error('async schema');
+  return r.issues === undefined;
+};
+
+describe('the editor topics', () => {
+  it('are decision 10’s seven, in its order', () => {
+    expect(list.topics.map((t) => t.name)).toEqual([
+      'file.opened.v1',
+      'query.v1',
+      'parse.progress.v1',
+      'parse.stats.v1',
+      'parse.errors.v1',
+      'parse.checkpoint.v1',
+      'results.page.v1',
+    ]);
+  });
+
+  it('carry the engine contract’s shapes', () => {
+    expectTypeOf<OutputOf<typeof query>>().toExtend<QueryPlan>();
+    expectTypeOf<QueryPlan>().toExtend<OutputOf<typeof query>>();
+    expectTypeOf<OutputOf<typeof parseProgress>>().toEqualTypeOf<ParseProgress>();
+    expectTypeOf<OutputOf<typeof parseStats>>().toEqualTypeOf<ParseStats>();
+    expectTypeOf<OutputOf<typeof parseErrors>>().toEqualTypeOf<ParseError>();
+    expectTypeOf<OutputOf<typeof parseCheckpoint>>().toEqualTypeOf<Checkpoint>();
+    expectTypeOf<OutputOf<typeof resultsPage>>().toEqualTypeOf<PageRequest>();
+    expectTypeOf<ReplyOutputOf<typeof resultsPage>>().toEqualTypeOf<Page>();
+  });
+
+  it('take a file as a handle or a path, and nothing else', () => {
+    const base = { id: 'f1', name: 'logs.ndjson', size: 3 };
+    expect(valid(fileOpened.schema, { ...base, file: new Blob(['{}\n']) })).toBe(true);
+    expect(valid(fileOpened.schema, { ...base, path: 'editor/logs.ndjson' })).toBe(true);
+    expect(valid(fileOpened.schema, base)).toBe(false);
+    expect(valid(fileOpened.schema, { ...base, file: '{}' })).toBe(false);
+    expect(
+      valid(fileOpened.schema, { ...base, file: new Blob(['{}\n']), path: 'editor/logs.ndjson' }),
+    ).toBe(false);
+    expect(valid(fileOpened.schema, { ...base, path: 'editor/logs.ndjson', bytes: 3 })).toBe(false);
+  });
+
+  it('keep the last file only, in memory', () => {
+    expect(fileOpened.retention).toEqual({ kind: 'last-n', n: 1 });
+    expect(list.topics.every((t) => t.durability === undefined)).toBe(true);
+  });
+
+  it('keep the plan and the checkpoint compacted, and only the last progress and stats', () => {
+    expect(query.retention).toEqual({ kind: 'compacted' });
+    expect(parseCheckpoint.retention).toEqual({ kind: 'compacted' });
+    expect(parseProgress.retention).toEqual({ kind: 'last-n', n: 1 });
+    expect(parseStats.retention).toEqual({ kind: 'last-n', n: 1 });
+  });
+
+  it('cap a page request at the engine’s 1,000 lines', () => {
+    expect(valid(resultsPage.schema, { of: 'input', from: 0, count: 1_000 })).toBe(true);
+    expect(valid(resultsPage.schema, { of: 'input', from: 0, count: 1_001 })).toBe(false);
+    expect(valid(resultsPage.schema, { of: 'input', from: 0, count: 0 })).toBe(false);
+  });
+
+  it('are each read or written by a remote, through its grants', () => {
+    // The grants name topics exactly, with no `*`, so a plain lookup is the match.
+    const all = [ENGINE_GRANTS, EDITOR_GRANTS].flatMap((g) => g.publish.concat(g.subscribe));
+    const names = list.topics.map((t) => t.name);
+    expect(names.filter((t) => !all.includes(t))).toEqual([]);
+    expect(all.filter((t) => !names.includes(t))).toEqual([]);
+  });
+});

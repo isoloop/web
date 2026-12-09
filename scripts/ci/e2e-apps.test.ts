@@ -18,13 +18,27 @@ const PKGS: Pkg[] = [
     e2e: true,
   },
   { dir: 'apps/dashboards/plant', name: 'plant', deps: ['compare', 'creator', 'ui'], e2e: true },
-  { dir: 'apps/editor/editor', name: 'editor-editor', deps: [], e2e: false },
-  { dir: 'apps/editor/engine', name: 'editor-engine', deps: [], e2e: false },
+  { dir: 'apps/editor/contracts', name: 'editor-contracts', deps: [], e2e: false },
+  { dir: 'apps/editor/editor', name: 'editor-editor', deps: ['editor-contracts'], e2e: false },
+  { dir: 'apps/editor/engine', name: 'editor-engine', deps: ['editor-contracts'], e2e: false },
+  {
+    dir: 'apps/editor/shell',
+    name: 'editor',
+    deps: ['editor-contracts', 'editor-editor', 'editor-engine', 'ui'],
+    e2e: true,
+  },
   { dir: 'packages/compare', name: 'compare', deps: [], e2e: false },
   { dir: 'packages/creator', name: 'creator', deps: [], e2e: true },
   { dir: 'packages/ui', name: 'ui', deps: [], e2e: false },
 ];
-const ALL = ['basic', 'dashboards/markets', 'dashboards/plant', 'packages/creator', 'processor'];
+const ALL = [
+  'basic',
+  'dashboards/markets',
+  'dashboards/plant',
+  'editor/shell',
+  'packages/creator',
+  'processor',
+];
 const run = (files: string[] | null, sides?: { base: string; head: string }): string[] =>
   affectedApps({ files, pkgs: PKGS, ...(sides ? { lock: sides } : {}) }).apps;
 
@@ -87,7 +101,7 @@ void describe('affectedApps', () => {
   });
 
   void it('runs a package and every app that depends on it (web#165: packages/ui)', () => {
-    const ui = ['basic', 'dashboards/markets', 'dashboards/plant', 'processor'];
+    const ui = ['basic', 'dashboards/markets', 'dashboards/plant', 'editor/shell', 'processor'];
     assert.deepEqual(run(['packages/ui/src/base.css']), ui);
     assert.deepEqual(run(['packages/creator/src/x.ts']), [
       'dashboards/markets',
@@ -116,13 +130,22 @@ void describe('affectedApps', () => {
     assert.deepEqual(run(['apps/basic/src/x.ts', 'shared/x.ts']), ALL);
   });
 
+  void it("runs the editor's E2E for a change to either remote or its topics (M9 A1)", () => {
+    for (const file of [
+      'apps/editor/engine/src/remote/start.ts',
+      'apps/editor/editor/src/remote/Editor.tsx',
+      'apps/editor/contracts/src/contracts.ts',
+    ])
+      assert.deepEqual(run([file]), ['editor/shell']);
+  });
+
   void it('says why each app runs', () => {
     const { why } = affectedApps({
       files: ['packages/ui/src/a.css', 'apps/basic/src/main.ts'],
       pkgs: PKGS,
     });
     assert.deepEqual(why, [
-      'packages/ui/src/a.css: basic, processor, dashboards/markets, dashboards/plant',
+      'packages/ui/src/a.css: basic, processor, dashboards/markets, dashboards/plant, editor/shell',
     ]);
   });
 });

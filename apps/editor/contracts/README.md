@@ -1,0 +1,22 @@
+# Editor contracts
+
+The large-file editor's topics (M9, decision 10), in one module. The bus worker imports it by URL to check records; the [shell](../shell/) and both remotes import it for the topic refs, the `CURRENT` key and their types (`Progress`), and the shell also passes its list to `createKernel`.
+
+| Topic | Retention | Written by | Read by |
+| --- | --- | --- | --- |
+| `file.opened.v1` | last 1, memory | the shell, the generator | the engine |
+| `query.v1` | compacted, key `current` | the editor | the engine |
+| `parse.progress.v1` | last 1, no key | the engine | the shell (`kernel.watch`), the editor (`useWatch`) |
+| `parse.stats.v1` | last 1, no key | the engine | the editor (`useWatch`) |
+| `parse.errors.v1` | last 1,000 | the engine | the editor (`subscribe`) |
+| `parse.checkpoint.v1` | compacted, key `current` | the engine | the engine, after a restart |
+| `results.page.v1` | last 64, requestable | the editor asks, the engine replies | the editor |
+
+Records on the compacted topics (`query.v1`, `parse.checkpoint.v1`) are published with the key `CURRENT` (`'current'`): compaction keeps the newest record per key and never removes a record with no key, so a keyless publish would grow the log for the page's life. `parse.progress.v1` and `parse.stats.v1` are keyless and keep their last record only, so watchers read the key `null`.
+
+The shapes are the engine contract's ([`../engine/src/contract/`](../engine/src/contract/)), and `contracts.test.ts` checks that they agree. The schemas call `z.config({ jitless: true })` (decision 31), since the app's CSP has no `'unsafe-eval'`.
+
+- [`src/grants.ts`](src/grants.ts): what each remote's isolate may publish and read.
+- [`src/bus.ts`](src/bus.ts): `EditorBus`, the bus calls a remote's code uses, which both an isolate's `ctx.bus` and the shell's kernel have, so the same code runs on the main thread and in an isolate.
+
+Not versioned (in changesets' `ignore` list): the editor app is, as `editor-v*`.
