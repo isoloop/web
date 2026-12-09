@@ -47,9 +47,10 @@ import { createTsEngine } from '../ts/ts-engine.ts';
 /** How often progress, stats and the checkpoint go out during a parse. */
 export const PUBLISH_EVERY_MS = 100;
 /**
- * How long the engine waits for the first view of its watch on
- * `parse.checkpoint` before it opens a file without it. A watch can be
- * refused, and `watch` has no error callback to say so.
+ * How long the engine waits, once a file has arrived, for the first view of
+ * its watch on `parse.checkpoint` before it opens the file without it. A
+ * watch can be refused or fail to start, and `watch` has no error callback
+ * to say so.
  */
 export const WATCH_WAIT_MS = 1_000;
 /** Most errors in one flush, so the bus never has 1,000 calls waiting (it refuses more). */
@@ -70,7 +71,7 @@ export interface StartOptions {
   readFile?: (opened: Opened) => Promise<Blob>;
   /** How often progress, stats and the checkpoint go out during a parse. Default {@link PUBLISH_EVERY_MS}. */
   publishEveryMs?: number;
-  /** How long to wait for the checkpoint on the bus before opening without it. Default {@link WATCH_WAIT_MS}. */
+  /** How long to wait, once a file has arrived, for the checkpoint on the bus before opening without it. Default {@link WATCH_WAIT_MS}. */
   watchWaitMs?: number;
 }
 
@@ -167,6 +168,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
   const engine = (options.createEngine ?? createDefaultEngine)();
   const readFile = options.readFile ?? readOpenedFile;
   const publishEveryMs = options.publishEveryMs ?? PUBLISH_EVERY_MS;
+  const watchWaitMs = options.watchWaitMs ?? WATCH_WAIT_MS;
   let stopped = false;
 
   // One engine call at a time, as the contract asks: parse slices, pages
@@ -305,42 +307,39 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
 
   /**
    * The checkpoint on the bus is known: the watch's first view came, or it
-   * didn't in time. No file opens before, so the first publish is never
-   * below the checkpoint on the bus.
+   * didn't within `watchWaitMs` of a file arriving. No file opens before, so
+   * the first publish is never below the checkpoint on the bus.
    */
   let primed = false;
+  /** The wait for the first view, from the first file on. */
+  let waiting: ReturnType<typeof setTimeout> | undefined;
   const prime = (): void => {
     if (primed || stopped) return;
     primed = true;
     clearTimeout(waiting);
     open();
   };
-  const waiting = setTimeout(() => {
-    if (primed || stopped) return;
-    console.warn(
-      `The engine got no view of parse.checkpoint in ${options.watchWaitMs ?? WATCH_WAIT_MS} ms; it opens files without it.`,
-    );
-    prime();
-  }, options.watchWaitMs ?? WATCH_WAIT_MS);
+
+  /** A checkpoint read from the bus: kept, and resumed from when it is ahead of the parse. */
+  const read = (checkpoint: Checkpoint): void => {
+    keep(checkpoint);
+    if (primed && opened?.id === checkpoint.id && checkpoint.offset > (at?.offset ?? 0)) open();
+  };
 
   const offs = [
     bus.watch(
       parseCheckpoint,
       (view) => {
         const checkpoint = view.get(CURRENT);
-        if (checkpoint) keep(checkpoint);
+        if (checkpoint) read(checkpoint);
         prime();
       },
       { keys: [CURRENT] },
     ),
     bus.subscribe(
       parseCheckpoint,
-      (record) => {
-        const checkpoint = record.value;
-        keep(checkpoint);
-        // One from before a restart, ahead of where the parse is: resume from it.
-        if (opened?.id === checkpoint.id && checkpoint.offset > (at?.offset ?? 0)) open();
-      },
+      // One from before a restart, ahead of where the parse is: resume from it.
+      (record) => read(record.value),
       { from: 'earliest' },
     ),
     bus.subscribe(
@@ -357,7 +356,17 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
       fileOpened,
       (record) => {
         opened = record.value;
-        if (primed) open();
+        if (primed) {
+          open();
+          return;
+        }
+        waiting ??= setTimeout(() => {
+          if (primed || stopped) return;
+          console.warn(
+            `The engine got no view of parse.checkpoint ${watchWaitMs} ms after a file; it opens the file without it.`,
+          );
+          prime();
+        }, watchWaitMs);
       },
       { from: 'earliest' },
     ),

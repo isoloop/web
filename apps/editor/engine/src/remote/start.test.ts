@@ -14,6 +14,7 @@ import type { EditorBus, RespondInfo } from 'editor-contracts/bus';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   Checkpoint,
+  Engine,
   Page,
   PageRequest,
   ParseError,
@@ -194,6 +195,16 @@ function crashPast(
       resolve(checkpoint);
     });
   });
+}
+
+/** A run of the 10 MB file stopped past `fraction` of it: its last checkpoint and its errors. */
+async function stoppedPast(fraction: number) {
+  const first = memoryBus();
+  const stop = startEngine(first.bus, { publishEveryMs: 0 });
+  const crash = crashPast(first.onPublish, stop, fraction);
+  await first.bus.publish(fileOpened, opened);
+  const checkpoint = await crash;
+  return { checkpoint, errors: first.values(parseErrors) };
 }
 
 /** Waits until the engine has published a checkpoint at the file's end. */
@@ -499,6 +510,77 @@ describe('startEngine', () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(fake.values(parseCheckpoint)).toEqual([]);
     await parsed(() => fake.values(parseCheckpoint));
+  });
+
+  it('waits for the view from when a file arrives, however long the bus takes to answer', async () => {
+    const before = await stoppedPast(1 / 2);
+    // Nothing for longer than `watchWaitMs`; then the file, the view, and the
+    // subscription's checkpoint, each later.
+    const fake = memoryBus({ [fileOpened.name]: 200, [parseCheckpoint.name]: 400 }, 250);
+    await fake.bus.publish(fileOpened, opened);
+    await fake.bus.publish(parseCheckpoint, before.checkpoint, { key: CURRENT });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    stops.push(startEngine(fake.bus, { watchWaitMs: 100 }));
+    await parsed(() => fake.values(parseCheckpoint));
+    expectRising(fake.values(parseCheckpoint));
+    expect([...before.errors, ...fake.values(parseErrors)]).toEqual(want.errors);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('opens the file again from a first view that comes after it opened without one', async () => {
+    const before = await stoppedPast(0.7);
+    expect(before.checkpoint.offset).toBeLessThan(want.bytes);
+    // The view comes after the wait; the subscription's checkpoint, never in the test.
+    const fake = memoryBus({ [parseCheckpoint.name]: 60_000 }, 150);
+    await fake.bus.publish(fileOpened, opened);
+    await fake.bus.publish(parseCheckpoint, before.checkpoint, { key: CURRENT });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // The first slice takes 300 ms, so nothing of this run's is on the bus
+    // yet when the view comes at 150 ms: it still holds the saved checkpoint.
+    let calls = 0;
+    const slowStart = (): Engine => {
+      const engine = createTsEngine();
+      return {
+        ...engine,
+        parse: async (slice) => {
+          calls += 1;
+          if (calls === 1) await new Promise((resolve) => setTimeout(resolve, 300));
+          return engine.parse(slice);
+        },
+      };
+    };
+    stops.push(startEngine(fake.bus, { watchWaitMs: 20, createEngine: slowStart }));
+    await parsed(() => fake.values(parseCheckpoint));
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+    // It resumed from the view's checkpoint: the bytes below it were read again.
+    expect(lastOf(fake.values(parseProgress)).reparsedBytes).toBeGreaterThan(0);
+    expect(lastOf(fake.values(parseStats))).toEqual(want.stats);
+  });
+
+  it('clears the wait for the view when stopped', async () => {
+    const fake = memoryBus({}, 'never');
+    const started = vi.spyOn(globalThis, 'setTimeout');
+    const cleared = vi.spyOn(globalThis, 'clearTimeout');
+    /** The timers set for the wait, by its 60 s delay. */
+    const waits = (): unknown[] => {
+      const found: unknown[] = [];
+      for (const [n, call] of started.mock.calls.entries()) {
+        const result: unknown = started.mock.results[n]?.value;
+        if (call[1] === 60_000) found.push(result);
+      }
+      return found;
+    };
+    const stop = startEngine(fake.bus, { watchWaitMs: 60_000 });
+    // The wait starts with the first file, not before.
+    expect(waits()).toEqual([]);
+    await fake.bus.publish(fileOpened, opened);
+    expect(waits()).toHaveLength(1);
+    stop();
+    expect(cleared).toHaveBeenCalledWith(waits()[0]);
+    started.mockRestore();
+    cleared.mockRestore();
   });
 
   it('opens the file without the checkpoint on the bus when its watch never answers', async () => {
