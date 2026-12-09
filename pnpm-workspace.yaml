@@ -32,6 +32,13 @@ catalog:
   '@changesets/cli': 3.0.3
   # The dev MCP suites' client (M4a), as isoloop/isoloop uses it: tests only.
   '@modelcontextprotocol/sdk': 1.32.2
+  # The large-file editor's Module Federation builds (M9): the remotes' bundler
+  # plugins, and the runtime the shell loads remotes with on the main thread.
+  # The same versions @isoloop/federation is tested against in isoloop/isoloop.
+  '@module-federation/runtime': 2.9.6
+  '@module-federation/rsbuild-plugin': 2.9.6
+  '@module-federation/vite': 1.25.3
+  '@rsbuild/core': 2.3.8
 
 # Isoloop itself, installed from npm like any app would. One version for every
 # package (they release as one fixed group, ADR 0012), so all apps move to a

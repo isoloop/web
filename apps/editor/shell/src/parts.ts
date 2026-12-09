@@ -1,0 +1,107 @@
+// Starts each remote where its mode says (decisions 7 and 14): as an isolate
+// in the remote's own pool, loaded through `mf:`, or on the main thread
+// through Module Federation's runtime, with the kernel as its bus. A remote
+// that can't start says why: on the main thread the load rejects; as an
+// isolate the kernel retries it and then marks it `failed`.
+import type { IsolateManifest, KernelEvents } from '@isoloop/host';
+import type { EditorBus } from 'editor-contracts/bus';
+import { EDITOR_GRANTS, ENGINE_GRANTS } from 'editor-contracts/grants';
+import type { MainThreadRemotes } from './main-thread.ts';
+import { POOLS, type Modes } from './mode.ts';
+import type { RemoteName } from './remotes.ts';
+
+export type Stop = () => void;
+
+/** What the parts need of the kernel: spawning, its `failed` event, and the bus a main-thread part gets. */
+export type PartsKernel = EditorBus & {
+  spawn(manifest: IsolateManifest): { stop(): Promise<void> };
+  on(event: 'isolate:failed', fn: (e: KernelEvents['isolate:failed']) => void): () => void;
+};
+
+/** The parts, in the order they start. */
+export const PARTS: readonly RemoteName[] = ['engine', 'editor'];
+
+/** A part as an isolate: its `mf:` src, its grants and its pool; the editor renders into `surface`. */
+export function manifestOf(part: RemoteName, surface: Element): IsolateManifest {
+  return part === 'engine'
+    ? { id: 'engine', src: 'mf:engine/Engine.isolate', grants: ENGINE_GRANTS, pool: POOLS.engine }
+    : {
+        id: 'editor',
+        src: 'mf:editor/Editor.isolate',
+        surface,
+        grants: EDITOR_GRANTS,
+        pool: POOLS.editor,
+      };
+}
+
+/** A main-thread part, loaded and ready to run: it starts on `bus` (the editor into `surface`). */
+type Mount = (surface: Element, bus: EditorBus) => Stop;
+
+/** Loads a part's `./Engine` or `./Editor` on the main thread, without starting it. */
+async function loadOnMain(
+  part: RemoteName,
+  remotes: () => Promise<MainThreadRemotes>,
+): Promise<Mount> {
+  const loaded = await remotes();
+  if (part === 'engine') {
+    const { startEngine } = await loaded.load<{ startEngine: (bus: EditorBus) => Stop }>(
+      'engine',
+      'Engine',
+    );
+    return (_surface, bus) => startEngine(bus);
+  }
+  const { mountEditor } = await loaded.load<{ mountEditor: Mount }>('editor', 'Editor');
+  return mountEditor;
+}
+
+/**
+ * Starts both parts, each where `modes` says, and returns the function that
+ * stops them. Isolates are spawned before it returns, so a stop and a new
+ * start right after (an unmount and a remount) never find the ids taken. A
+ * main-thread part that loads after the stop is never started. `onFail`
+ * hears why a part didn't start, until the parts are stopped. Stopping twice
+ * does nothing more.
+ */
+export function startParts(
+  kernel: PartsKernel,
+  modes: Modes,
+  surface: Element,
+  remotes: () => Promise<MainThreadRemotes>,
+  onFail: (part: RemoteName, error: unknown) => void,
+): Stop {
+  let stopped = false;
+  const stops: Stop[] = [];
+  for (const part of PARTS) {
+    const fail = (e: unknown): void => {
+      if (!stopped) onFail(part, e);
+    };
+    if (modes[part] === 'isolate') {
+      // The listener goes on before the spawn, so a failure the kernel
+      // reports at once still arrives.
+      const off = kernel.on('isolate:failed', (e) => {
+        if (e.id === part) fail(new Error(e.message));
+      });
+      try {
+        const handle = kernel.spawn(manifestOf(part, surface));
+        stops.push(() => {
+          off();
+          void handle.stop();
+        });
+      } catch (e) {
+        off();
+        fail(e);
+      }
+    } else {
+      void loadOnMain(part, remotes)
+        .then((mount) => {
+          if (!stopped) stops.push(mount(surface, kernel));
+        })
+        .catch(fail);
+    }
+  }
+  return () => {
+    if (stopped) return;
+    stopped = true;
+    for (const stop of stops.splice(0)) stop();
+  };
+}

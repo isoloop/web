@@ -1,6 +1,6 @@
 # Editor engine
 
-The large-file editor's engine remote (M9, [plan](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-large-file-editor.md)). For now it holds the `Engine` contract, its conformance suite and a stub engine (task A2). The TypeScript engine (A3) and the remote's build (A1) come next.
+The large-file editor's engine remote (M9, [plan](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-large-file-editor.md)). It holds the `Engine` contract, its conformance suite and a stub engine (task A2), and the remote: built with Rsbuild and `@module-federation/rsbuild-plugin` with an ES module entry (`pnpm build`), it exposes `./Engine` for the main thread and `./Engine.isolate`, a headless isolate (task A1). For now the remote only publishes an empty `parse.progress`; the TypeScript engine (A3) comes next. The shell that loads it is [`../shell`](../shell/).
 
 ## The contract
 
@@ -48,6 +48,7 @@ pnpm fixtures:expected
 
 ## Scripts
 
+- `pnpm build`: the remote, in `dist/`
 - `pnpm test`: the suite against the stub, and the oracle against `expected.json`
 - `pnpm typecheck`
 - `pnpm fixtures:expected`: write `expected.json` again

@@ -1,6 +1,6 @@
 # Editor remote
 
-The large-file editor's editor remote (M9, [plan](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-large-file-editor.md)). For now it holds the query box's parser and compiler (task A4); the remote's build and the viewers come with the other tasks.
+The large-file editor's editor remote (M9, [plan](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-large-file-editor.md)). It's built with Vite and `@module-federation/vite` (`pnpm build`) and exposes `./Editor`, which renders on the main thread, and `./Editor.isolate`, the same component through the Preact adapter (task A1), shared Preact as singletons. It also holds the query box's parser and compiler (task A4); the viewers come with the other tasks. The shell that loads it is [`../shell`](../shell/).
 
 ## The query box
 
