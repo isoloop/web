@@ -10,7 +10,7 @@
 
 ## Tasks
 
-In order: each builds on the ones before it. "Review" says who merges: **self** means the fork merges on green (code and tooling, `AGENTS.md`); **maintainer** means it goes to the maintainer first, for copy or app code.
+In order: each builds on the ones before it. "Review" says who merges: **self** means the author merges it under the merge rule in `AGENTS.md` (code and tooling); **maintainer** means it goes to the maintainer first, for copy or app code.
 
 | # | Task | From the prototype | Changesets | Site impact | Checks | Review |
 | --- | --- | --- | --- | --- | --- | --- |
