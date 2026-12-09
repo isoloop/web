@@ -188,13 +188,21 @@ describe('a store that is slow to write', () => {
         },
       }),
     });
-    const text = Array.from({ length: 200_000 }, (_, i) => JSON.stringify({ i })).join('\n');
+    const text = Array.from({ length: 1_000_000 }, (_, i) => JSON.stringify({ i })).join('\n');
     await engine.open({ id: 'f', name: 'f.ndjson', blob: new Blob([text]) });
-    // Each slice parses for at least 5 ms, so the file takes about 20 slices;
-    // slices that shrank to one batch of 16 lines would need thousands.
-    let slices = 0;
-    while (!(await engine.parse()).done && slices < 60) slices += 1;
-    expect(slices).toBeLessThan(60);
+    const perSlice: number[] = [];
+    let lines = 0;
+    for (let n = 0; n < 25; n += 1) {
+      const step = await engine.parse();
+      expect(step.done).toBe(false);
+      perSlice.push(step.progress.lines - lines);
+      lines = step.progress.lines;
+    }
+    // Late slices parse at about the rate of the first ones, whatever the
+    // machine; slices that shrank would be down to a batch or two of 16 lines.
+    const first = Math.max(...perSlice.slice(0, 5));
+    const late = perSlice.slice(20).toSorted((a, b) => a - b)[2] ?? 0;
+    expect(late).toBeGreaterThan(first / 8);
   });
 });
 
