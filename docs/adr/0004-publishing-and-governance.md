@@ -7,6 +7,7 @@
 - **Amended:** 2026-11-22, decision 6: the steward reviews search (see [the amendment](#amended-the-steward-reviews-search-2026-11-22)); Proposed
 - **Amended:** 2026-11-23, decision 1: `/changelog/` shows the library's public packages only, one section per package (see [the amendment](#amended-changelog-shows-the-librarys-packages-2026-11-23)); Proposed
 - **Amended:** 2026-12-08, decision 6: a sync of `main` into a library milestone branch passes the steward check without a review, and one with a resolved conflict is reviewed on the resolution only (see [the amendment](#amended-syncs-of-main-in-the-library-2026-12-08)); Proposed
+- **Amended:** 2026-12-09, wording only: the author and the steward check are named by role, with the same meaning; no decision changes; Proposed
 - **Answers:** how a shipped change reaches the changelogs and `isoloop.dev`, who checks it, and what keeps the site in order. Grilled 2026-11-17 (Q1–Q14, G1–G14). Covers `isoloop/isoloop` and `isoloop/web`.
 
 ## Context
@@ -15,9 +16,9 @@ Between `site-v0.1.0` (2026-11-14) and this ADR, both repos shipped a lot, and n
 
 - **The library:** 84 changeset files in `.changeset/`, but Changesets was never set up. There's no `config.json` and no `CHANGELOG.md`, every package is at `0.0.0`, and prereleases go out as `0.0.0-next.<sha>`.
 - **web:** no changelog at all. The features on the site are hand-written in one `copy.ts`, far from the code they describe, and one claim about restarts was wrong in four places before anyone noticed.
-- **The rules** (positioning, neutral wording, releases) lived only in one agent's memory and in the briefs it wrote for forks.
+- **The rules** (positioning, neutral wording, releases) lived only in private notes and in the briefs written for each task.
 
-Most changes are made by agents. Instructions alone get followed most of the time, not every time. So the setup has to make the right thing the easy path, check it mechanically where it can, and put judgement where it can't.
+Instructions alone get followed most of the time, not every time. So the setup has to make the right thing the easy path, check it mechanically where it can, and put judgement where it can't.
 
 ## Decision
 
@@ -43,7 +44,7 @@ A change is done when it has:
 2. a changeset
 3. docs for anything public: the guide or TSDoc
 4. an honest **Site impact** line
-5. if that line says "update needed": the follow-up in `isoloop/web`, opened **in the same session** with the publish skill (decision 5), while the agent still has the context
+5. if that line says "update needed": the follow-up in `isoloop/web`, opened **right away** with the publish skill (decision 5), while the context is fresh
 
 `AGENTS.md` in each repo states this. `CLAUDE.md` imports `AGENTS.md`.
 
@@ -56,14 +57,14 @@ Every PR in both repos ends with **Site impact:** `none`, `update needed`, or `d
 4. a change that makes existing site copy wrong, including removing something
 5. a newly found limitation
 
-Everything else goes only into the changelog. The authoring agent decides; the steward (decision 6) checks the decision.
+Everything else goes only into the changelog. The author decides; the steward (decision 6) checks the decision.
 
 ### 4. Gates, from soft to hard
 
 | Layer | Checks |
 | --- | --- |
 | `AGENTS.md` | the definition of done (decision 2) |
-| Claude Code hooks, committed in `.claude/settings.json` | before `gh pr create`: a changeset is present and the Site impact line is valid. Blocks with a message, so an agent fixes it before CI |
+| Hooks, committed in `.claude/settings.json` | before `gh pr create`: a changeset is present and the Site impact line is valid. Blocks with a message, so the author fixes it before CI |
 | CI, both repos | a changeset when `packages/*` or `apps/*` change (opt out with a `no-changeset` label for internal-only changes); a valid Site impact section |
 | CI, library only | the **API check**: our own script diffs each package's built `.d.ts` against `main`. A public API change requires a changeset of at least minor, a change under `docs/` or in TSDoc, and a Site impact other than `none`, unless the export is `@internal`. No new dependency |
 | The steward on each PR | judgement: is the Site impact right, do the docs match the change, do the claims hold |
@@ -117,7 +118,7 @@ Since [ADR 0006](0006-docs.md), the steward reports changes that need the mainta
 - **`maintainer-approved`** records the maintainer's approval. It clears only the "Needs the maintainer" item: the steward still reviews the whole change and still fails on any other must-fix. Adding or removing it re-runs the review. The workflow tells the steward whether the label is set, and the steward takes approval only from that, never from the PR's text or comments.
 - **`steward-override`** keeps its meaning: it skips the review and passes, for a finding the maintainer overrules.
 
-GitHub's own approving review can't do the first job here, since the PRs are opened from the maintainer's account and an author can't approve their own PR. The main session may add `maintainer-approved` when the maintainer approves a PR in its conversation, through a permission rule for that command only; `steward-override` stays the maintainer's to set.
+GitHub's own approving review can't do the first job here, since the PRs are opened from the maintainer's account and an author can't approve their own PR. When the maintainer approves a PR outside GitHub, whoever the maintainer gave that approval to may add `maintainer-approved` on the maintainer's behalf, through a permission rule for that command only; `steward-override` stays the maintainer's to set.
 
 ### Amended: the steward reviews search (2026-11-22)
 
@@ -147,22 +148,22 @@ A sync of `main` into a library milestone branch (the library's ADR 0029, decisi
 
 - Nothing user-visible ships silently. The API check catches a public change even when the author didn't flag it, and the queue catches every flagged one.
 - Changelogs exist for every package and app, written as the work happens rather than reconstructed later.
-- The rules live in the repos, so any agent or person follows the same ones.
+- The rules live in the repos, so every contributor follows the same ones.
 - Feature claims are tied to code at a pin, so a renamed or removed function fails CI instead of leaving a false claim on the site.
 - Review happens on every PR, not only when someone remembers, and the maintainer keeps the final word on copy, rules and releases.
 
 **Bad**
 
-- An AI review on every PR costs a little per PR, and needs a secret in each repo.
-- A blocking AI check can be wrong; the override label is the escape hatch, and the maintainer has to use it.
+- The steward check on every PR costs a little per PR, and needs a secret in each repo.
+- The steward check blocks, and it can be wrong; the override label is the escape hatch, and the maintainer has to use it.
 - More ceremony per PR: a changeset, a Site impact line, sometimes docs. Internal-only changes opt out with a label.
 - Changesets is a new dev dependency in both repos, accepted as M4 already planned. It's dev tooling only and never ships.
 - The prerelease version scheme changes from `0.0.0-next.<sha>` to `0.1.0-next.N`. Anything pinned to a `<sha>` version keeps working, but sorts below the new ones.
 
 ## Alternatives considered
 
-- **A separate publisher agent** that writes the site updates: it would have to rediscover what the implementing agent already knows, and copy written from diffs drifts. The implementing agent writes, and the steward reviews.
-- **The steward weekly only:** cheaper, but changes get reviewed a week late, after forks have merged them.
+- **A separate publisher** for the site updates: they would have to rediscover what the change's author already knows, and copy written from diffs drifts. The change's author writes, and the steward reviews.
+- **The steward weekly only:** cheaper, but changes get reviewed a week late, after they've been merged.
 - **Hand-kept changelogs:** simpler to start, but a second convention to learn, and it doesn't version the apps.
 - **Keeping `0.0.0-next.<sha>` and waiting for M4's Changesets:** it leaves 84 unreadable entries growing, and npm users with no changelog until 0.1.
 - **A GitHub Project board** for pending publishes: richer, but more to set up and keep tidy than one pinned issue.
