@@ -15,6 +15,17 @@ import { follow, isDone, NO_LINES, roomOf, topLine, type Lines } from './lines.t
 import { createPages, type RequestPage } from './pages.ts';
 import { START, type Scroll } from './scroll.ts';
 
+// A row's width in characters of the monospace font: the number's column
+// (8ch and 1ch of padding, viewer-css.ts), the text with a tab as 8, and
+// the "(cut)" mark. A floor for the content's width, not a measurement.
+const NUM_CH = 9;
+const CUT_CH = 6;
+function widthOf(text: string, cut: boolean | undefined): number {
+  let tabs = 0;
+  for (let i = text.indexOf('\t'); i !== -1; i = text.indexOf('\t', i + 1)) tabs += 1;
+  return NUM_CH + text.length + tabs * 7 + (cut ? CUT_CH : 0);
+}
+
 export type InputViewerProps = {
   /** The engine's newest `parse.progress`, or `undefined` before it has one. */
   progress: Progress | undefined;
@@ -31,10 +42,13 @@ export function InputViewer({ progress, request }: InputViewerProps) {
   useEffect(() => () => pages.stop(), [pages]);
   const [lines, setLines] = useState<Lines>(NO_LINES);
   const seen = useRef<Lines>(NO_LINES);
+  // The widest line seen in this file, in characters (`widthOf`).
+  const widest = useRef(0);
   useEffect(() => {
     const next = follow(seen.current, progress);
     if (next.drop) {
       pages.reset();
+      widest.current = 0;
       setScroll(START);
     }
     if (next.lines !== seen.current) {
@@ -61,6 +75,7 @@ export function InputViewer({ progress, request }: InputViewerProps) {
       rows.push(<div class="viewer-row" key={i} data-unparsed="" />);
       continue;
     }
+    if (line) widest.current = Math.max(widest.current, widthOf(line.text, line.cut));
     rows.push(
       <div class="viewer-row" key={i} data-line={i + 1} data-pending={line ? undefined : ''}>
         <span class="viewer-num">{i + 1}</span>
@@ -106,7 +121,10 @@ export function InputViewer({ progress, request }: InputViewerProps) {
           setScroll({ top: scrollTop, left: scrollLeft });
         }}
       >
-        <div class="viewer-content" style={{ height: `${lines.heightPx ?? 0}px` }}>
+        <div
+          class="viewer-content"
+          style={{ height: `${lines.heightPx ?? 0}px`, minWidth: `${widest.current}ch` }}
+        >
           <div class="viewer-rows" style={{ top: `${view.topPx}px` }}>
             {rows}
           </div>

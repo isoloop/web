@@ -9,6 +9,13 @@ export const ROW_PX = 20;
 export const VIEW_ROWS = 30;
 /** The viewport's height in CSS pixels. */
 export const VIEW_PX = ROW_PX * VIEW_ROWS;
+/**
+ * Rows the file's last screen shows. The viewport always has a horizontal
+ * scrollbar (viewer-css.ts), which takes up to a row's height off its
+ * bottom where scrollbars aren't overlaid, so the last line sits one row up
+ * and stays readable above it.
+ */
+export const LAST_ROWS = VIEW_ROWS - 1;
 /** Rows rendered above and below the viewport, so a fast scroll finds them drawn. */
 export const OVERSCAN = 20;
 /**

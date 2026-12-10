@@ -16,7 +16,7 @@
 // one, so an offset under a mark shows the same line however the file grows,
 // and the page's scroll offset never has to move.
 import type { Progress } from 'editor-contracts';
-import { MAX_SCROLL_PX, ROW_PX, VIEW_PX, VIEW_ROWS } from './geometry.ts';
+import { LAST_ROWS, MAX_SCROLL_PX, ROW_PX, VIEW_PX } from './geometry.ts';
 
 /** A place in the file where the line count is known, and the top line an offset there shows. */
 export interface Mark {
@@ -56,7 +56,7 @@ export function heightFor(size: number, bytes: number, lines: number): number {
 
 function markAt(size: number, bytes: number, lines: number, before: Mark): Mark {
   const share = size === 0 ? 1 : Math.min(1, bytes / size);
-  return { bytes, lines, top: Math.max(before.top, lines - share * VIEW_ROWS, 0) };
+  return { bytes, lines, top: Math.max(before.top, lines - share * LAST_ROWS, 0) };
 }
 
 /**
@@ -134,6 +134,6 @@ export function topLine(lines: Lines, scrollTop: number): number {
     // Past the last mark: on at the average rate so far.
     line = a.bytes === 0 ? 0 : a.top + (place - a.bytes) * (a.lines / a.bytes);
   }
-  if (isDone(lines)) line = Math.min(line, Math.max(0, lines.count - VIEW_ROWS));
+  if (isDone(lines)) line = Math.min(line, Math.max(0, lines.count - LAST_ROWS));
   return Math.max(0, line);
 }

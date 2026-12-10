@@ -76,8 +76,8 @@ for (const editor of ['isolate', 'main'] as const) {
 
     // Once parsed, the last line is there too.
     await expect.poll(() => total(page), { timeout: 180_000 }).toBe(file.lines);
-    // The last screen starts 29 lines above the last.
-    await scrollTo(page, file.lines - 29);
+    // The last screen starts 28 lines above the last, clear of a horizontal scrollbar.
+    await scrollTo(page, file.lines - 28);
     await expect(
       viewer(page).locator(`.viewer-row[data-line="${file.lines}"] .viewer-text`),
     ).toContainText(`{"n":${file.lines},`);
@@ -245,7 +245,7 @@ for (const editor of ['isolate', 'main'] as const) {
     await expect.poll(() => total(page), { timeout: 180_000 }).toBe(file.lines);
     await port(page).evaluate((el) => el.focus({ preventScroll: true }));
     await page.keyboard.press('End');
-    await expect.poll(() => topLineAttr(page)).toBe(file.lines - 29);
+    await expect.poll(() => topLineAttr(page)).toBe(file.lines - 28);
     await expect(
       viewer(page).locator(`.viewer-row[data-line="${file.lines}"] .viewer-text`),
     ).toContainText(`{"n":${file.lines},`);

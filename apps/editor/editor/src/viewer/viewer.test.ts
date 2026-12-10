@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_SCROLL_PX, OVERSCAN, ROW_PX, VIEW_PX, VIEW_ROWS, viewAt } from './geometry.ts';
+import {
+  LAST_ROWS,
+  MAX_SCROLL_PX,
+  OVERSCAN,
+  ROW_PX,
+  VIEW_PX,
+  VIEW_ROWS,
+  viewAt,
+} from './geometry.ts';
 import { follow, heightFor, NO_LINES, roomOf, topLine, type Lines } from './lines.ts';
 import {
   BLOCK_LINES,
@@ -93,12 +101,12 @@ describe('the scroll range follows bytes (decision 86)', () => {
       const t = topLine(had, px);
       if (t < last) throw new Error(`went back at ${px}: ${last} to ${t}`);
       // Each line comes to the top, or into the last screen.
-      if (Math.floor(t) > reached + 1 && reached < n - VIEW_ROWS)
+      if (Math.floor(t) > reached + 1 && reached < n - LAST_ROWS)
         throw new Error(`skipped line ${reached + 1} at ${px}`);
       reached = Math.max(reached, Math.floor(t));
       last = t;
     }
-    expect(topLine(had, room)).toBe(n - VIEW_ROWS);
+    expect(topLine(had, room)).toBe(n - LAST_ROWS);
   });
 
   it('with one mark at the end, is the linear scale', () => {
@@ -106,12 +114,12 @@ describe('the scroll range follows bytes (decision 86)', () => {
     const had = uniform(total, 80, [total]);
     const room = total * ROW_PX - VIEW_PX;
     for (const px of [0, 20, 12_340, room / 2, room]) {
-      expect(topLine(had, px)).toBeCloseTo((px / room) * (total - VIEW_ROWS), 6);
+      expect(topLine(had, px)).toBeCloseTo((px / room) * (total - LAST_ROWS), 6);
     }
   });
 
   it('moves a wheel notch a bounded number of lines while the file grows', () => {
-    // As the verifier's probe: line 200,000 at the top, then the parse goes on.
+    // Line 200,000 at the top, then the parse goes on.
     const had = uniform(SIZE_LINES, PER, [60_000, 500_000]);
     const room = roomOf(had);
     const top = (200_000 / SIZE_LINES) * room;
@@ -129,7 +137,7 @@ describe('the scroll range follows bytes (decision 86)', () => {
     const room = roomOf(had);
     const t = topLine(had, room / 2);
     expect(t).toBeGreaterThan(100_000);
-    expect(t).toBeCloseTo(SIZE_LINES / 2 - VIEW_ROWS * (100_000 / SIZE_LINES), -2);
+    expect(t).toBeCloseTo(SIZE_LINES / 2 - LAST_ROWS * (100_000 / SIZE_LINES), -2);
   });
 });
 

@@ -5,7 +5,11 @@
 // which the page sets through the element's style object, so CSP allows it),
 // inside content of the scroll range's height that clips them, so the rows
 // never make the range taller.
-// The heights are geometry.ts's.
+// The heights are geometry.ts's. The horizontal scrollbar is always there,
+// and the content is as wide as the widest line seen in the file, so rows
+// waiting for their text neither add nor remove a scrollbar, which would
+// change the vertical one's scale mid-drag, nor narrow the content under
+// `scrollLeft`.
 import { ROW_PX, VIEW_PX } from './geometry.ts';
 
 export const VIEWER_CSS = `
@@ -17,7 +21,8 @@ export const VIEWER_CSS = `
 .viewer-port {
   position: relative;
   height: ${VIEW_PX}px;
-  overflow: auto;
+  overflow-x: scroll;
+  overflow-y: auto;
   border: 1px solid var(--ui-border, currentColor);
   font-family: var(--ui-font-mono, ui-monospace, monospace);
   font-size: 13px;
