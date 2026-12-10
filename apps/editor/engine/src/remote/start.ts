@@ -186,6 +186,11 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
   /** Bumped on each open: a parse loop of an older one stops. */
   let generation = 0;
   let parsing = false;
+  /**
+   * A new plan asked for a parse while a loop ran: the loop may have just
+   * taken its last slice under the old plan, so it runs again when it ends.
+   */
+  let again = false;
   /** The newest checkpoint of the open file: the engine's own, or one read from the bus. */
   let at: Checkpoint | undefined;
   /** The progress last published for the open file. */
@@ -242,8 +247,10 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
    * waits for the next file; the page offers what to do (decision 30).
    */
   const stoppedBy = (e: unknown, mine: number): void => {
+    // A stop or a newer open since makes the error moot.
+    if (stopped || mine !== generation) return;
     console.error(`The engine stopped on ${opened?.name ?? 'a file'}:`, e);
-    if (stopped || mine !== generation || !isOpenElsewhere(e)) return;
+    if (!isOpenElsewhere(e)) return;
     ready = false;
     void bus.publish(parseProgress, { ...shown, blocked: 'open_elsewhere' });
   };
@@ -257,6 +264,8 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
       // each waits on the last, so the awaits are in the loop.
       /* oxlint-disable eslint/no-await-in-loop */
       while (canParse()) {
+        // This slice sees every plan applied so far.
+        again = false;
         const step = await run(() => engine.parse());
         if (!current()) return;
         at = step.checkpoint;
@@ -275,13 +284,21 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     } catch (e) {
       stoppedBy(e, mine);
     } finally {
-      if (mine === generation) parsing = false;
+      if (mine === generation) {
+        parsing = false;
+        if (again) parseAgain();
+      }
     }
   };
 
-  const parseAgain = (): void => {
-    if (!parsing && ready && !stopped) void loop(generation);
-  };
+  function parseAgain(): void {
+    if (parsing) {
+      again = true;
+      return;
+    }
+    again = false;
+    if (ready && !stopped) void loop(generation);
+  }
 
   /** Opens the current file, from its saved checkpoint when there is one. */
   const open = (): void => {
@@ -291,6 +308,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     const mine = generation;
     ready = false;
     parsing = false;
+    again = false;
     held = [];
     const from = saved.get(file.id);
     shown = from ? { ...EMPTY_PROGRESS, bytes: from.offset, lines: from.line } : EMPTY_PROGRESS;

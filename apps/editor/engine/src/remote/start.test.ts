@@ -57,11 +57,14 @@ type Sub = { fn: (r: Record_) => void | Promise<void>; late: number };
 /**
  * A bus in memory. `lateFor` delays a topic's delivery to new subscribers by
  * that many ms. A watch gets the kept value per key on a later task (or
- * after `watchLate` ms, or never), then each change. Each publish settles on
+ * after `watchLate` ms, once `watchLate` settles, or never), then each change. Each publish settles on
  * a later task, and `maxWaiting` is the most that were waiting at once: the
  * real bus refuses past 1,000.
  */
-function memoryBus(lateFor: Record<string, number> = {}, watchLate: number | 'never' = 0) {
+function memoryBus(
+  lateFor: Record<string, number> = {},
+  watchLate: number | 'never' | Promise<unknown> = 0,
+) {
   let waiting = 0;
   let maxWaiting = 0;
   const logs = new Map<string, Record_[]>();
@@ -132,7 +135,8 @@ function memoryBus(lateFor: Record<string, number> = {}, watchLate: number | 'ne
         call(new Set(keys ?? []));
         views.set(topic.name, new Set([...(views.get(topic.name) ?? []), onRecord]));
       };
-      if (watchLate !== 'never') setTimeout(start, watchLate);
+      if (watchLate instanceof Promise) void watchLate.then(start);
+      else if (watchLate !== 'never') setTimeout(start, watchLate);
       return () => {
         on = false;
         views.get(topic.name)?.delete(onRecord);
@@ -236,6 +240,15 @@ const delayed =
     throw new Error('no path in these tests');
   };
 
+/** A promise and the call that settles it. */
+class Gate {
+  open: () => void = () => {};
+  readonly opened = new Promise<void>((resolve) => {
+    this.open = resolve;
+  });
+}
+const gate = (): Gate => new Gate();
+
 /** Waits until the engine has published a checkpoint at the file's end. */
 const parsed = (values: () => Checkpoint[]) =>
   vi.waitFor(() => expect(values().at(-1)?.offset).toBe(want.bytes), { timeout: 20_000 });
@@ -322,6 +335,31 @@ describe('startEngine', () => {
       const output = await readAll(request, 'output');
       expect(await sha256(output.join('\n'))).toBe(want.outputs['errors']?.sha256);
     });
+  });
+
+  it('rebuilds output when query arrives on the final parse.checkpoint', async () => {
+    const fake = memoryBus();
+    let sent = false;
+    fake.onPublish((name, value) => {
+      if (sent || name !== parseCheckpoint.name) return;
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the checkpoint topic's value
+      if ((value as Checkpoint).offset === want.bytes) {
+        sent = true;
+        void fake.bus.publish(query, PLANS['count-by-service']!, { key: CURRENT });
+      }
+    });
+    stops.push(startEngine(fake.bus));
+    await fake.bus.publish(fileOpened, opened);
+    await parsed(() => fake.values(parseCheckpoint));
+    expect(sent).toBe(true);
+    await vi.waitFor(
+      async () => {
+        const page = await fake.request({ of: 'output', from: 0, count: 100 });
+        expect(page.total).toBeGreaterThan(0);
+        expect(await sha256(page.lines.join('\n'))).toBe(want.outputs['count-by-service']?.sha256);
+      },
+      { timeout: 2_000 },
+    );
   });
 
   it('resumes after a restart from the checkpoint on the bus, reporting no error twice', async () => {
@@ -560,14 +598,18 @@ describe('startEngine', () => {
   describe('with a first view that comes after the wait', () => {
     it('opens again from it, with one open, when the file was still being read', async () => {
       const before = await stoppedPast(1 / 2);
-      const fake = memoryBus({ [parseCheckpoint.name]: 10_000 }, 70);
+      // The view comes once the open the wait started is reading the file.
+      const view = gate();
+      const fake = memoryBus({ [parseCheckpoint.name]: 10_000 }, view.opened);
       await fake.bus.publish(fileOpened, opened);
       await fake.bus.publish(parseCheckpoint, before.checkpoint, { key: CURRENT });
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const { counted, create } = countingOpens();
-      stops.push(
-        startEngine(fake.bus, { watchWaitMs: 40, readFile: delayed(60), createEngine: create }),
-      );
+      const readFile = async (file: { file: Blob } | { path: string }): Promise<Blob> => {
+        view.open();
+        return delayed(30)(file);
+      };
+      stops.push(startEngine(fake.bus, { watchWaitMs: 20, readFile, createEngine: create }));
       await parsed(() => fake.values(parseCheckpoint));
       expect(warn).toHaveBeenCalledOnce();
       warn.mockRestore();
@@ -580,17 +622,39 @@ describe('startEngine', () => {
 
     it('opens again from it, and never moved the checkpoint back, when the parse had begun', async () => {
       const before = await stoppedPast(1 / 2);
-      const fake = memoryBus({ [parseCheckpoint.name]: 10_000 }, 80);
+      // The view comes after the first slice, a short one, well below the
+      // saved checkpoint.
+      const view = gate();
+      const fake = memoryBus({ [parseCheckpoint.name]: 10_000 }, view.opened);
       await fake.bus.publish(fileOpened, opened);
       await fake.bus.publish(parseCheckpoint, before.checkpoint, { key: CURRENT });
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      const { counted, create } = countingOpens();
-      stops.push(startEngine(fake.bus, { watchWaitMs: 30, createEngine: create }));
+      let opens = 0;
+      let slices = 0;
+      const create = (): Engine => {
+        const engine = createTsEngine();
+        return {
+          ...engine,
+          open: (input, from) => {
+            opens += 1;
+            return engine.open(input, from);
+          },
+          parse: async (slice) => {
+            slices += 1;
+            if (slices > 1) return engine.parse(slice);
+            const step = await engine.parse({ sliceMs: 1 });
+            expect(step.checkpoint.offset).toBeLessThan(before.checkpoint.offset);
+            view.open();
+            return step;
+          },
+        };
+      };
+      stops.push(startEngine(fake.bus, { watchWaitMs: 20, createEngine: create }));
       await parsed(() => fake.values(parseCheckpoint));
       expect(warn).toHaveBeenCalledOnce();
       warn.mockRestore();
       expectRising(fake.values(parseCheckpoint));
-      expect(counted.opens).toBe(2);
+      expect(opens).toBe(2);
       expect(lastOf(fake.values(parseProgress)).reparsedBytes).toBeGreaterThan(0);
       expect(lastOf(fake.values(parseStats))).toEqual(want.stats);
     });
@@ -663,6 +727,27 @@ describe('startEngine', () => {
     expect(fake.values(parseCheckpoint).map((c) => c.offset)).toEqual([want.bytes]);
     expect(warn).toHaveBeenCalledOnce();
     warn.mockRestore();
+  });
+
+  it('logs nothing for a file that fails to read after the engine stopped', async () => {
+    const fake = memoryBus();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failing = gate();
+    let reading = false;
+    const stop = startEngine(fake.bus, {
+      readFile: async () => {
+        reading = true;
+        await failing.opened;
+        throw new Error('gone');
+      },
+    });
+    await fake.bus.publish(fileOpened, opened);
+    await vi.waitFor(() => expect(reading).toBe(true));
+    stop();
+    failing.open();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
   });
 
   it('drops a checkpoint from another file', async () => {
