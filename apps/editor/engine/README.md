@@ -65,7 +65,8 @@ pnpm fixtures:expected
 - `parse.errors`, then `parse.progress`, `parse.stats` and `parse.checkpoint` (key `current`) go out together, at most every 100 ms, sooner once 500 errors are waiting, and once more when the parse is done. Once the engine stops or another file opens, what's left of the old file's publishes goes unsent. The errors go out with the checkpoint past them, handed to the bus in one task, so an engine that crashes and resumes from the checkpoint on the bus reports none of them again. Past 500 errors in one slice, as in a plain-text log where every line is `invalid_json`, the earlier ones go out first, 500 at a time, so the bus never has 1,000 calls waiting; a crash between two of those batches reports their errors again. So `parse.errors` is at least once: a reader keeps one entry per line.
 - When another tab holds the output file (opening its sync access handle fails with `NoModificationAllowedError`, or `InvalidStateError` in WebKit), the engine stops parsing that file and publishes its last `parse.progress` again with `blocked: 'open_elsewhere'`, which the editor shows. It doesn't retry; a new `file.opened` starts over. Each open has a fresh id (`newFileId`), so two tabs never write the same output file themselves.
 - It answers `results.page` with `EditorBus.respond`. A request before a file is open gets an empty page.
-- At start it publishes an empty `parse.progress`, so the page knows the engine is up. A restarted engine does it too; its first step then publishes the checkpoint's progress again.
+- Every `parse.progress` after the first carries the open file's `id` (decision 85), the blocked one included, so the editor can tell a resumed parse from another file.
+- At start it publishes an empty `parse.progress`, so the page knows the engine is up. It has no `id`. A restarted engine does it too; its first step then publishes the checkpoint's progress again.
 
 ## The stub engine
 

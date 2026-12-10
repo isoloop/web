@@ -5,9 +5,11 @@
 // `scrollTop`, from the `scroll` event, and measures nothing (geometry.ts).
 // During a parse the list grows as `parse.progress` counts lines, and the
 // engine answers between its 10 ms slices (decision 26), so scrolling waits
-// on no parse.
+// on no parse. Which file the pages are of comes from the progress's `id`
+// (lines.ts, decision 85).
 import type { Progress } from 'editor-contracts';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { follow, NO_LINES, type Lines } from './lines.ts';
 import { viewAt } from './geometry.ts';
 import { createPages, type RequestPage } from './pages.ts';
 
@@ -17,27 +19,6 @@ export type InputViewerProps = {
   request: RequestPage;
 };
 
-/**
- * The line count the list shows. A restarted engine publishes an empty
- * progress before its checkpoint's, so an empty one keeps the last count and
- * the view stays where it was.
- */
-function useLineCount(progress: Progress | undefined, onDrop: () => void): number {
-  const [count, setCount] = useState(0);
-  const last = useRef(0);
-  useEffect(() => {
-    if (!progress) return;
-    const lines = progress.lines;
-    // Fewer lines than before: an engine that restarted, or another file.
-    // The pages may be another file's, so they're asked for again.
-    if (lines < last.current) onDrop();
-    last.current = lines;
-    const empty = lines === 0 && progress.bytes === 0;
-    if (!empty) setCount(lines);
-  }, [progress]);
-  return count;
-}
-
 export function InputViewer({ progress, request }: InputViewerProps) {
   const [, redraw] = useState(0);
   const [scrollTop, setScrollTop] = useState(0);
@@ -46,7 +27,17 @@ export function InputViewer({ progress, request }: InputViewerProps) {
     [request],
   );
   useEffect(() => () => pages.stop(), [pages]);
-  const total = useLineCount(progress, () => pages.reset());
+  const [lines, setLines] = useState<Lines>(NO_LINES);
+  const seen = useRef<Lines>(NO_LINES);
+  useEffect(() => {
+    const next = follow(seen.current, progress);
+    if (next.drop) pages.reset();
+    if (next.lines !== seen.current) {
+      seen.current = next.lines;
+      setLines(next.lines);
+    }
+  }, [progress, pages]);
+  const total = lines.count;
   const view = viewAt(scrollTop, total);
   useEffect(() => pages.show(view.first, view.end, total), [pages, view.first, view.end, total]);
 
@@ -66,6 +57,7 @@ export function InputViewer({ progress, request }: InputViewerProps) {
     <section
       class="viewer"
       data-viewer="input"
+      data-file={lines.id}
       data-total={total}
       data-first={view.first}
       data-page-replies={reads.replies}
@@ -76,8 +68,11 @@ export function InputViewer({ progress, request }: InputViewerProps) {
       <div class="viewer-head">
         <h3>Input</h3>
         <span data-lines>
-          {total === 0 ? 'No file yet' : `${total.toLocaleString('en')} lines`}
+          {lines.id === undefined ? 'No file yet' : `${total.toLocaleString('en')} lines`}
         </span>
+        {pages.unanswered && (
+          <span data-unanswered>The engine isn't answering; lines will show when it does.</span>
+        )}
       </div>
       <div
         class="viewer-port"

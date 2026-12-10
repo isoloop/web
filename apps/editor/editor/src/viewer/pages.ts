@@ -7,7 +7,10 @@
 // its character cap (a page stays under 256 KiB), and during a parse, or
 // while it reads again after a restart, it has only the lines parsed so far.
 // The rest of the block is asked for again: at once for a page cut short,
-// after RETRY_MS for lines not there yet.
+// after RETRY_MS for lines not there yet. A request that fails, a timeout
+// included, is tried again after RETRY_MS, then twice as long after each
+// failure in a row, up to MAX_RETRY_MS, and after RETRY_MS again once a
+// reply comes.
 import type { PageReply } from 'editor-contracts';
 import { busSize } from './size.ts';
 
@@ -25,8 +28,10 @@ export const KEEP_BLOCKS = 64;
 export const IN_FLIGHT = 2;
 /** How long a request waits for its reply. */
 export const PAGE_TIMEOUT_MS = 5_000;
-/** How long a block waits before it asks again for lines that weren't there, or after a failed request. */
+/** How long a block waits before it asks again for lines that weren't there, or after a first failed request. */
 export const RETRY_MS = 250;
+/** The longest wait after failed requests in a row. */
+export const MAX_RETRY_MS = 8_000;
 
 /** A line as the viewer shows it. */
 export interface ShownLine {
@@ -67,6 +72,8 @@ export interface Pages {
   /** Stops asking; replies on the way are ignored. */
   stop(): void;
   readonly reads: Readonly<PageReads>;
+  /** The last request failed and no reply has come since: the engine isn't answering. */
+  readonly unanswered: boolean;
 }
 
 export interface PagesOptions {
@@ -95,6 +102,8 @@ export function createPages(options: PagesOptions): Pages {
   let generation = 0;
   let stopped = false;
   let retrying = false;
+  /** Failed requests since the last reply. */
+  let failures = 0;
 
   /** The next request the view needs, nearest its top first, or none. */
   const nextAsk = (): { block: number; ask: PageAsk } | { wait: number } | undefined => {
@@ -170,16 +179,21 @@ export function createPages(options: PagesOptions): Pages {
         (reply) => {
           if (asked !== generation || stopped) return;
           asking.delete(block);
+          const wasFailing = failures > 0;
+          failures = 0;
           received(block, ask, reply);
+          if (wasFailing) onChange();
           pump();
         },
         () => {
           if (asked !== generation || stopped) return;
           asking.delete(block);
           reads.failed += 1;
+          failures += 1;
           const have = blocks.get(block) ?? { lines: [], cut: new Set<number>(), notBefore: 0 };
-          have.notBefore = now() + RETRY_MS;
+          have.notBefore = now() + Math.min(RETRY_MS * 2 ** (failures - 1), MAX_RETRY_MS);
           blocks.set(block, have);
+          if (failures === 1) onChange();
           pump();
         },
       );
@@ -200,6 +214,7 @@ export function createPages(options: PagesOptions): Pages {
     },
     reset() {
       generation += 1;
+      failures = 0;
       blocks.clear();
       asking.clear();
       pump();
@@ -209,5 +224,8 @@ export function createPages(options: PagesOptions): Pages {
       generation += 1;
     },
     reads,
+    get unanswered() {
+      return failures > 0;
+    },
   };
 }

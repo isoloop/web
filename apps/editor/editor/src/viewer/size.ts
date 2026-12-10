@@ -1,9 +1,9 @@
-// A reply's size as the bus counts it (isoloop's `estimateSize`, which the
-// bus doesn't export): a string is two bytes a character plus 4, a number 8,
-// a boolean, `null` or `undefined` 1, an array 8 plus its length plus its
-// items, and an object 8 plus its keys and values. The
-// bus refuses a reply over the topic's 256 KiB (decision 11); the viewer
-// keeps the largest it got, so the E2E can check it.
+// A reply's size: an estimate by the bus's rule at `@isoloop/bus`
+// 0.3.0-next.2; the bus's own refusal is the check, and it shows as a failed
+// request. A string is two bytes a character plus 4, a number 8, a boolean,
+// `null` or `undefined` 1, an array 8 plus its length plus its items, and an
+// object 8 plus its keys and values. The viewer keeps the largest reply it
+// got, for the E2E.
 
 /** The bus's cap on a record or a reply: 256 KiB. */
 export const MAX_RECORD_BYTES = 256 * 1024;

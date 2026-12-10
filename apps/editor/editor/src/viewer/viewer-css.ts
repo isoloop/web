@@ -10,7 +10,8 @@ export const VIEWER_CSS = `
 .viewer { margin-block: var(--ui-space-3, 12px); }
 .viewer-head { display: flex; gap: var(--ui-space-3, 12px); align-items: baseline; }
 .viewer-head h3 { margin: 0; font-size: var(--ui-text-m, 1rem); }
-.viewer-head [data-lines] { color: var(--ui-text-muted, inherit); font-size: var(--ui-text-s, 0.875rem); }
+.viewer-head [data-lines],
+.viewer-head [data-unanswered] { color: var(--ui-text-muted, inherit); font-size: var(--ui-text-s, 0.875rem); }
 .viewer-port {
   position: relative;
   height: ${VIEW_PX}px;

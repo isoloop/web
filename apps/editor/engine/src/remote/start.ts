@@ -193,8 +193,16 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
   let again = false;
   /** The newest checkpoint of the open file: the engine's own, or one read from the bus. */
   let at: Checkpoint | undefined;
-  /** The progress last published for the open file. */
+  /**
+   * The progress last published for the open file. Every record after the
+   * first carries the file's `id` (decision 85), so the viewer can tell a
+   * resumed parse from another file; the start-up record has none.
+   */
   let shown: Progress = EMPTY_PROGRESS;
+  /** The id of the file open now, which each progress record carries. */
+  let openId: string | undefined;
+  const withId = (progress: Progress): Progress =>
+    openId === undefined ? progress : { ...progress, id: openId };
   /** The newest checkpoint read from the bus for each file id. */
   const saved = new Map<string, Checkpoint>();
   /**
@@ -233,7 +241,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     }
     await Promise.all([
       ...publish(errors.slice(from)),
-      bus.publish(parseProgress, (shown = step.progress)),
+      bus.publish(parseProgress, (shown = withId(step.progress))),
       bus.publish(parseStats, step.stats),
       ...(viewed || step.done
         ? [bus.publish(parseCheckpoint, step.checkpoint, { key: CURRENT })]
@@ -311,7 +319,10 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     again = false;
     held = [];
     const from = saved.get(file.id);
-    shown = from ? { ...EMPTY_PROGRESS, bytes: from.offset, lines: from.line } : EMPTY_PROGRESS;
+    openId = file.id;
+    shown = withId(
+      from ? { ...EMPTY_PROGRESS, bytes: from.offset, lines: from.line } : EMPTY_PROGRESS,
+    );
     at = from;
     void run(async () => {
       if (mine !== generation) return;

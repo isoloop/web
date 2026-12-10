@@ -66,9 +66,16 @@ export const plan = z.object({
 /** The current plan, from the query box, under {@link CURRENT}: compaction keeps only the newest. */
 export const query = topic('query.v1', { schema: plan, retention: { kind: 'compacted' } });
 
-/** The engine's `ParseProgress`, keyless, the last one only. Watched: readers want the newest, not every step. */
+/**
+ * The engine's `ParseProgress`, keyless, the last one only. Watched: readers
+ * want the newest, not every step. `id` is the open file's, from
+ * `file.opened` (decision 85): a reader keeps what it has while the id stays
+ * the same, as after a restart that resumes, and starts again when it
+ * changes. The record an engine publishes at start, before any file, has none.
+ */
 export const parseProgress = topic('parse.progress.v1', {
   schema: z.object({
+    id: fileId.exactOptional(),
     bytes: count,
     lines: count,
     ms: z.number().nonnegative(),

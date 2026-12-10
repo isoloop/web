@@ -78,3 +78,29 @@ export async function scrollTo(page: Page, line: number): Promise<void> {
   const row = viewer(page).locator(`.viewer-row[data-line="${line}"]`);
   await expect(row.locator('.viewer-text')).toContainText(`{"n":${line},`, { timeout: 15_000 });
 }
+
+/**
+ * Publishes a small file on `file.opened`: `lines` lines, line n holding
+ * `{"n":<n>,"f":"<tag>"}`, or an empty file for 0.
+ * @returns The id it was opened with.
+ */
+export async function openTagged(page: Page, tag: string, lines: number): Promise<string> {
+  return page.evaluate(
+    async (want) => {
+      type Kernel = { publish(topic: unknown, value: unknown): Promise<void> };
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
+      const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
+        kernel: Kernel;
+        topics: Record<string, unknown> & { newFileId: () => string };
+      };
+      const text = Array.from({ length: want.lines }, (_, i) =>
+        JSON.stringify({ n: i + 1, f: want.tag, msg: 'y'.repeat(60) }),
+      );
+      const file = new File(want.lines === 0 ? [] : [`${text.join('\n')}\n`], `${want.tag}.ndjson`);
+      const id = topics.newFileId();
+      await kernel.publish(topics['fileOpened'], { id, name: file.name, size: file.size, file });
+      return id;
+    },
+    { tag, lines },
+  );
+}

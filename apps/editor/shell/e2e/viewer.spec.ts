@@ -6,9 +6,17 @@
 // in an isolate and on the main thread; the engine in an isolate (on the
 // main thread it can't answer pages yet: the shell README's "Not yet"). The
 // page has no file controls yet (A6), so the spec publishes the file through
-// the kernel the E2E build exposes.
+// the kernel the E2E build exposes. Another file, as long or longer, and an
+// empty one each show their own lines, never the last file's (decision 85).
 import { expect, test } from './fixtures.ts';
-import { MAX_REPLY_BYTES, openBigFile, scrollTo, total, viewer } from './viewer-file.ts';
+import {
+  MAX_REPLY_BYTES,
+  openBigFile,
+  openTagged,
+  scrollTo,
+  total,
+  viewer,
+} from './viewer-file.ts';
 
 for (const editor of ['isolate', 'main'] as const) {
   test(`editor=${editor}: scrolls a 200 MB file during its parse, in pages under 256 KiB`, async ({
@@ -55,5 +63,53 @@ for (const editor of ['isolate', 'main'] as const) {
     expect(reads.failed).toBe(0);
     // Only the rows near the view are in the page.
     expect(await viewer(page).locator('.viewer-row').count()).toBeLessThan(100);
+  });
+}
+
+for (const editor of ['isolate', 'main'] as const) {
+  test(`editor=${editor}: another file, as long or longer, and an empty one show their own lines`, async ({
+    page,
+  }) => {
+    await page.goto(`./?editor=${editor}&engine=isolate`);
+    await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
+      'data-engine',
+      'ready',
+    );
+    const row = (line: number) =>
+      viewer(page).locator(`.viewer-row[data-line="${line}"] .viewer-text`);
+
+    const a = await openTagged(page, 'a', 5_000);
+    await expect(viewer(page)).toHaveAttribute('data-file', a);
+    await expect.poll(() => total(page)).toBe(5_000);
+    await scrollTo(page, 100);
+    await expect(row(100)).toContainText('{"n":100,"f":"a"');
+
+    // As long, then longer: the counts never go down, so only the id says
+    // the pages are another file's.
+    for (const [tag, lines] of [
+      ['b', 5_000],
+      ['c', 7_000],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop
+      const id = await openTagged(page, tag, lines);
+      // oxlint-disable-next-line no-await-in-loop
+      await expect(viewer(page)).toHaveAttribute('data-file', id);
+      // oxlint-disable-next-line no-await-in-loop
+      await expect.poll(() => total(page)).toBe(lines);
+      // A new file may start shorter than the view was, which moves the
+      // scroll offset, so the spec scrolls to the line again.
+      // oxlint-disable-next-line no-await-in-loop
+      await scrollTo(page, 100);
+      // oxlint-disable-next-line no-await-in-loop
+      await expect(row(100)).toContainText(`{"n":100,"f":"${tag}"`);
+      // oxlint-disable-next-line no-await-in-loop
+      await expect(viewer(page).locator('.viewer-text', { hasText: '"f":"a"' })).toHaveCount(0);
+    }
+
+    const empty = await openTagged(page, 'empty', 0);
+    await expect(viewer(page)).toHaveAttribute('data-file', empty);
+    await expect.poll(() => total(page)).toBe(0);
+    await expect(viewer(page).locator('.viewer-row')).toHaveCount(0);
+    await expect(viewer(page).locator('[data-lines]')).toHaveText('0 lines');
   });
 }
