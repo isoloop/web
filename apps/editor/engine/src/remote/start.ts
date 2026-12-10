@@ -15,15 +15,22 @@
 // - Errors, progress, stats and the checkpoint go out together, at most
 //   every PUBLISH_EVERY_MS (sooner past ERRORS_PER_FLUSH errors), and once
 //   more when the parse is done.
+// - `file.keep` copies the open file into OPFS in pieces, between which the
+//   bus answers pages (decision 84).
 import {
   CURRENT,
+  fileKeep,
   fileOpened,
+  keptFileName,
+  partFileName,
+  STORED_DIR,
   parseCheckpoint,
   parseErrors,
   parseProgress,
   parseStats,
   query,
   resultsPage,
+  type KeepReply,
   type Progress,
 } from 'editor-contracts';
 import type { EditorBus } from 'editor-contracts/bus';
@@ -42,7 +49,7 @@ import {
   type OutputDirectory,
   type SyncHandle,
 } from '../ts/output.ts';
-import { createTsEngine } from '../ts/ts-engine.ts';
+import { createTsEngine, PIECE_BYTES } from '../ts/ts-engine.ts';
 
 /** How often progress, stats and the checkpoint go out during a parse. */
 export const PUBLISH_EVERY_MS = 100;
@@ -73,6 +80,10 @@ export interface StartOptions {
   publishEveryMs?: number;
   /** How long to wait, once a file has arrived, for the checkpoint on the bus before opening without it. Default {@link WATCH_WAIT_MS}. */
   watchWaitMs?: number;
+  /** Where `file.keep` copies files, or undefined where there is no sync access handle. Default: OPFS's `editor/files/` from a worker. */
+  keepDirectory?: () => Promise<KeepDirectory | undefined>;
+  /** The storage left, as `navigator.storage.estimate()` gives it. Default: that. */
+  estimate?: () => Promise<{ quota?: number; usage?: number }>;
 }
 
 const EMPTY_PROGRESS: Progress = { bytes: 0, lines: 0, ms: 0, reparsedBytes: 0 };
@@ -86,8 +97,10 @@ const isOpenElsewhere = (e: unknown): boolean =>
   e instanceof DOMException &&
   (e.name === 'NoModificationAllowedError' || e.name === 'InvalidStateError');
 
-/** The OPFS directory for output, or undefined where a sync access handle can't be had. */
-async function outputDirectory(): Promise<FileSystemDirectoryHandle | undefined> {
+/** The OPFS directory at `path`, or undefined where a sync access handle can't be had. */
+async function syncDirectoryAt(
+  path: readonly string[],
+): Promise<FileSystemDirectoryHandle | undefined> {
   const syncHandles =
     typeof FileSystemFileHandle !== 'undefined' &&
     'createSyncAccessHandle' in FileSystemFileHandle.prototype;
@@ -95,7 +108,7 @@ async function outputDirectory(): Promise<FileSystemDirectoryHandle | undefined>
     return undefined;
   try {
     let dir = await navigator.storage.getDirectory();
-    for (const name of OUTPUT_DIR)
+    for (const name of path)
       // oxlint-disable-next-line eslint/no-await-in-loop -- one level at a time
       dir = await dir.getDirectoryHandle(name, { create: true });
     return dir;
@@ -103,6 +116,59 @@ async function outputDirectory(): Promise<FileSystemDirectoryHandle | undefined>
     // No OPFS, as in WebKit's temporary sessions (decision 28): output stays in memory.
     return undefined;
   }
+}
+
+/** How long `file.keep` waits between tries for a file another handle still holds. */
+const HELD_RETRY_MS = 250;
+/** How many tries `file.keep` makes, so about 5 s in all. */
+const HELD_TRIES = 20;
+
+/**
+ * A sync access handle on `file`, trying again for a few seconds while
+ * another one holds it: an engine killed mid-copy lets go of its handle when
+ * the browser tears its worker down, which can lag the restart.
+ */
+async function openHeld(file: {
+  createSyncAccessHandle(): Promise<SyncHandle>;
+}): Promise<SyncHandle> {
+  for (let tries = 1; ; tries++) {
+    try {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one try at a time
+      return await file.createSyncAccessHandle();
+    } catch (e) {
+      if (!isOpenElsewhere(e) || tries >= HELD_TRIES) throw e;
+    }
+    // oxlint-disable-next-line eslint/no-await-in-loop -- waits between tries
+    await new Promise((resolve) => {
+      setTimeout(resolve, HELD_RETRY_MS);
+    });
+  }
+}
+
+/** Where `file.keep` copies files: an output directory that can also rename a file. */
+export type KeepDirectory = OutputDirectory & {
+  /** Renames `from` to `to` in this directory. */
+  rename(from: string, to: string): Promise<void>;
+};
+
+/** Where `file.keep` copies files: `editor/files/`, through sync access handles, in a worker only. */
+async function keptDirectory(): Promise<KeepDirectory | undefined> {
+  const dir = await syncDirectoryAt(STORED_DIR);
+  if (!dir) return undefined;
+  return {
+    ...syncDirectory(dir),
+    async rename(from, to) {
+      const file = await dir.getFileHandle(from);
+      // `move(directory, name)`: the form all three engines take. Not in the DOM's types.
+      const move: unknown = Reflect.get(file, 'move');
+      if (typeof move !== 'function') throw new Error('this browser cannot rename a stored file');
+      await Reflect.apply(move, file, [dir, to]);
+    },
+  };
+}
+
+async function storageEstimate(): Promise<{ quota?: number; usage?: number }> {
+  return navigator.storage?.estimate ? navigator.storage.estimate() : {};
 }
 
 const isSyncHandle = (value: unknown): value is SyncHandle =>
@@ -133,7 +199,7 @@ function syncDirectory(dir: FileSystemDirectoryHandle): OutputDirectory {
 
 /** The TypeScript engine, with output in OPFS from a worker and in memory elsewhere. */
 export function createDefaultEngine(): Engine {
-  const dir = outputDirectory();
+  const dir = syncDirectoryAt(OUTPUT_DIR);
   return createTsEngine({
     openOutput: async (id) => {
       const found = await dir;
@@ -169,6 +235,8 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
   const readFile = options.readFile ?? readOpenedFile;
   const publishEveryMs = options.publishEveryMs ?? PUBLISH_EVERY_MS;
   const watchWaitMs = options.watchWaitMs ?? WATCH_WAIT_MS;
+  const keepDirectory = options.keepDirectory ?? keptDirectory;
+  const estimate = options.estimate ?? storageEstimate;
   let stopped = false;
 
   // One engine call at a time, as the contract asks: parse slices, pages
@@ -355,6 +423,114 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     if (primed && opened?.id === checkpoint.id && checkpoint.offset > (at?.offset ?? 0)) open();
   };
 
+  /** The keep asked for the open file: running, or done with its path. One file's only. */
+  let keeping: { id: string; reply: Promise<KeepReply> } | undefined;
+
+  /**
+   * Copies `file` into `editor/files/` in pieces of PIECE_BYTES, through a
+   * sync access handle opened for the copy only, letting the bus answer
+   * pages between pieces. It writes under the part name (`partFileName` of
+   * the file's own name, as long as the kept name) and renames the file once
+   * whole, so a copy cut short by a crash or a tab closing never shows as
+   * kept; the shell removes the part later. Whatever fails removes what was
+   * copied: past the quota it answers `no_space`, and otherwise throws.
+   */
+  const copy = async (file: Opened & { file: Blob }): Promise<KeepReply> => {
+    const dir = await keepDirectory();
+    if (!dir) return { refused: 'no_opfs' };
+    const { quota, usage } = await estimate();
+    if (quota !== undefined && usage !== undefined && quota - usage < file.file.size)
+      return { refused: 'no_space' };
+    const name = keptFileName(file.id, file.name);
+    const part = partFileName(file.id, file.name);
+    let handle: SyncHandle | undefined;
+    try {
+      handle = await openHeld(await dir.getFileHandle(part, { create: true }));
+      handle.truncate(0);
+      // One piece, then a turn for the bus: the awaits are the point.
+      /* oxlint-disable eslint/no-await-in-loop */
+      for (let offset = 0; offset < file.file.size; offset += PIECE_BYTES) {
+        const piece = new Uint8Array(
+          await file.file.slice(offset, offset + PIECE_BYTES).arrayBuffer(),
+        );
+        handle.write(piece, { at: offset });
+        if (stopped) throw new Error('the engine stopped while it kept a file');
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      /* oxlint-enable eslint/no-await-in-loop */
+      handle.flush();
+      handle.close();
+      handle = undefined;
+      await dir.rename(part, name);
+      return { path: [...STORED_DIR, name].join('/') };
+    } catch (e) {
+      try {
+        handle?.close();
+      } catch {
+        // Closed already.
+      }
+      await dir.removeEntry(part).catch(() => {});
+      if (e instanceof DOMException && e.name === 'QuotaExceededError')
+        return { refused: 'no_space' };
+      throw e;
+    }
+  };
+
+  /**
+   * {@link copy}, answering any error but the quota with `failed` (decision
+   * 84, as amended): a name the browser refuses, a handle that stays held, a
+   * stop mid-copy. A thrown handler sends no reply, and the shell would wait
+   * out its whole timeout.
+   */
+  const copyOrFail = (file: Opened & { file: Blob }): Promise<KeepReply> =>
+    copy(file).catch((e: unknown): KeepReply => {
+      console.error(`The engine couldn't keep ${file.name}:`, e);
+      return { refused: 'failed' };
+    });
+
+  /** Whether the kept file a reply names is still there: "clear stored files" in a tab may have removed it. */
+  const stillKept = async (reply: KeepReply): Promise<boolean> => {
+    if (!('path' in reply)) return true;
+    const dir = await keepDirectory();
+    const name = reply.path.split('/').pop();
+    if (!dir || name === undefined) return false;
+    return dir.getFileHandle(name, { create: false }).then(
+      () => true,
+      () => false,
+    );
+  };
+
+  /**
+   * Answers `file.keep` (decision 84). An id that isn't the open file is
+   * `not_open`, kept before or not. For the open file, the same id gets the
+   * same answer and one copy: a request during the copy waits for it, one
+   * after gets its path, once the file is checked to be still there; when it
+   * isn't, it's copied again. A refusal isn't kept, so asking again after
+   * clearing space tries again. A file opened by path is already stored.
+   */
+  const keepFile = async (id: string): Promise<KeepReply> => {
+    const file = opened;
+    if (!file || file.id !== id) return { refused: 'not_open' };
+    if ('path' in file) return { path: file.path };
+    const last = keeping;
+    if (last?.id === id) {
+      const reply = await last.reply;
+      if (await stillKept(reply).catch(() => false)) return reply;
+      if (keeping === last) keeping = undefined;
+      // Another request may have started the copy again meanwhile.
+      if (keeping?.id === id) return keeping.reply;
+    }
+    const mine = { id, reply: copyOrFail(file) };
+    keeping = mine;
+    const forget = (): void => {
+      if (keeping === mine) keeping = undefined;
+    };
+    void mine.reply.then((reply) => {
+      if ('refused' in reply) forget();
+    });
+    return mine.reply;
+  };
+
   const offs = [
     bus.watch(
       parseCheckpoint,
@@ -400,6 +576,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
       },
       { from: 'earliest' },
     ),
+    bus.respond(fileKeep, ({ id }) => keepFile(id)),
     bus.respond(resultsPage, (request) =>
       ready ? run(() => engine.page(request)).catch(() => emptyPage(request)) : emptyPage(request),
     ),

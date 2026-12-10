@@ -22,9 +22,15 @@ const PKGS: Pkg[] = [
   { dir: 'apps/editor/editor', name: 'editor-editor', deps: ['editor-contracts'], e2e: false },
   { dir: 'apps/editor/engine', name: 'editor-engine', deps: ['editor-contracts'], e2e: false },
   {
+    dir: 'apps/editor/generator',
+    name: 'editor-generator',
+    deps: ['editor-contracts'],
+    e2e: false,
+  },
+  {
     dir: 'apps/editor/shell',
     name: 'editor',
-    deps: ['editor-contracts', 'editor-editor', 'editor-engine', 'ui'],
+    deps: ['editor-contracts', 'editor-editor', 'editor-engine', 'editor-generator', 'ui'],
     e2e: true,
   },
   { dir: 'packages/compare', name: 'compare', deps: [], e2e: false },
@@ -130,11 +136,12 @@ void describe('affectedApps', () => {
     assert.deepEqual(run(['apps/basic/src/x.ts', 'shared/x.ts']), ALL);
   });
 
-  void it("runs the editor's E2E for a change to either remote or its topics (M9 A1)", () => {
+  void it("runs the editor's E2E for a change to either remote, its topics or its generator (M9 A1, A6)", () => {
     for (const file of [
       'apps/editor/engine/src/remote/start.ts',
       'apps/editor/editor/src/remote/Editor.tsx',
       'apps/editor/contracts/src/contracts.ts',
+      'apps/editor/generator/src/logs.ts',
     ])
       assert.deepEqual(run([file]), ['editor/shell']);
   });

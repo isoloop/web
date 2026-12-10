@@ -2,9 +2,17 @@
 // (shared/browser-check.ts); otherwise the page's notice names what's missing.
 import '../../../../shared/guard.ts';
 import './page.css';
-import { useCallback, useState } from 'react';
+import { newFileId } from 'editor-contracts';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
+import { watchDurability } from './durability.ts';
+import { watchEngineReady } from './engine-ready.ts';
+import { createFiles, type Current } from './files.ts';
+import generatorSrc from './generator.ts?isolate';
 import { createEditorKernel } from './kernel.ts';
+import { webLocks } from './locks.ts';
+import { OpenFiles } from './OpenFiles.tsx';
+import { isStoredAt, opfsRoot, sweepLeftovers } from './storage.ts';
 import type { MainThreadRemotes } from './main-thread.ts';
 import { modesFrom } from './mode.ts';
 import { startParts } from './parts.ts';
@@ -20,6 +28,18 @@ const entries = entriesOf(
 );
 const modes = modesFrom(new URLSearchParams(location.search));
 const kernel = createEditorKernel(entries);
+// Before anything else, so the one-time event is never missed.
+const durability = watchDurability(kernel);
+// Before the engine starts, so its first record is heard.
+const engineReady = watchEngineReady(kernel);
+const locks = webLocks();
+// OPFS, where the page has it (decision 28). Output and part-written files
+// left by tabs that have closed or crashed go at once (decision 77).
+const opfs = await opfsRoot();
+if (opfs)
+  void sweepLeftovers(opfs, locks).catch((e: unknown) =>
+    console.warn('Files left by closed tabs were not removed:', e),
+  );
 
 // E2E builds only (VITE_EDITOR_E2E=1, set by playwright.config.ts): the specs
 // open files and crash the engine through the kernel, until the page has its
@@ -41,6 +61,23 @@ const mainThread = (): Promise<MainThreadRemotes> =>
 
 function App() {
   const [failures, setFailures] = useState<Failures>({});
+  const [current, setCurrent] = useState<Current>();
+  const files = useMemo(
+    () =>
+      createFiles({
+        kernel,
+        locks,
+        generatorSrc,
+        newId: newFileId,
+        onOpen: setCurrent,
+        ...(opfs && { isStored: (path: string) => isStoredAt(opfs, path) }),
+      }),
+    [],
+  );
+  const ready = useSyncExternalStore(
+    (fn) => engineReady.subscribe(fn),
+    () => engineReady.get(),
+  );
   // Starts both parts once the surface is in the page; the cleanup stops them.
   // Each part keeps its own failure, so two failed parts both show.
   const onSurface = useCallback(
@@ -52,7 +89,26 @@ function App() {
       }),
     [],
   );
-  return <Shell kernel={kernel} modes={modes} onSurface={onSurface} failures={failures} />;
+  return (
+    <Shell
+      kernel={kernel}
+      modes={modes}
+      onSurface={onSurface}
+      failures={failures}
+      openSize={current?.size}
+      durability={durability}
+      files={
+        <OpenFiles
+          files={files}
+          root={opfs}
+          locks={locks}
+          current={current}
+          canKeep={opfs !== undefined && modes.engine === 'isolate'}
+          engineReady={ready}
+        />
+      }
+    />
+  );
 }
 
 const root = document.getElementById('root');

@@ -12,6 +12,11 @@ import {
 } from '../../engine/src/contract/engine.ts';
 import type { QueryPlan } from '../../engine/src/contract/plan.ts';
 import list, {
+  keptFileName,
+  keptFileOf,
+  partFileName,
+  partFileOf,
+  fileKeep,
   fileOpened,
   newFileId,
   parseCheckpoint,
@@ -51,9 +56,10 @@ const checkpointWith = (stats: ReturnType<typeof statsWith>) => ({
 });
 
 describe('the editor topics', () => {
-  it('are decision 10’s seven, in its order', () => {
+  it('are decision 10’s seven, in its order, with decision 84’s file.keep after file.opened', () => {
     expect(list.topics.map((t) => t.name)).toEqual([
       'file.opened.v1',
+      'file.keep.v1',
       'query.v1',
       'parse.progress.v1',
       'parse.stats.v1',
@@ -84,6 +90,46 @@ describe('the editor topics', () => {
       valid(fileOpened.schema, { ...base, file: new Blob(['{}\n']), path: 'editor/logs.ndjson' }),
     ).toBe(false);
     expect(valid(fileOpened.schema, { ...base, path: 'editor/logs.ndjson', bytes: 3 })).toBe(false);
+  });
+
+  it('ask to keep a file by id, and answer with a path or a known reason', () => {
+    expect(valid(fileKeep.schema, { id: 'f1' })).toBe(true);
+    expect(valid(fileKeep.schema, { id: '' })).toBe(false);
+    expect(valid(fileKeep.schema, { id: 'f1', path: 'x' })).toBe(false);
+    const reply = fileKeep.reply;
+    if (!reply) throw new Error('file.keep has no reply schema');
+    expect(valid(reply, { path: 'editor/files/a' })).toBe(true);
+    for (const refused of ['no_space', 'no_opfs', 'not_open', 'failed'])
+      expect(valid(reply, { refused })).toBe(true);
+    expect(valid(reply, { refused: 'open_elsewhere' })).toBe(false);
+    expect(valid(reply, { path: '' })).toBe(false);
+    expect(valid(reply, { path: 'a', refused: 'no_space' })).toBe(false);
+    expect(fileKeep.retention).toEqual({ kind: 'last-n', n: 8 });
+  });
+
+  it('name a kept file by its id and its own name, and read both back', () => {
+    const id = newFileId();
+    const name = keptFileName(id, 'my-logs - 2026.ndjson');
+    expect(name).toBe(`kept-${id}-my-logs - 2026.ndjson`);
+    expect(keptFileOf(name)).toEqual({ id, name: 'my-logs - 2026.ndjson' });
+    expect(keptFileOf('logs-1mib-seed1.ndjson')).toBeUndefined();
+    expect(keptFileOf(`kept-${id}-`)).toBeUndefined();
+  });
+
+  it('name a file being written by its open’s id and its final name, and read both back', () => {
+    const id = newFileId();
+    const name = partFileName(id, 'logs-1mib-seed1.ndjson');
+    expect(name).toBe(`part-${id}-logs-1mib-seed1.ndjson`);
+    expect(partFileOf(name)).toEqual({ id, name: 'logs-1mib-seed1.ndjson' });
+    expect(partFileOf(keptFileName(id, 'a'))).toBeUndefined();
+    expect(keptFileOf(name)).toBeUndefined();
+  });
+
+  it('read back a name with line breaks in it, so its part is swept and it’s listed by its own name', () => {
+    const id = newFileId();
+    const own = 'a\nb\r\n.ndjson';
+    expect(keptFileOf(keptFileName(id, own))).toEqual({ id, name: own });
+    expect(partFileOf(partFileName(id, own))).toEqual({ id, name: own });
   });
 
   it('keep the last file only, in memory', () => {

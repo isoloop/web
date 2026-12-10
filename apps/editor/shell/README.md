@@ -1,6 +1,6 @@
 # Large-file editor
 
-An editor and parser for large NDJSON files (M9, [plan](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-large-file-editor.md)), built from a shell and two Module Federation remotes. This folder is the shell; the remotes are [`../editor`](../editor/) and [`../engine`](../engine/), and the topics they share are in [`../contracts`](../contracts/). Each part starts, and the engine parses a file published on `file.opened` and answers `results.page` (tasks A1 and A3). Opening files from the page and viewing them come with the next tasks.
+An editor and parser for large NDJSON files (M9, [plan](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-large-file-editor.md)), built from a shell and two Module Federation remotes. This folder is the shell; the remotes are [`../editor`](../editor/) and [`../engine`](../engine/), and the topics they share are in [`../contracts`](../contracts/). Each part starts, the page opens files (task A6), and the engine parses them and answers `results.page` (tasks A1 and A3). Viewing them comes with the next tasks.
 
 It builds on `@isoloop/*@0.3.0-next.2`, the first preview with source schemes and `@isoloop/federation` (isoloop ADR 0027), and moves to `0.3.0` when it's released.
 
@@ -27,6 +27,28 @@ A remote that can't start shows why in the status bar, wherever it runs, one mes
 
 The shell spawns the isolates before `startParts` returns, and its stop never starts a main-thread part that loads afterwards, so an unmount and a remount right after never find an id taken or start a part twice. Whether a respawned isolate keeps its bus connection is the library's side, which has a known fault; see "Not yet".
 
+## Opening files
+
+The page opens a file three ways, and each publishes it on `file.opened` with a fresh id (`newFileId`):
+
+- **Drop or pick one.** Its `File` goes on the bus as a handle, never its bytes (decision 9); the engine reads it where it is. A reload loses it, as memory topics don't survive one (decision 27), and the page says so.
+- **Generate one,** 1 to 200 MiB from a seed, in the generator isolate ([`../generator`](../generator/)), which writes it to OPFS, or to memory where OPFS is missing. Before it writes to OPFS, the page checks `navigator.storage.estimate()` and refuses with the space needed and the space left (decision 29). The same size and seed give the same file, so one already stored is opened, not made again: the page reads `editor/files/` again just before, since another tab may have made it since and have it open.
+- **Reopen a stored one** from `editor/files/`, after a reload too, with a fresh id. `file.opened` carries its `path`.
+
+**"Keep for later"** (decision 84) asks the engine on `file.keep` to copy a dropped file, or one generated to memory, into `editor/files/`. The engine does it in its worker, and the file is then listed by the name it was opened with, and opens again after a reload. The page says why when it can't: no space, no storage, the file is no longer open, or the copy failed, such as for a name the browser refuses (a backslash in Chromium, past 255 bytes in WebKit). The button waits until the engine listens ([`src/engine-ready.ts`](src/engine-ready.ts)): the engine reads `file.keep` from `latest`, so a request sent while it starts, or restarts after a crash, would never reach it. The engine's start record on `parse.progress`, sent after it subscribes, says it's there. The page waits 30 s plus 250 ms a MiB for the answer, and fails the keep at once when the engine crashes, removing what the copy left. It's offered only with OPFS and the engine in an isolate: under `?engine=main` nothing answers `file.keep`, and the main thread has no sync access handle (as decisions 28 and 80 keep output in memory there).
+
+"Clear stored files" empties `editor/files/` and the engine's output in `editor/output/`, except what a tab has open: its stored file and its output stay, and the page names them (a kept file by the name it was opened with).
+
+The generator and "keep for later" write a file under a part name, `part-<id>-<name>`, and rename it once whole (a kept file's part takes the name it was opened with, so the part is as long as the kept name), so the page never lists a file cut short. A part is never listed.
+
+Which files are in use is told by Web Locks ([`src/locks.ts`](src/locks.ts)). A tab holds `editor-open:<id>` for the file it has open, and shares `editor-file:<path>` for a stored one, until it opens the next. It takes a kept or generated file's lock before the file is written, since its name is known in advance, so "clear stored files" in another tab never removes it between the rename and the open; a stored file gone before its lock was taken isn't opened. The browser lets go of both when the tab closes or crashes. At start, each tab removes the output files in `editor/output/` and the part files in `editor/files/` whose id no tab holds (decision 77), so what closed or crashed tabs left goes; so does "clear stored files", and a failed generation or keep removes its part. A generator killed mid-write is restarted by the kernel, and writes the file again once the dead worker lets go of its handle. An engine that restarts keeps its tab's locks, and resumes on its output. Sync access handles can't tell this: the engine opens one only while it reads or writes (decision 30).
+
+Without OPFS (decision 28) the stored files, their controls and "keep for later" are hidden, and the generator offers only the sizes that fit in memory: 1, 10 and 60 MiB.
+
+## The status bar
+
+Where each part runs; the engine's lines parsed and the share of the open file, from `kernel.watch` on `parse.progress`; why the bus keeps its persistent topics in memory, from the kernel's `bus:durability_degraded`, when it does (listened to from the task the kernel is made in, so the one-time event is never missed); the count of `mf:` messages; and why a part didn't start.
+
 ## Shared Preact
 
 The editor remote shares `preact`, `preact/hooks` and `preact/jsx-runtime` as singletons. The shell gives it Preact on the main thread, and the worker's loader entry ([`src/mf-loader.ts`](src/mf-loader.ts)) gives it Preact in a worker, both from [`src/preact.ts`](src/preact.ts). The shell and the editor remote pin the same exact version (the `preact` catalog), so the remote always takes that copy and the loader prints no `mf:` message. The status bar counts any it does print, and the smoke spec fails on one.
@@ -43,11 +65,11 @@ Sent as a header on every dev and preview response ([`csp.ts`](csp.ts)), since a
 pnpm dev      # builds both remotes, serves them on :4800 and :4801, and the shell's dev server on :4797
 pnpm build    # both remotes, then the shell
 pnpm preview  # the built remotes and the built shell, on the same ports
-pnpm e2e      # the smoke, start-failure and engine specs on Chromium, Firefox and WebKit (WebKit in a persistent profile)
+pnpm e2e      # the smoke, start-failure, engine and open-files specs on Chromium, Firefox and WebKit (WebKit in a persistent profile, and one spec in a temporary session, which has no OPFS)
 pnpm test     # unit tests
 ```
 
-The E2E specs run against a build made with `VITE_EDITOR_E2E=1` (`playwright.config.ts` sets it), which puts the kernel and the topics on `globalThis.editorE2E`: the engine spec publishes a generated file on `file.opened` with a fresh id from `newFileId()`, kills the engine's worker through `kernel.inspect()`, and holds the output file from a second tab to see the editor say so, since the page has no controls for any of these yet. A7 removes the hook. Other builds leave it out.
+The E2E specs run against a build made with `VITE_EDITOR_E2E=1` (`playwright.config.ts` sets it), which puts the kernel and the topics on `globalThis.editorE2E`: the engine spec publishes a file on `file.opened` with a fresh id from `newFileId()`, kills the engine's worker through `kernel.inspect()`, and holds the output file from a second tab to see the editor say so, since the page has no controls for crashes yet. A file published that way takes no lock, so another tab's start can remove its output; the spec whose second tab must leave it alone opens its file from the page. A7 removes the hook. Other builds leave it out.
 
 `VITE_EDITOR_REMOTE` and `VITE_ENGINE_REMOTE` at build time point the shell at remotes served elsewhere (base URLs ending in `/`); the CSP follows them. Each is trimmed; unset, empty or only spaces, it falls back on its local port.
 
