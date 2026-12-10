@@ -50,23 +50,47 @@ function valueEnd(text: string, at: number): number {
   return i;
 }
 
-/** The span of the member `key`'s value in the object that opens at `at`; the last one wins, as in `JSON.parse`. */
-function memberSpan(text: string, at: number, key: string): [number, number] | undefined {
-  let found: [number, number] | undefined;
+/** Calls `visit` with each member's key, unescaped, and its value's span, in the order written, for the object that opens at `at`. */
+function eachMember(
+  text: string,
+  at: number,
+  visit: (key: string, start: number, end: number) => void,
+): void {
   let i = at + 1;
   for (;;) {
     i = skipWhitespace(text, i);
-    if (i >= text.length || text.charAt(i) === '}') return found;
+    if (i >= text.length || text.charAt(i) === '}') return;
     const keyEnd = stringEnd(text, i);
     const raw = text.slice(i + 1, keyEnd - 1);
     const name = raw.includes('\\') ? String(JSON.parse(text.slice(i, keyEnd))) : raw;
     i = skipWhitespace(text, keyEnd) + 1; // past the ':'
     const start = skipWhitespace(text, i);
     const end = valueEnd(text, start);
-    if (name === key) found = [start, end];
+    visit(name, start, end);
     i = skipWhitespace(text, end);
     if (text.charAt(i) === ',') i += 1;
   }
+}
+
+/** The span of the member `key`'s value in the object that opens at `at`; the last one wins, as in `JSON.parse`. */
+function memberSpan(text: string, at: number, key: string): [number, number] | undefined {
+  let found: [number, number] | undefined;
+  eachMember(text, at, (name, start, end) => {
+    if (name === key) found = [start, end];
+  });
+  return found;
+}
+
+/**
+ * The top-level keys of a line that `JSON.parse` reads as an object, unescaped,
+ * each once, in the order they are first written. `Object.keys` differs: it
+ * lists integer-like keys such as `"7"` first. Stats keep keys in this order
+ * when they reach their cap.
+ */
+export function keysInOrder(line: string): string[] {
+  const keys = new Set<string>();
+  eachMember(line, skipWhitespace(line, 0), (name) => keys.add(name));
+  return [...keys];
 }
 
 /**

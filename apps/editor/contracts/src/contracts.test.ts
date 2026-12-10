@@ -1,12 +1,14 @@
 import type { OutputOf, ReplyOutputOf } from '@isoloop/bus';
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import type {
-  Checkpoint,
-  Page,
-  PageRequest,
-  ParseError,
-  ParseProgress,
-  ParseStats,
+import {
+  STATS_MAX_KEY_LENGTH as ENGINE_MAX_KEY_LENGTH,
+  STATS_MAX_KEYS as ENGINE_MAX_KEYS,
+  type Checkpoint,
+  type Page,
+  type PageRequest,
+  type ParseError,
+  type ParseProgress,
+  type ParseStats,
 } from '../../engine/src/contract/engine.ts';
 import type { QueryPlan } from '../../engine/src/contract/plan.ts';
 import list, {
@@ -17,6 +19,8 @@ import list, {
   parseStats,
   query,
   resultsPage,
+  STATS_MAX_KEY_LENGTH,
+  STATS_MAX_KEYS,
 } from './contracts.ts';
 import { EDITOR_GRANTS, ENGINE_GRANTS } from './grants.ts';
 
@@ -25,6 +29,25 @@ const valid = (schema: (typeof list.topics)[number]['schema'], value: unknown): 
   if (r instanceof Promise) throw new Error('async schema');
   return r.issues === undefined;
 };
+
+const keys = (n: number): Record<string, number> =>
+  Object.fromEntries(Array.from({ length: n }, (_, i) => [`k${i}`, 1]));
+const statsWith = (map: 'byLevel' | 'byService' | 'fields', value: Record<string, number>) => ({
+  records: 1,
+  errors: 0,
+  blank: 0,
+  byLevel: {},
+  byService: {},
+  fields: {},
+  other: { byLevel: 0, byService: 0, fields: 0 },
+  [map]: value,
+});
+const checkpointWith = (stats: ReturnType<typeof statsWith>) => ({
+  id: 'f1',
+  offset: 0,
+  line: 0,
+  stats,
+});
 
 describe('the editor topics', () => {
   it('are decision 10’s seven, in its order', () => {
@@ -78,6 +101,104 @@ describe('the editor topics', () => {
     expect(valid(resultsPage.schema, { of: 'input', from: 0, count: 1_000 })).toBe(true);
     expect(valid(resultsPage.schema, { of: 'input', from: 0, count: 1_001 })).toBe(false);
     expect(valid(resultsPage.schema, { of: 'input', from: 0, count: 0 })).toBe(false);
+  });
+
+  describe('cap the stats maps', () => {
+    it('at the engine’s numbers', () => {
+      expect(STATS_MAX_KEYS).toBe(ENGINE_MAX_KEYS);
+      expect(STATS_MAX_KEY_LENGTH).toBe(ENGINE_MAX_KEY_LENGTH);
+    });
+
+    it.each(['byLevel', 'byService', 'fields'] as const)(
+      'to 256 keys of 64 UTF-16 code units in %s, on parse.stats and in the checkpoint',
+      (map) => {
+        // 62 units and a surrogate pair make 64 units; one more makes 65 units
+        // but only 64 code points, which Zod's own `max` would let through.
+        const longest = `${'x'.repeat(62)}🚀`;
+        const ok = [keys(256), { [longest]: 1 }];
+        const bad = [keys(257), { [`${longest}y`]: 1 }];
+        for (const value of ok) {
+          expect(valid(parseStats.schema, statsWith(map, value))).toBe(true);
+          expect(valid(parseCheckpoint.schema, checkpointWith(statsWith(map, value)))).toBe(true);
+        }
+        for (const value of bad) {
+          expect(valid(parseStats.schema, statsWith(map, value))).toBe(false);
+          expect(valid(parseCheckpoint.schema, checkpointWith(statsWith(map, value)))).toBe(false);
+        }
+      },
+    );
+
+    it('and keep a "__proto__" key as it is, on parse.stats and in the checkpoint', () => {
+      // A computed key is an own property, as JSON.parse makes it.
+      const map: Record<string, number> = { ['__proto__']: 2, a: 1 };
+      expect(Object.keys(map)).toEqual(['__proto__', 'a']);
+      for (const name of ['byLevel', 'byService', 'fields'] as const) {
+        const stats = statsWith(name, map);
+        const out = parseStats.schema['~standard'].validate(stats);
+        if (out instanceof Promise || out.issues) throw new Error('refused');
+        expect(Object.hasOwn(out.value[name], '__proto__')).toBe(true);
+        expect(out.value[name]).toEqual(map);
+        const checkpoint = parseCheckpoint.schema['~standard'].validate(checkpointWith(stats));
+        if (checkpoint instanceof Promise || checkpoint.issues) throw new Error('refused');
+        expect(Object.hasOwn(checkpoint.value.stats[name], '__proto__')).toBe(true);
+        // It counts toward the 256.
+        const full = { ...keys(255), ...map };
+        expect(Object.keys(full)).toHaveLength(257);
+        expect(valid(parseStats.schema, statsWith(name, full))).toBe(false);
+      }
+    });
+
+    it('and refuse counts that aren’t whole numbers of 0 or more', () => {
+      for (const bad of [-1, 1.5, '1', null]) {
+        expect(valid(parseStats.schema, { ...statsWith('fields', {}), fields: { a: bad } })).toBe(
+          false,
+        );
+      }
+      // The same range as `records` and `other`: safe integers only.
+      const top = Number.MAX_SAFE_INTEGER;
+      expect(valid(parseStats.schema, statsWith('fields', { a: top }))).toBe(true);
+      expect(valid(parseStats.schema, statsWith('fields', { a: top + 1 }))).toBe(false);
+      expect(valid(parseStats.schema, { ...statsWith('fields', {}), records: top + 1 })).toBe(
+        false,
+      );
+    });
+
+    it('and refuse a map that isn’t a plain object', () => {
+      const bad = [
+        [],
+        new Date(0),
+        new Map([['a', 1]]),
+        new Set(['a']),
+        /a/,
+        new Uint8Array([1, 2, 3]),
+        new Blob(['{}']),
+        new Error('a'),
+      ];
+      for (const map of ['byLevel', 'byService', 'fields'] as const) {
+        for (const value of bad) {
+          const stats = { ...statsWith(map, {}), [map]: value };
+          expect(valid(parseStats.schema, stats)).toBe(false);
+          expect(valid(parseCheckpoint.schema, { id: 'f1', offset: 0, line: 0, stats })).toBe(
+            false,
+          );
+        }
+        // No prototype is still a plain map.
+        const bare: Record<string, number> = { a: 1 };
+        Object.setPrototypeOf(bare, null);
+        expect(valid(parseStats.schema, statsWith(map, bare))).toBe(true);
+      }
+    });
+
+    it('and need the other counts', () => {
+      const { other: _, ...withoutOther } = statsWith('fields', {});
+      expect(valid(parseStats.schema, withoutOther)).toBe(false);
+      expect(
+        valid(parseStats.schema, {
+          ...statsWith('fields', {}),
+          other: { byLevel: -1, byService: 0, fields: 0 },
+        }),
+      ).toBe(false);
+    });
   });
 
   it('are each read or written by a remote, through its grants', () => {
