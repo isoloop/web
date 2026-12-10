@@ -10,13 +10,16 @@
 //
 // The scroll range follows bytes, not lines: its height is set once per
 // file, from the first record past byte 0, as the lines that file would have
-// at that rate, and never changes. A scroll offset is a place in the file's
+// at that rate, and never changes. Unless that record covers the whole file,
+// the rate is a sample, so the height is at least a viewport plus a pixel
+// for every 30 bytes: a pixel then passes at most a screen of lines, however
+// short the lines the sample missed. A scroll offset is a place in the file's
 // bytes, and the marks the records leave, `(bytes, lines)`, turn it into a
 // line by linear steps between them. A mark is only ever added past the last
 // one, so an offset under a mark shows the same line however the file grows,
 // and the page's scroll offset never has to move.
 import type { Progress } from 'editor-contracts';
-import { LAST_ROWS, MAX_SCROLL_PX, ROW_PX, VIEW_PX } from './geometry.ts';
+import { LAST_ROWS, MAX_SCROLL_PX, ROW_PX, VIEW_PX, VIEW_ROWS } from './geometry.ts';
 
 /** A place in the file where the line count is known, and the top line an offset there shows. */
 export interface Mark {
@@ -48,10 +51,22 @@ const ORIGIN: Mark = { bytes: 0, lines: 0, top: 0 };
 
 export const NO_LINES: Lines = { count: 0, marks: [ORIGIN] };
 
-/** The scroll range's height for a file of `size` bytes, from one record's rate. */
+/**
+ * Bytes a pixel of the range may pass: a line is at least a byte, so a pixel
+ * passes at most a screen of lines.
+ */
+export const MAX_BYTES_PER_PX = VIEW_ROWS;
+
+/**
+ * The scroll range's height for a file of `size` bytes, from one record's
+ * rate: the lines the file would have at that rate, and at least a viewport
+ * plus a pixel for every `MAX_BYTES_PER_PX` bytes, at most `MAX_SCROLL_PX`.
+ */
 export function heightFor(size: number, bytes: number, lines: number): number {
-  const estimate = Math.max(lines, Math.round((size * lines) / bytes));
-  return Math.min(estimate * ROW_PX, MAX_SCROLL_PX);
+  const estimate = Math.max(lines, Math.round((size * lines) / bytes)) * ROW_PX;
+  // A record that covers the whole file is exact; otherwise the rate is a sample.
+  const least = bytes >= size ? 0 : VIEW_PX + Math.ceil(size / MAX_BYTES_PER_PX);
+  return Math.min(Math.max(estimate, least), MAX_SCROLL_PX);
 }
 
 function markAt(size: number, bytes: number, lines: number, before: Mark): Mark {

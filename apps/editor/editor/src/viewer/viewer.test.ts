@@ -8,7 +8,15 @@ import {
   VIEW_ROWS,
   viewAt,
 } from './geometry.ts';
-import { follow, heightFor, NO_LINES, roomOf, topLine, type Lines } from './lines.ts';
+import {
+  follow,
+  heightFor,
+  MAX_BYTES_PER_PX,
+  NO_LINES,
+  roomOf,
+  topLine,
+  type Lines,
+} from './lines.ts';
 import {
   BLOCK_LINES,
   IN_FLIGHT,
@@ -119,7 +127,7 @@ describe('the scroll range follows bytes (decision 86)', () => {
   });
 
   it('moves a wheel notch a bounded number of lines while the file grows', () => {
-    // Line 200,000 at the top, then the parse goes on.
+    // As the review's probe: line 200,000 at the top, then the parse goes on.
     const had = uniform(SIZE_LINES, PER, [60_000, 500_000]);
     const room = roomOf(had);
     const top = (200_000 / SIZE_LINES) * room;
@@ -138,6 +146,100 @@ describe('the scroll range follows bytes (decision 86)', () => {
     const t = topLine(had, room / 2);
     expect(t).toBeGreaterThan(100_000);
     expect(t).toBeCloseTo(SIZE_LINES / 2 - LAST_ROWS * (100_000 / SIZE_LINES), -2);
+  });
+});
+
+/**
+ * A file of runs of lines, `[count, bytes per line]`, with a record about
+ * every megabyte, one per line for longer lines, as the engine publishes.
+ */
+function shape(runs: [count: number, per: number][]): {
+  pairs: [number, number][];
+  size: number;
+  n: number;
+} {
+  const pairs: [number, number][] = [];
+  let bytes = 0;
+  let n = 0;
+  for (const [count, per] of runs) {
+    const every = Math.max(1, Math.floor(1_000_000 / per));
+    for (let done = 0; done < count;) {
+      const step = Math.min(every, count - done);
+      done += step;
+      n += step;
+      bytes += step * per;
+      pairs.push([bytes, n]);
+    }
+  }
+  return { pairs, size: bytes, n };
+}
+
+/** Every pixel of the range, 1 px at a time: steps back, the largest step, lines skipped. */
+function walk(had: Lines): { back: number; most: number; skipped: number } {
+  const room = roomOf(had);
+  let last = topLine(had, 0);
+  let reached = Math.floor(last);
+  let back = 0;
+  let most = 0;
+  let skipped = 0;
+  for (let px = 1; px <= room; px += 1) {
+    const t = topLine(had, px);
+    if (t < last) back += 1;
+    most = Math.max(most, t - last);
+    // Each line comes to the top, or into the last screen.
+    if (Math.floor(t) > reached + 1 && reached < had.count - LAST_ROWS) skipped += 1;
+    reached = Math.max(reached, Math.floor(t));
+    last = t;
+  }
+  return { back, most, skipped };
+}
+
+const HUGE = 4 * 1024 * 1024;
+const HUGE_FIRST: [number, number][] = [
+  [3, HUGE],
+  [300_000, 100],
+];
+const HUGE_LAST: [number, number][] = [
+  [300_000, 100],
+  [3, HUGE],
+];
+const LONG_FIRST: [number, number][] = [
+  [500, 100_000],
+  [300_000, 100],
+];
+
+describe("the range's floor: a pixel passes at most a screen of lines (decision 86)", () => {
+  it('with huge lines first, gives the short ones room and reaches every line', () => {
+    const { pairs, size, n } = shape(HUGE_FIRST);
+    expect(pairs[0]).toEqual([HUGE, 1]);
+    const had = feed(pairs, size);
+    expect(had.heightPx).toBe(VIEW_PX + Math.ceil(size / MAX_BYTES_PER_PX));
+    expect(roomOf(had)).toBeGreaterThan(0);
+    expect(walk(had)).toMatchObject({ back: 0, skipped: 0 });
+    expect(topLine(had, roomOf(had))).toBe(n - LAST_ROWS);
+  }, 60_000);
+
+  it('with huge lines last, is at the cap and reaches every line', () => {
+    const { pairs, size, n } = shape(HUGE_LAST);
+    const had = feed(pairs, size);
+    expect(had.heightPx).toBe(MAX_SCROLL_PX);
+    expect(walk(had)).toMatchObject({ back: 0, skipped: 0 });
+    expect(topLine(had, roomOf(had))).toBe(n - LAST_ROWS);
+  }, 60_000);
+
+  it('moves at most a screen of lines a pixel, during the parse and once done', () => {
+    for (const runs of [HUGE_FIRST, HUGE_LAST, LONG_FIRST]) {
+      const { pairs, size } = shape(runs);
+      for (const had of [feed(pairs.slice(0, pairs.length >> 1), size), feed(pairs, size)]) {
+        expect(walk(had).most).toBeLessThanOrEqual(VIEW_ROWS);
+      }
+    }
+  }, 120_000);
+
+  it('keeps a whole-file first record exact', () => {
+    const size = 3 * HUGE;
+    expect(feed([[size, 3]], size).heightPx).toBe(3 * ROW_PX);
+    expect(heightFor(size, size - 1, 3)).toBe(VIEW_PX + Math.ceil(size / MAX_BYTES_PER_PX));
   });
 });
 
