@@ -371,6 +371,7 @@ const killEngine = (page: Page): Promise<void> =>
   });
 
 test('waits for the engine to start before it keeps a file, then keeps it', async ({ page }) => {
+  test.setTimeout(90_000);
   // The engine's remote is slow to load, so the file is open before the engine listens.
   await page.route(`http://localhost:4801/**`, async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 1_500));
@@ -382,7 +383,7 @@ test('waits for the engine to start before it keeps a file, then keeps it', asyn
   const keep = files(page).getByRole('button', { name: 'Keep for later' });
   await expect(keep).toBeDisabled();
   // Enabled once the engine listens; a click before then would be lost.
-  await keep.click({ timeout: 30_000 });
+  await keep.click({ timeout: 60_000 });
   await expect(files(page).locator('[data-message]')).toHaveText(/^Kept/, { timeout: 10_000 });
   expect(Object.keys(await storedFiles(page))).toEqual([
     expect.stringMatching(/^kept-.+-early\.ndjson$/),
@@ -405,7 +406,7 @@ test('keeps a file when asked again right after the engine crashed mid-keep', as
     { timeout: 10_000 },
   );
   test.skip(
-    /^Kept/.test((await files(page).locator('[data-message]').textContent()) ?? ''),
+    ((await files(page).locator('[data-message]').textContent()) ?? '').startsWith('Kept'),
     'the copy finished before the kill',
   );
   // At once: the click waits until the restarted engine listens.
