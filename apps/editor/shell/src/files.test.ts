@@ -1,0 +1,180 @@
+import type { IsolateManifest, KernelEvents } from '@isoloop/host';
+import { describe, expect, it } from 'vitest';
+import { createFiles, GENERATOR_GRANTS, type Current, type FilesKernel } from './files.ts';
+import { fileLock, openLock, type Locks } from './locks.ts';
+
+/** Locks that record what is held now. */
+function recordingLocks() {
+  const held = new Map<string, number>();
+  const locks: Locks = {
+    async hold(name) {
+      held.set(name, (held.get(name) ?? 0) + 1);
+      let done = false;
+      return () => {
+        if (done) return;
+        done = true;
+        const n = (held.get(name) ?? 1) - 1;
+        if (n === 0) held.delete(name);
+        else held.set(name, n);
+      };
+    },
+    ifFree: async (name, fn) => (held.has(name) ? false : fn()),
+  };
+  return { locks, held: () => [...held.keys()].toSorted() };
+}
+
+type Published = { topic: string; value: Record<string, unknown> };
+
+/**
+ * A kernel whose `file.opened` subscribers hear what is published, and whose
+ * generator does what `generator` says with its manifest.
+ */
+function fakeKernel(generator: (m: IsolateManifest, k: FakeKernel) => void) {
+  const published: Published[] = [];
+  const subscribers = new Set<(r: { value: never }) => void>();
+  const failed = new Set<(e: KernelEvents['isolate:failed']) => void>();
+  const spawned: IsolateManifest[] = [];
+  const stopped: string[] = [];
+  const kernel = {
+    published,
+    spawned,
+    stopped,
+    async publish(topic: { name: string }, value: unknown) {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a test record
+      published.push({ topic: topic.name, value: value as Record<string, unknown> });
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- delivered as the bus would
+      for (const fn of subscribers) fn({ value: value as never });
+    },
+    subscribe(_topic: unknown, fn: (r: { value: never }) => void) {
+      subscribers.add(fn);
+      return () => subscribers.delete(fn);
+    },
+    spawn(manifest: IsolateManifest) {
+      spawned.push(manifest);
+      queueMicrotask(() => generator(manifest, kernel));
+      return {
+        stop: async () => {
+          stopped.push(manifest.id);
+        },
+      };
+    },
+    on(_event: 'isolate:failed', fn: (e: KernelEvents['isolate:failed']) => void) {
+      failed.add(fn);
+      return () => failed.delete(fn);
+    },
+    fail(id: string, message: string) {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fields the shell reads
+      for (const fn of failed) fn({ id, message } as KernelEvents['isolate:failed']);
+    },
+  };
+  return kernel;
+}
+type FakeKernel = ReturnType<typeof fakeKernel>;
+
+const ids = () => {
+  let n = 0;
+  return () => `id${(n += 1)}`;
+};
+
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fake has the calls the shell makes
+const asKernel = (k: FakeKernel): FilesKernel => k as unknown as FilesKernel;
+
+describe('createFiles', () => {
+  it('publishes a dropped file as a handle, with a fresh id each time, and holds its id', async () => {
+    const kernel = fakeKernel(() => {});
+    const { locks, held } = recordingLocks();
+    const opens: Current[] = [];
+    const files = createFiles({
+      kernel: asKernel(kernel),
+      locks,
+      generatorSrc: 'gen.js',
+      newId: ids(),
+      onOpen: (c) => opens.push(c),
+    });
+    const file = new File(['{"a":1}\n'], 'a.ndjson');
+    await files.openFile(file);
+    await files.openFile(file);
+    expect(kernel.published.map((p) => p.value)).toEqual([
+      { id: 'id1', name: 'a.ndjson', size: 8, file },
+      { id: 'id2', name: 'a.ndjson', size: 8, file },
+    ]);
+    expect(kernel.published[0]?.topic).toBe('file.opened.v1');
+    // Only the open file's id is held: the last one is free for a sweep.
+    expect(held()).toEqual([openLock('id2')]);
+    expect(opens.map((o) => o.stored)).toEqual([false, false]);
+  });
+
+  it('opens a stored file by path, sharing its file lock', async () => {
+    const kernel = fakeKernel(() => {});
+    const { locks, held } = recordingLocks();
+    const files = createFiles({ kernel: asKernel(kernel), locks, generatorSrc: 'g', newId: ids() });
+    await files.openStored({ name: 'x.ndjson', path: 'editor/files/x.ndjson', size: 3 });
+    expect(kernel.published[0]?.value).toEqual({
+      id: 'id1',
+      name: 'x.ndjson',
+      size: 3,
+      path: 'editor/files/x.ndjson',
+    });
+    expect(held()).toEqual([fileLock('editor/files/x.ndjson'), openLock('id1')]);
+  });
+
+  it('spawns the generator with its config and grants, waits for its file, then stops it', async () => {
+    const kernel = fakeKernel((m, k) => {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the generator's config
+      const config = m.config as { id: string; name: string };
+      void k.publish(
+        { name: 'file.opened.v1' },
+        { id: config.id, name: config.name, size: 99, path: `editor/files/${config.name}` },
+      );
+    });
+    const { locks, held } = recordingLocks();
+    const opens: Current[] = [];
+    const files = createFiles({
+      kernel: asKernel(kernel),
+      locks,
+      generatorSrc: 'gen.js',
+      newId: ids(),
+      onOpen: (c) => opens.push(c),
+    });
+    await files.generate(10, 7);
+    expect(kernel.spawned).toEqual([
+      {
+        id: 'generator-1',
+        src: 'gen.js',
+        config: { id: 'id1', name: 'logs-10mib-seed7.ndjson', seed: 7, bytes: 10 * 1024 * 1024 },
+        grants: GENERATOR_GRANTS,
+      },
+    ]);
+    expect(kernel.stopped).toEqual(['generator-1']);
+    expect(opens).toEqual([{ id: 'id1', name: 'logs-10mib-seed7.ndjson', size: 99, stored: true }]);
+    expect(held()).toEqual([fileLock('editor/files/logs-10mib-seed7.ndjson'), openLock('id1')]);
+  });
+
+  it('rejects when the generator fails, and lets go of the id', async () => {
+    const kernel = fakeKernel((m, k) => k.fail(m.id, 'QuotaExceededError'));
+    const { locks, held } = recordingLocks();
+    const files = createFiles({ kernel: asKernel(kernel), locks, generatorSrc: 'g', newId: ids() });
+    await expect(files.generate(1, 1)).rejects.toThrow('QuotaExceededError');
+    expect(kernel.stopped).toEqual(['generator-1']);
+    expect(held()).toEqual([]);
+  });
+
+  it('gives each generator its own isolate id, so the next never finds one taken', async () => {
+    const kernel = fakeKernel((m, k) => {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the generator's config
+      const config = m.config as { id: string; name: string };
+      const file = new Blob(['x']);
+      void k.publish(
+        { name: 'file.opened.v1' },
+        { id: config.id, name: config.name, size: 1, file },
+      );
+    });
+    const { locks, held } = recordingLocks();
+    const files = createFiles({ kernel: asKernel(kernel), locks, generatorSrc: 'g', newId: ids() });
+    await files.generate(1, 1);
+    await files.generate(1, 2);
+    expect(kernel.spawned.map((m) => m.id)).toEqual(['generator-1', 'generator-2']);
+    // In memory: no file lock, only the id's.
+    expect(held()).toEqual([openLock('id2')]);
+  });
+});

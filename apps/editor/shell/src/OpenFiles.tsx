@@ -1,0 +1,200 @@
+// The shell's file controls (decisions 5, 9, 27 to 29): drop or pick a file,
+// generate one, reopen a stored one, and clear them. Without OPFS (decision
+// 28) the stored files are hidden and the generator offers only the sizes
+// that fit in memory.
+import { MEMORY_MAX_BYTES } from 'editor-contracts';
+import { bytesOf, generatedName, SIZES_MIB } from 'editor-generator';
+import { useCallback, useEffect, useState, type DragEvent } from 'react';
+import type { Current, Files } from './files.ts';
+import type { Locks } from './locks.ts';
+import { checkSpace, clearStored, listStored, type Directory, type Stored } from './storage.ts';
+
+export type OpenFilesProps = {
+  files: Files;
+  /** OPFS, or undefined where the page has none. */
+  root: Directory | undefined;
+  locks: Locks;
+  /** The file open now, if any. */
+  current: Current | undefined;
+};
+
+const MIB = 1024 * 1024;
+const sizeText = (bytes: number): string =>
+  bytes < MIB ? `${Math.ceil(bytes / 1024)} KiB` : `${(bytes / MIB).toFixed(1)} MiB`;
+const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+export function OpenFiles({ files, root, locks, current }: OpenFilesProps) {
+  const [stored, setStored] = useState<Stored[]>([]);
+  const [busy, setBusy] = useState<string>();
+  const [message, setMessage] = useState<string>();
+  const [mib, setMib] = useState<number>(SIZES_MIB[0]);
+  const [seed, setSeed] = useState(1);
+  const [dragging, setDragging] = useState(false);
+
+  const refresh = useCallback(async () => {
+    if (root) setStored(await listStored(root));
+  }, [root]);
+  useEffect(() => {
+    void refresh();
+  }, [refresh, current]);
+
+  /** Runs one action at a time, showing what it does and why it failed. */
+  const act = async (label: string, action: () => Promise<string | undefined>) => {
+    setBusy(label);
+    setMessage(undefined);
+    try {
+      setMessage(await action());
+    } catch (e) {
+      console.error(e);
+      setMessage(why(e));
+    } finally {
+      setBusy(undefined);
+      void refresh();
+    }
+  };
+
+  const open = (file: File | undefined) => {
+    if (file) void act(`Opening ${file.name}`, () => files.openFile(file).then(() => undefined));
+  };
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    setDragging(false);
+    if (!busy) open(e.dataTransfer.files[0]);
+  };
+
+  const sizes = root ? SIZES_MIB : SIZES_MIB.filter((s) => bytesOf(s) <= MEMORY_MAX_BYTES);
+  const generate = () =>
+    void act(`Generating ${mib} MiB`, async () => {
+      const name = generatedName(mib, seed);
+      // The same size and seed give the same bytes: a stored one is opened as it is.
+      const have = stored.find((s) => s.name === name);
+      if (have) {
+        await files.openStored(have);
+        return undefined;
+      }
+      if (root) {
+        const refused = await checkSpace(bytesOf(mib));
+        if (refused) return refused;
+      }
+      try {
+        await files.generate(mib, seed);
+      } catch (e) {
+        // What a failed generator wrote is cut short: it goes.
+        await root
+          ?.getDirectoryHandle('editor')
+          .then((d) => d.getDirectoryHandle('files'))
+          .then((d) => d.removeEntry(name))
+          .catch(() => {});
+        throw new Error(`The generator didn't finish: ${why(e)}`, { cause: e });
+      }
+      return undefined;
+    });
+  const clear = () =>
+    void act('Clearing stored files', async () => {
+      if (!root) return undefined;
+      const { removed, inUse } = await clearStored(root, locks);
+      return inUse.length === 0
+        ? `Removed ${removed} files.`
+        : `Removed ${removed} files. Still open, so kept: ${inUse.join(', ')}.`;
+    });
+
+  return (
+    <section
+      className="open-files"
+      aria-label="Files"
+      data-dragging={dragging || undefined}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={onDrop}
+    >
+      <div className="open-files-row">
+        <label className="ui-button">
+          Open a file
+          <input
+            type="file"
+            accept=".ndjson,.jsonl,.json,.log,.txt,application/x-ndjson,application/json,text/plain"
+            disabled={busy !== undefined}
+            onChange={(e) => {
+              open(e.currentTarget.files?.[0]);
+              e.currentTarget.value = '';
+            }}
+            hidden
+          />
+        </label>
+        <span>or drop one here. It's read where it is and never leaves the device.</span>
+      </div>
+      <div className="open-files-row">
+        <label>
+          Size{' '}
+          <select
+            value={mib}
+            onChange={(e) => setMib(Number(e.currentTarget.value))}
+            data-sizes={sizes.join(',')}
+          >
+            {sizes.map((s) => (
+              <option key={s} value={s}>
+                {s} MiB
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Seed{' '}
+          <input
+            type="number"
+            min={1}
+            step={1}
+            value={seed}
+            onChange={(e) => setSeed(Math.max(1, Math.floor(Number(e.currentTarget.value)) || 1))}
+          />
+        </label>
+        <button
+          type="button"
+          className="ui-button"
+          disabled={busy !== undefined}
+          onClick={generate}
+        >
+          Generate logs
+        </button>
+        {!root && <span>Without storage for the page, files over 60 MiB can't be generated.</span>}
+      </div>
+      {root && (
+        <div className="open-files-row" data-stored={stored.length}>
+          <span>Stored on this device:</span>
+          {stored.length === 0 && <span>none</span>}
+          <ul className="stored-files">
+            {stored.map((s) => (
+              <li key={s.path}>
+                <button
+                  type="button"
+                  className="ui-button"
+                  disabled={busy !== undefined}
+                  onClick={() =>
+                    void act(`Opening ${s.name}`, () => files.openStored(s).then(() => undefined))
+                  }
+                >
+                  {s.name}
+                </button>{' '}
+                {sizeText(s.size)}
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="ui-button" disabled={busy !== undefined} onClick={clear}>
+            Clear stored files
+          </button>
+        </div>
+      )}
+      {current && (
+        <p data-current={current.id}>
+          Open: {current.name}, {sizeText(current.size)}.
+          {!current.stored && ' It isn’t stored on this device: a reload loses it.'}
+        </p>
+      )}
+      {busy && <p data-busy>{busy}…</p>}
+      {message && <p data-message>{message}</p>}
+    </section>
+  );
+}
