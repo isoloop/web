@@ -236,6 +236,14 @@ describe("the range's floor: a pixel passes at most a screen of lines (decision 
     }
   }, 120_000);
 
+  it("shows the last screen within the range's last pixel", () => {
+    const { pairs, size, n } = shape(HUGE_FIRST);
+    const had = feed(pairs, size);
+    const room = roomOf(had);
+    expect(topLine(had, room - 0.125)).toBe(n - LAST_ROWS);
+    expect(topLine(had, room - 1)).toBeLessThan(n - LAST_ROWS);
+  });
+
   it('keeps a whole-file first record exact', () => {
     const size = 3 * HUGE;
     expect(feed([[size, 3]], size).heightPx).toBe(3 * ROW_PX);

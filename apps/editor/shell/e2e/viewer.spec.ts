@@ -19,6 +19,7 @@ import {
   MAX_REPLY_BYTES,
   lineAtTop,
   openBigFile,
+  openHugeFirst,
   openTagged,
   port,
   scrollTo,
@@ -287,5 +288,32 @@ for (const editor of ['isolate', 'main'] as const) {
     ).toBe(0);
     expect(await page.evaluate(() => window.scrollY)).toBe(y);
     expect(await scrollIntoViewCalls(page)).toBe(0);
+  });
+}
+
+for (const editor of ['isolate', 'main'] as const) {
+  test(`editor=${editor}: a file that starts with huge lines reaches its last line with End`, async ({
+    page,
+    browserName,
+  }) => {
+    // The range is page logic, the same in every engine; WebKit's persistent profile makes it slow to start.
+    test.skip(browserName === 'webkit', 'Chromium and Firefox cover it');
+    test.setTimeout(120_000);
+    await page.goto(`./?editor=${editor}&engine=isolate`);
+    await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
+      'data-engine',
+      'ready',
+    );
+    const file = await openHugeFirst(page);
+    await expect.poll(() => total(page), { timeout: 90_000 }).toBe(file.lines);
+    // The first record's rate said a few lines; the floor gave the rest room.
+    expect(Number(await viewer(page).getAttribute('data-height'))).toBeGreaterThan(600);
+    await port(page).evaluate((el) => el.focus({ preventScroll: true }));
+    await page.keyboard.press('End');
+    // The last screen starts 28 lines above the last, clear of a horizontal scrollbar.
+    await expect.poll(() => topLineAttr(page)).toBe(file.lines - 28);
+    await expect(
+      viewer(page).locator(`.viewer-row[data-line="${file.lines}"] .viewer-text`),
+    ).toContainText(`{"n":${file.lines},`);
   });
 }

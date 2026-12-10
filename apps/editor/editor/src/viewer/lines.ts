@@ -130,7 +130,10 @@ export function topLine(lines: Lines, scrollTop: number): number {
   const room = roomOf(lines);
   const size = lines.size ?? 0;
   if (room === 0 || size === 0) return 0;
-  const place = (Math.min(Math.max(0, scrollTop), room) / room) * size;
+  // An offset within the range's last pixel is its end: a browser can stop
+  // an End key a fraction of a pixel short at large offsets.
+  const at = scrollTop > room - 1 ? room : Math.max(0, scrollTop);
+  const place = (at / room) * size;
   const marks = lines.marks;
   // The last mark at or before the place: marks are in order of bytes.
   let lo = 0;

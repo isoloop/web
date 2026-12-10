@@ -1,11 +1,20 @@
 // The input viewer with scrollbars that take room, as on a desktop without
 // overlay scrollbars: Chromium, without the `--hide-scrollbars` Playwright
 // starts it with. Dragging the vertical thumb only ever goes down, the last
-// line shows whole above the horizontal scrollbar, and a view scrolled
-// right stays there while rows wait for their text.
+// line shows whole above the horizontal scrollbar, a file that starts with
+// huge lines reaches its last line, and a view scrolled right stays there
+// while rows wait for their text.
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
-import { openBigFile, openTagged, port, setTop, total, viewer } from './viewer-file.ts';
+import {
+  openBigFile,
+  openHugeFirst,
+  openTagged,
+  port,
+  setTop,
+  total,
+  viewer,
+} from './viewer-file.ts';
 
 /** The numbers a scroll listener kept under `name` on the page. */
 const kept = (page: Page, name: string): Promise<number[]> =>
@@ -13,6 +22,21 @@ const kept = (page: Page, name: string): Promise<number[]> =>
     const seen: unknown = Reflect.get(globalThis, key);
     return Array.isArray(seen) ? seen.map(Number) : [];
   }, name);
+
+/** Pixels from line `line`'s top to the bottom of what the viewport shows, or -1 without its row. */
+const roomBelow = (page: Page, line: number): Promise<number> =>
+  port(page).evaluate((el, n) => {
+    const row = el.querySelector(`.viewer-row[data-line="${n}"]`);
+    if (!row) return -1;
+    const bottom = el.getBoundingClientRect().top + el.clientTop + el.clientHeight;
+    return bottom - row.getBoundingClientRect().top;
+  }, line);
+
+/** The horizontal scrollbar's height: what it takes off the viewport. */
+const barHeight = (page: Page): Promise<number> =>
+  port(page).evaluate(
+    (el) => el.getBoundingClientRect().height - el.clientTop * 2 - el.clientHeight,
+  );
 
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
@@ -67,19 +91,21 @@ for (const editor of ['isolate', 'main'] as const) {
       }
       const last = viewer(page).locator('.viewer-row[data-line="100"]');
       await expect(last.locator('.viewer-text')).toContainText('{"n":100,');
-      const room = await port(page).evaluate((el) => {
-        const row = el.querySelector('.viewer-row[data-line="100"]');
-        if (!row) return -1;
-        const bottom = el.getBoundingClientRect().top + el.clientTop + el.clientHeight;
-        return bottom - row.getBoundingClientRect().top;
-      });
       // The horizontal scrollbar is there and takes room.
-      expect(
-        await port(page).evaluate(
-          (el) => el.getBoundingClientRect().height - el.clientTop * 2 - el.clientHeight,
-        ),
-      ).toBeGreaterThan(2);
-      expect(room).toBeGreaterThanOrEqual(20);
+      expect(await barHeight(page)).toBeGreaterThan(2);
+      expect(await roomBelow(page, 100)).toBeGreaterThanOrEqual(20);
+    });
+
+    test('a file that starts with huge lines reaches its last line with End', async ({ page }) => {
+      test.setTimeout(120_000);
+      const file = await openHugeFirst(page);
+      await expect.poll(() => total(page), { timeout: 90_000 }).toBe(file.lines);
+      await port(page).evaluate((el) => el.focus({ preventScroll: true }));
+      await page.keyboard.press('End');
+      const last = viewer(page).locator(`.viewer-row[data-line="${file.lines}"]`);
+      await expect(last.locator('.viewer-text')).toContainText(`{"n":${file.lines},`);
+      expect(await barHeight(page)).toBeGreaterThan(2);
+      await expect.poll(() => roomBelow(page, file.lines)).toBeGreaterThanOrEqual(20);
     });
 
     test('a view scrolled right stays there while rows wait for their text', async ({ page }) => {

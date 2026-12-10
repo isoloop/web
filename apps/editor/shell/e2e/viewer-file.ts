@@ -54,6 +54,46 @@ export async function openBigFile(page: Page): Promise<Opened> {
   }, TARGET_BYTES);
 }
 
+/** Bytes in each of the huge lines `openHugeFirst` starts with. */
+export const HUGE_LINE_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Publishes a file of 3 lines of 4 MiB, then 300,000 lines of 100 bytes, so
+ * the first record's rate says the file is a few lines long.
+ */
+export async function openHugeFirst(page: Page): Promise<Opened> {
+  return page.evaluate(async (huge) => {
+    type Kernel = { publish(topic: unknown, value: unknown): Promise<void> };
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
+    const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
+      kernel: Kernel;
+      topics: Record<string, unknown> & { newFileId: () => string };
+    };
+    // Line n as `{"n":n,"p":"x…"}` of `bytes` bytes, its newline included.
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- runs in the page, which has only this scope
+    const line = (n: number, bytes: number) => {
+      const head = `{"n":${n},"p":"`;
+      return `${head}${'x'.repeat(bytes - head.length - 3)}"}\n`;
+    };
+    const parts: string[] = [];
+    let n = 0;
+    for (; n < 3;) parts.push(line((n += 1), huge));
+    for (let piece = 0; piece < 30; piece += 1) {
+      const chunk: string[] = [];
+      for (let i = 0; i < 10_000; i += 1) chunk.push(line((n += 1), 100));
+      parts.push(chunk.join(''));
+    }
+    const file = new File(parts, 'huge-first.ndjson');
+    await kernel.publish(topics['fileOpened'], {
+      id: topics.newFileId(),
+      name: file.name,
+      size: file.size,
+      file,
+    });
+    return { size: file.size, lines: n };
+  }, HUGE_LINE_BYTES);
+}
+
 export const viewer = (page: Page): Locator => page.locator('[data-viewer="input"]');
 export const total = async (page: Page): Promise<number> =>
   Number(await viewer(page).getAttribute('data-total'));
