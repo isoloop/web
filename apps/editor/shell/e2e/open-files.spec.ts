@@ -58,6 +58,44 @@ test('generates a file to OPFS, and reopens it after a reload', async ({ page })
   await expect(status(page)).toHaveText(parsed ?? '');
 });
 
+test('keeps a dropped file for later, and reopens it after a reload', async ({ page }) => {
+  await openPage(page);
+  await files(page)
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'mine.ndjson',
+      mimeType: 'application/x-ndjson',
+      buffer: Buffer.from(ndjson(400)),
+    });
+  await expect(status(page)).toHaveText('400 lines, 100% parsed');
+  await files(page).getByRole('button', { name: 'Keep for later' }).click();
+  await expect(files(page).locator('[data-message]')).toHaveText(/^Kept/);
+  await expect(files(page).locator('[data-current]')).not.toContainText('a reload loses it');
+  await expect(files(page).getByRole('button', { name: 'Keep for later' })).toHaveCount(0);
+
+  await page.reload();
+  await expect(status(page)).toHaveAttribute('data-engine', 'ready');
+  // Listed by the name it was opened with.
+  await files(page).getByRole('button', { name: 'mine.ndjson' }).click();
+  await expect(status(page)).toHaveText('400 lines, 100% parsed');
+  await expect(files(page).locator('[data-current]')).toContainText('Open: mine.ndjson');
+});
+
+test('offers no "keep for later" with the engine on the main thread', async ({ page }) => {
+  await page.goto('./?engine=main');
+  await expect(status(page)).toHaveAttribute('data-engine', 'ready');
+  await files(page)
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'main.ndjson',
+      mimeType: 'application/x-ndjson',
+      buffer: Buffer.from(ndjson(10)),
+    });
+  await expect(status(page)).toHaveText('10 lines, 100% parsed');
+  await expect(files(page).locator('[data-current]')).toContainText('a reload loses it');
+  await expect(files(page).getByRole('button', { name: 'Keep for later' })).toHaveCount(0);
+});
+
 test('clears stored files, keeping the one open', async ({ page }) => {
   await openPage(page);
   const generate = files(page).getByRole('button', { name: 'Generate logs' });
@@ -151,5 +189,7 @@ test('generates to memory in a WebKit temporary session, with no OPFS', async ({
   await expect(status(page)).toHaveText(/lines, 100% parsed$/, { timeout: 30_000 });
   // The file came by handle, not by path: the page says a reload loses it.
   await expect(files(page).locator('[data-current]')).toContainText('a reload loses it');
+  // Nowhere to keep it.
+  await expect(files(page).getByRole('button', { name: 'Keep for later' })).toHaveCount(0);
   await context.close();
 });

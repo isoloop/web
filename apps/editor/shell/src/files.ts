@@ -3,7 +3,7 @@
 // `file.opened` id, and the tab holds that id's lock (src/locks.ts) until the
 // next open, so a sweep in any tab knows which output is still in use.
 import type { IsolateManifest, KernelEvents } from '@isoloop/host';
-import { fileOpened } from 'editor-contracts';
+import { fileKeep, fileOpened, type KeepReply } from 'editor-contracts';
 import type { KernelBus } from 'editor-contracts/bus';
 import { bytesOf, generatedName, type GenerateConfig } from 'editor-generator';
 import { fileLock, openLock, type Locks } from './locks.ts';
@@ -19,6 +19,7 @@ export type Current = { id: string; name: string; size: number; stored: boolean 
 
 /** What opening files needs of the kernel. */
 export type FilesKernel = Pick<KernelBus, 'publish' | 'subscribe'> & {
+  request(topic: typeof fileKeep, value: { id: string }): Promise<KeepReply>;
   spawn(manifest: IsolateManifest): { stop(): Promise<void> };
   on(event: 'isolate:failed', fn: (e: KernelEvents['isolate:failed']) => void): () => void;
 };
@@ -47,6 +48,12 @@ export interface Files {
    * publishes the file; resolves once it has, rejects when the generator failed.
    */
   generate(mib: number, seed: number): Promise<void>;
+  /**
+   * "Keep for later" (decision 84): asks the engine to copy the open file
+   * into OPFS. Once it has, the tab holds the stored file too, and the open
+   * file counts as stored. `undefined` when no file is open.
+   */
+  keep(): Promise<KeepReply | undefined>;
 }
 
 const NOTHING = (): void => {};
@@ -54,6 +61,7 @@ const NOTHING = (): void => {};
 export function createFiles({ kernel, locks, generatorSrc, newId, onOpen }: FilesOptions): Files {
   /** Lets go of the open file's locks. */
   let release: () => void = NOTHING;
+  let now: Current | undefined;
   let generators = 0;
 
   /** Takes the locks for a new open: the id's, and the stored file's when there is one. */
@@ -72,6 +80,7 @@ export function createFiles({ kernel, locks, generatorSrc, newId, onOpen }: File
     const last = release;
     release = mine;
     last();
+    now = current;
     onOpen?.(current);
   };
 
@@ -88,6 +97,24 @@ export function createFiles({ kernel, locks, generatorSrc, newId, onOpen }: File
   };
 
   return {
+    async keep() {
+      const open = now;
+      if (!open) return undefined;
+      const reply = await kernel.request(fileKeep, { id: open.id });
+      // Another open came meanwhile: that file's state is its own.
+      if ('path' in reply && now === open) {
+        const file = await locks.hold(fileLock(reply.path), 'shared');
+        // Added to this open's locks: nothing is released.
+        const mine = release;
+        release = () => {
+          file();
+          mine();
+        };
+        now = { ...open, stored: true };
+        onOpen?.(now);
+      }
+      return reply;
+    },
     openFile: (file) => publish({ id: newId(), name: file.name, size: file.size, file }),
     openStored: ({ name, path, size }) => publish({ id: newId(), name, size, path }),
     async generate(mib, seed) {

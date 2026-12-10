@@ -5,6 +5,7 @@ The large-file editor's topics (M9, decision 10), in one module. The bus worker 
 | Topic | Retention | Written by | Read by |
 | --- | --- | --- | --- |
 | `file.opened.v1` | last 1, memory | the shell, the generator | the engine |
+| `file.keep.v1` | last 8, requestable | the shell asks, the engine replies | the shell |
 | `query.v1` | compacted, key `current` | the editor | the engine |
 | `parse.progress.v1` | last 1, no key | the engine | the shell (`kernel.watch`), the editor (`useWatch`) |
 | `parse.stats.v1` | last 1, no key | the engine | the editor (`useWatch`) |
@@ -16,9 +17,12 @@ Records on the compacted topics (`query.v1`, `parse.checkpoint.v1`) are publishe
 
 The shapes are the engine contract's ([`../engine/src/contract/`](../engine/src/contract/)), and `contracts.test.ts` checks that they agree. The stats on `parse.stats.v1` and in the checkpoint are refused when a map (`byLevel`, `byService`, `fields`) has more than 256 keys or a key longer than 64 UTF-16 code units, the cap the engine keeps them to. The schemas call `z.config({ jitless: true })` (decision 31), since the app's CSP has no `'unsafe-eval'`.
 
-Two optional codes say why the engine can't do what was asked: `blocked: 'open_elsewhere'` on `parse.progress.v1` when another tab holds the file the engine writes, and `unavailable: 'over_memory_cap'` on a `results.page.v1` reply for output past the memory cap. Each is an enum, so more reasons can join it.
+Three codes say why the engine can't do what was asked: `blocked: 'open_elsewhere'` on `parse.progress.v1` when another tab holds the file the engine writes, `unavailable: 'over_memory_cap'` on a `results.page.v1` reply for output past the memory cap, and `refused` on a `file.keep.v1` reply (`no_space`, `no_opfs`, or `not_open` when the id isn't the file the engine has open). Each is an enum, so more reasons can join it.
+
+`file.keep.v1` is "keep for later" (decision 84): the shell asks with the open file's id, and the engine copies the file into OPFS in its worker and answers with its `path`, or with `refused`. A request may come twice: the same id gets the same answer, and one copy. The shell asks the kernel, which needs no grant.
 
 - `newFileId()` mints the id for a `file.opened.v1` record, fresh for each open, so tabs never share an output file.
+- `STORED_DIR` is `editor/files/`, where generated and kept files go; `keptFileName(id, name)` names a kept file `kept-<id>-<name>`, and `keptFileOf` reads the id and the name back, so a reload lists it by the name it was opened with.
 - `MEMORY_MAX_BYTES` is the most the editor keeps in memory, 60 MiB of UTF-8 (decision 28's "60 MB"); the engine's cap, and the generator's without OPFS.
 - `parse.errors.v1` is at least once: an engine that crashes between two batches of errors sends them again, so a reader keeps one entry per line.
 - [`src/grants.ts`](src/grants.ts): what each remote's isolate may publish and read.

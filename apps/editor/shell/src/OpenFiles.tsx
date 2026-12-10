@@ -2,7 +2,7 @@
 // generate one, reopen a stored one, and clear them. Without OPFS (decision
 // 28) the stored files are hidden and the generator offers only the sizes
 // that fit in memory.
-import { MEMORY_MAX_BYTES } from 'editor-contracts';
+import { MEMORY_MAX_BYTES, type KeepReply } from 'editor-contracts';
 import { bytesOf, generatedName, SIZES_MIB } from 'editor-generator';
 import { useCallback, useEffect, useState, type DragEvent } from 'react';
 import type { Current, Files } from './files.ts';
@@ -16,14 +16,32 @@ export type OpenFilesProps = {
   locks: Locks;
   /** The file open now, if any. */
   current: Current | undefined;
+  /**
+   * Whether "keep for later" is offered: only with OPFS (decision 28) and
+   * the engine in an isolate, since nothing answers `file.keep` on the main
+   * thread, which has no sync access handle either (decisions 80, 84).
+   */
+  canKeep: boolean;
 };
+
+const REFUSED: Readonly<Record<Extract<KeepReply, { refused: string }>['refused'], string>> = {
+  no_space: 'Not enough storage to keep it. Clear stored files, or keep a smaller file.',
+  no_opfs: 'The engine has no storage to keep it in.',
+  not_open: 'That file is no longer open, so it wasn’t kept.',
+};
+
+/** What the page says for each `file.keep` answer. */
+export const keptText = (reply: KeepReply): string =>
+  'path' in reply
+    ? 'Kept: it’s in the stored files, and opens again after a reload.'
+    : REFUSED[reply.refused];
 
 const MIB = 1024 * 1024;
 const sizeText = (bytes: number): string =>
   bytes < MIB ? `${Math.ceil(bytes / 1024)} KiB` : `${(bytes / MIB).toFixed(1)} MiB`;
 const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-export function OpenFiles({ files, root, locks, current }: OpenFilesProps) {
+export function OpenFiles({ files, root, locks, current, canKeep }: OpenFilesProps) {
   const [stored, setStored] = useState<Stored[]>([]);
   const [busy, setBusy] = useState<string>();
   const [message, setMessage] = useState<string>();
@@ -67,7 +85,7 @@ export function OpenFiles({ files, root, locks, current }: OpenFilesProps) {
     void act(`Generating ${mib} MiB`, async () => {
       const name = generatedName(mib, seed);
       // The same size and seed give the same bytes: a stored one is opened as it is.
-      const have = stored.find((s) => s.name === name);
+      const have = stored.find((s) => s.path.endsWith(`/${name}`));
       if (have) {
         await files.openStored(have);
         return undefined;
@@ -190,7 +208,22 @@ export function OpenFiles({ files, root, locks, current }: OpenFilesProps) {
       {current && (
         <p data-current={current.id}>
           Open: {current.name}, {sizeText(current.size)}.
-          {!current.stored && ' It isn’t stored on this device: a reload loses it.'}
+          {!current.stored && ' It isn’t stored on this device: a reload loses it.'}{' '}
+          {!current.stored && canKeep && (
+            <button
+              type="button"
+              className="ui-button"
+              disabled={busy !== undefined}
+              onClick={() =>
+                void act(`Keeping ${current.name}`, async () => {
+                  const reply = await files.keep();
+                  return reply && keptText(reply);
+                })
+              }
+            >
+              Keep for later
+            </button>
+          )}
         </p>
       )}
       {busy && <p data-busy>{busy}…</p>}

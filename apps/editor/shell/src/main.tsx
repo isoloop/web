@@ -78,7 +78,15 @@ function App() {
       onSurface={onSurface}
       failures={failures}
       openSize={current?.size}
-      files={<OpenFiles files={files} root={opfs} locks={locks} current={current} />}
+      files={
+        <OpenFiles
+          files={files}
+          root={opfs}
+          locks={locks}
+          current={current}
+          canKeep={opfs !== undefined && modes.engine === 'isolate'}
+        />
+      }
     />
   );
 }

@@ -103,13 +103,17 @@ describe('clearStored', () => {
 });
 
 describe('listStored', () => {
-  it('lists editor/files/ with paths and sizes', async () => {
+  it('lists editor/files/ with paths and sizes, a kept file by its own name', async () => {
     const { root, dir } = fakeRoot();
     dir('editor', 'files').files.set('b.ndjson', 7);
     dir('editor', 'files').files.set('a.ndjson', 5);
+    const id = '0b7c1f9e-2d4a-4c55-9e0f-3a1b2c3d4e5f';
+    dir('editor', 'files').files.set(`kept-${id}-my logs.ndjson`, 9);
     expect(await listStored(root)).toEqual([
       { name: 'a.ndjson', path: 'editor/files/a.ndjson', size: 5 },
       { name: 'b.ndjson', path: 'editor/files/b.ndjson', size: 7 },
+      // A kept file by the name it was opened with.
+      { name: 'my logs.ndjson', path: `editor/files/kept-${id}-my logs.ndjson`, size: 9 },
     ]);
   });
 });

@@ -2,7 +2,7 @@
 // (decisions 5 and 28): to OPFS through a sync access handle, so 200 MiB never
 // crosses the main thread, or to memory where OPFS is missing, capped at
 // `MEMORY_MAX_BYTES` (60 MiB, decision 28's "60 MB").
-import { MEMORY_MAX_BYTES } from 'editor-contracts';
+import { MEMORY_MAX_BYTES, STORED_DIR } from 'editor-contracts';
 import { logChunks } from './logs.ts';
 
 const MIB = 1024 * 1024;
@@ -10,8 +10,8 @@ const MIB = 1024 * 1024;
 /** The sizes the page offers, in MiB (decision 29: 1, 10, 60 and 200). */
 export const SIZES_MIB = [1, 10, 60, 200] as const;
 
-/** Where generated and kept files go in OPFS: inside `editor/`, apart from the bus's `isoloop/` (decision 29). */
-export const FILES_DIR = ['editor', 'files'] as const;
+/** Where generated files go in OPFS, with kept ones: `STORED_DIR` from `editor-contracts`. */
+export const FILES_DIR = STORED_DIR;
 
 /** What the shell passes the generator isolate as its `config`. */
 export type GenerateConfig = {

@@ -8,6 +8,7 @@
 // has a file open and the browser lets go of when the tab closes or crashes
 // (src/locks.ts). Sync access handles can't tell: the engine opens one only
 // while it reads or writes (decision 30).
+import { keptFileOf } from 'editor-contracts';
 import { FILES_DIR } from 'editor-generator';
 import { fileLock, openLock, type Locks } from './locks.ts';
 
@@ -23,7 +24,10 @@ export interface Directory {
   fileNames(): Promise<string[]>;
 }
 
-/** A file in `editor/files/`, as the page lists it. */
+/**
+ * A file in `editor/files/`, as the page lists it: a kept file by its own
+ * name, as it was opened (decision 84), a generated one by its file name.
+ */
 export type Stored = { name: string; path: string; size: number };
 
 /** The OPFS root as a {@link Directory}, or undefined where the page has no OPFS (decision 28). */
@@ -77,7 +81,11 @@ export async function listStored(root: Directory): Promise<Stored[]> {
     names.map(async (name) => {
       try {
         const file = await (await dir.getFileHandle(name)).getFile();
-        return { name, path: [...FILES_DIR, name].join('/'), size: file.size };
+        return {
+          name: keptFileOf(name)?.name ?? name,
+          path: [...FILES_DIR, name].join('/'),
+          size: file.size,
+        };
       } catch {
         // Removed meanwhile.
         return undefined;

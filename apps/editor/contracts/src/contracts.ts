@@ -3,7 +3,7 @@
 // `contracts.list`; the remotes import it for the topic refs. The shapes follow
 // the engine's contract (apps/editor/engine/src/contract/engine.ts and
 // plan.ts), and contracts.test.ts checks that they agree.
-import { contracts, topic, type OutputOf } from '@isoloop/bus';
+import { contracts, topic, type OutputOf, type ReplyOutputOf } from '@isoloop/bus';
 import { z } from 'zod';
 
 // No `new Function` fast path (decision 31): the app's CSP has no
@@ -43,6 +43,45 @@ export const fileOpened = topic('file.opened.v1', {
   ]),
   retention: { kind: 'last-n', n: 1 },
 });
+
+/**
+ * Where generated and kept files go in OPFS: inside `editor/`, apart from the
+ * bus's `isoloop/`, so "clear stored files" removes them (decision 29).
+ */
+export const STORED_DIR = ['editor', 'files'] as const;
+
+const KEPT = /^kept-([^-]+(?:-[^-]+){4})-(.+)$/;
+
+/**
+ * The name a kept file gets in {@link STORED_DIR}: the open's id, so two
+ * keeps never share a file, then the file's own name, so a reload can show
+ * it ({@link keptFileOf}). Ids are `newFileId`'s UUIDs.
+ */
+export const keptFileName = (id: string, name: string): string => `kept-${id}-${name}`;
+
+/** The id and the file's own name of a kept file's name, or undefined for another file. */
+export function keptFileOf(fileName: string): { id: string; name: string } | undefined {
+  const match = KEPT.exec(fileName);
+  const [, id, name] = match ?? [];
+  return id && name ? { id, name } : undefined;
+}
+
+/**
+ * "Keep for later" (decision 84): the shell asks, the engine copies the open
+ * file into OPFS in its worker and answers with the path, or with why not.
+ * A request may come twice: the same id gets the same answer, and one copy.
+ */
+export const fileKeep = topic('file.keep.v1', {
+  schema: z.strictObject({ id: fileId }),
+  reply: z.union([
+    z.strictObject({ path: z.string().min(1) }),
+    z.strictObject({ refused: z.enum(['no_space', 'no_opfs', 'not_open']) }),
+  ]),
+  retention: { kind: 'last-n', n: 8 },
+});
+
+/** A `file.keep` reply: the kept file's OPFS path, or why it wasn't kept. */
+export type KeepReply = ReplyOutputOf<typeof fileKeep>;
 
 /**
  * The one key every record on the compacted topics (`query`,
@@ -167,6 +206,7 @@ export const resultsPage = topic('results.page.v1', {
 
 export default contracts(
   fileOpened,
+  fileKeep,
   query,
   parseProgress,
   parseStats,

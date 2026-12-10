@@ -29,7 +29,10 @@ type Published = { topic: string; value: Record<string, unknown> };
  * A kernel whose `file.opened` subscribers hear what is published, and whose
  * generator does what `generator` says with its manifest.
  */
-function fakeKernel(generator: (m: IsolateManifest, k: FakeKernel) => void) {
+function fakeKernel(
+  generator: (m: IsolateManifest, k: FakeKernel) => void,
+  keep: (id: string) => Promise<unknown> = async () => ({ refused: 'no_opfs' }),
+) {
   const published: Published[] = [];
   const subscribers = new Set<(r: { value: never }) => void>();
   const failed = new Set<(e: KernelEvents['isolate:failed']) => void>();
@@ -48,6 +51,11 @@ function fakeKernel(generator: (m: IsolateManifest, k: FakeKernel) => void) {
     subscribe(_topic: unknown, fn: (r: { value: never }) => void) {
       subscribers.add(fn);
       return () => subscribers.delete(fn);
+    },
+    asked: [] as unknown[],
+    async request(topic: { name: string }, value: { id: string }) {
+      kernel.asked.push({ topic: topic.name, value });
+      return keep(value.id);
     },
     spawn(manifest: IsolateManifest) {
       spawned.push(manifest);
@@ -70,6 +78,8 @@ function fakeKernel(generator: (m: IsolateManifest, k: FakeKernel) => void) {
   return kernel;
 }
 type FakeKernel = ReturnType<typeof fakeKernel>;
+
+const IGNORE = (): void => {};
 
 const ids = () => {
   let n = 0;
@@ -175,6 +185,62 @@ describe('createFiles', () => {
     await files.generate(1, 2);
     expect(kernel.spawned.map((m) => m.id)).toEqual(['generator-1', 'generator-2']);
     // In memory: no file lock, only the id's.
+    expect(held()).toEqual([openLock('id2')]);
+  });
+
+  it('keeps the open file through file.keep, then holds the stored file too', async () => {
+    const kernel = fakeKernel(
+      () => {},
+      async (id) => ({ path: `editor/files/kept-${id}-a.ndjson` }),
+    );
+    const { locks, held } = recordingLocks();
+    const opens: Current[] = [];
+    const files = createFiles({
+      kernel: asKernel(kernel),
+      locks,
+      generatorSrc: 'g',
+      newId: ids(),
+      onOpen: (c) => opens.push(c),
+    });
+    expect(await files.keep()).toBeUndefined();
+    await files.openFile(new File(['{}\n'], 'a.ndjson'));
+    expect(await files.keep()).toEqual({ path: 'editor/files/kept-id1-a.ndjson' });
+    expect(kernel.asked).toEqual([{ topic: 'file.keep.v1', value: { id: 'id1' } }]);
+    expect(opens.at(-1)).toEqual({ id: 'id1', name: 'a.ndjson', size: 3, stored: true });
+    expect(held()).toEqual([fileLock('editor/files/kept-id1-a.ndjson'), openLock('id1')]);
+    // The next open lets go of both.
+    await files.openFile(new File(['{}\n'], 'b.ndjson'));
+    expect(held()).toEqual([openLock('id2')]);
+  });
+
+  it('changes nothing on a refusal, or for a file no longer open', async () => {
+    let answer: (reply: unknown) => void = IGNORE;
+    const kernel = fakeKernel(
+      () => {},
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { locks, held } = recordingLocks();
+    const opens: Current[] = [];
+    const files = createFiles({
+      kernel: asKernel(kernel),
+      locks,
+      generatorSrc: 'g',
+      newId: ids(),
+      onOpen: (c) => opens.push(c),
+    });
+    await files.openFile(new File(['{}\n'], 'a.ndjson'));
+    const refused = files.keep();
+    answer({ refused: 'no_space' });
+    expect(await refused).toEqual({ refused: 'no_space' });
+    // Kept, but another file opened meanwhile: that one isn't marked stored.
+    const late = files.keep();
+    await files.openFile(new File(['{}\n'], 'b.ndjson'));
+    answer({ path: 'editor/files/kept-id1-a.ndjson' });
+    await late;
+    expect(opens.map((o) => o.stored)).toEqual([false, false]);
     expect(held()).toEqual([openLock('id2')]);
   });
 });
