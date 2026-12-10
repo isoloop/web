@@ -90,7 +90,7 @@ export const fileKeep = topic('file.keep.v1', {
   schema: z.strictObject({ id: fileId }),
   reply: z.union([
     z.strictObject({ path: z.string().min(1) }),
-    z.strictObject({ refused: z.enum(['no_space', 'no_opfs', 'not_open']) }),
+    z.strictObject({ refused: z.enum(['no_space', 'no_opfs', 'not_open', 'failed']) }),
   ]),
   retention: { kind: 'last-n', n: 8 },
 });

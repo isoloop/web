@@ -36,6 +36,8 @@ const REFUSED: Readonly<Record<Extract<KeepReply, { refused: string }>['refused'
   no_space: 'Not enough storage to keep it. Clear stored files, or keep a smaller file.',
   no_opfs: 'The engine has no storage to keep it in.',
   not_open: 'That file is no longer open, so it wasn’t kept.',
+  failed:
+    "The file couldn't be kept. If its name is very long or has unusual characters, rename it and try again.",
 };
 
 /** What the page says for each `file.keep` answer. */

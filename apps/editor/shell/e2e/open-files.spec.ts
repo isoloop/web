@@ -81,6 +81,50 @@ test('keeps a dropped file for later, and reopens it after a reload', async ({ p
   await expect(files(page).locator('[data-current]')).toContainText('Open: mine.ndjson');
 });
 
+/** Drops a small file named `name`, made in the page, and waits for the engine to have it. */
+async function dropNamed(page: Page, name: string): Promise<void> {
+  const drop = await page.evaluateHandle((fileName) => {
+    const data = new DataTransfer();
+    data.items.add(new File(['{"level":"info"}\n'.repeat(10)], fileName));
+    return data;
+  }, name);
+  await files(page).dispatchEvent('drop', { dataTransfer: drop });
+  await expect(status(page)).toHaveText('10 lines, 100% parsed');
+}
+
+test('answers at once when the browser refuses the name to keep a file under', async ({
+  page,
+  browserName,
+}) => {
+  // Chromium refuses a backslash in a file name, and WebKit a name past 255
+  // bytes; Firefox takes both, and every name a dropped file can have.
+  test.skip(browserName === 'firefox', 'Firefox refuses no name a dropped file can have');
+  await openPage(page);
+  const name = browserName === 'chromium' ? 'a\\b.ndjson' : `${'x'.repeat(300)}.ndjson`;
+  await dropNamed(page, name);
+  const asked = Date.now();
+  await files(page).getByRole('button', { name: 'Keep for later' }).click();
+  await expect(files(page).locator('[data-message]')).toHaveText(/^The file couldn't be kept/, {
+    timeout: 10_000,
+  });
+  expect(Date.now() - asked).toBeLessThan(10_000);
+  // Nothing is left of the copy, and Keep is offered again.
+  expect(Object.keys(await storedFiles(page))).toEqual([]);
+  await expect(files(page).getByRole('button', { name: 'Keep for later' })).toBeVisible();
+});
+
+test('keeps a file with a 213-byte name', async ({ page }) => {
+  await openPage(page);
+  // With `kept-<id>-`, 255 bytes: the most a name can have.
+  const name = `${'y'.repeat(206)}.ndjson`;
+  await dropNamed(page, name);
+  await files(page).getByRole('button', { name: 'Keep for later' }).click();
+  await expect(files(page).locator('[data-message]')).toHaveText(/^Kept/);
+  await page.reload();
+  await expect(status(page)).toHaveAttribute('data-engine', 'ready');
+  await expect(files(page).getByRole('button', { name })).toBeVisible();
+});
+
 test('offers no "keep for later" with the engine on the main thread', async ({ page }) => {
   await page.goto('./?engine=main');
   await expect(status(page)).toHaveAttribute('data-engine', 'ready');

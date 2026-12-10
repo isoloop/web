@@ -429,10 +429,11 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
   /**
    * Copies `file` into `editor/files/` in pieces of PIECE_BYTES, through a
    * sync access handle opened for the copy only, letting the bus answer
-   * pages between pieces. It writes under the part name (`partFileName`)
-   * and renames the file once whole, so a copy cut short by a crash or a
-   * tab closing never shows as kept; the shell removes the part later. A
-   * write past the quota removes what was copied and answers `no_space`.
+   * pages between pieces. It writes under the part name (`partFileName` of
+   * the file's own name, as long as the kept name) and renames the file once
+   * whole, so a copy cut short by a crash or a tab closing never shows as
+   * kept; the shell removes the part later. Whatever fails removes what was
+   * copied: past the quota it answers `no_space`, and otherwise throws.
    */
   const copy = async (file: Opened & { file: Blob }): Promise<KeepReply> => {
     const dir = await keepDirectory();
@@ -441,10 +442,10 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     if (quota !== undefined && usage !== undefined && quota - usage < file.file.size)
       return { refused: 'no_space' };
     const name = keptFileName(file.id, file.name);
-    const part = partFileName(file.id, name);
-    const handle = await openHeld(await dir.getFileHandle(part, { create: true }));
-    let closed = false;
+    const part = partFileName(file.id, file.name);
+    let handle: SyncHandle | undefined;
     try {
+      handle = await openHeld(await dir.getFileHandle(part, { create: true }));
       handle.truncate(0);
       // One piece, then a turn for the bus: the awaits are the point.
       /* oxlint-disable eslint/no-await-in-loop */
@@ -459,17 +460,33 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
       /* oxlint-enable eslint/no-await-in-loop */
       handle.flush();
       handle.close();
-      closed = true;
+      handle = undefined;
       await dir.rename(part, name);
       return { path: [...STORED_DIR, name].join('/') };
     } catch (e) {
-      if (!closed) handle.close();
+      try {
+        handle?.close();
+      } catch {
+        // Closed already.
+      }
       await dir.removeEntry(part).catch(() => {});
       if (e instanceof DOMException && e.name === 'QuotaExceededError')
         return { refused: 'no_space' };
       throw e;
     }
   };
+
+  /**
+   * {@link copy}, answering any error but the quota with `failed` (decision
+   * 84, as amended): a name the browser refuses, a handle that stays held, a
+   * stop mid-copy. A thrown handler sends no reply, and the shell would wait
+   * out its whole timeout.
+   */
+  const copyOrFail = (file: Opened & { file: Blob }): Promise<KeepReply> =>
+    copy(file).catch((e: unknown): KeepReply => {
+      console.error(`The engine couldn't keep ${file.name}:`, e);
+      return { refused: 'failed' };
+    });
 
   /** Whether the kept file a reply names is still there: "clear stored files" in a tab may have removed it. */
   const stillKept = async (reply: KeepReply): Promise<boolean> => {
@@ -498,19 +515,19 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     const last = keeping;
     if (last?.id === id) {
       const reply = await last.reply;
-      if (await stillKept(reply)) return reply;
+      if (await stillKept(reply).catch(() => false)) return reply;
       if (keeping === last) keeping = undefined;
       // Another request may have started the copy again meanwhile.
       if (keeping?.id === id) return keeping.reply;
     }
-    const mine = { id, reply: copy(file) };
+    const mine = { id, reply: copyOrFail(file) };
     keeping = mine;
     const forget = (): void => {
       if (keeping === mine) keeping = undefined;
     };
     void mine.reply.then((reply) => {
       if ('refused' in reply) forget();
-    }, forget);
+    });
     return mine.reply;
   };
 

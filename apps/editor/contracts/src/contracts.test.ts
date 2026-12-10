@@ -99,7 +99,7 @@ describe('the editor topics', () => {
     const reply = fileKeep.reply;
     if (!reply) throw new Error('file.keep has no reply schema');
     expect(valid(reply, { path: 'editor/files/a' })).toBe(true);
-    for (const refused of ['no_space', 'no_opfs', 'not_open'])
+    for (const refused of ['no_space', 'no_opfs', 'not_open', 'failed'])
       expect(valid(reply, { refused })).toBe(true);
     expect(valid(reply, { refused: 'open_elsewhere' })).toBe(false);
     expect(valid(reply, { path: '' })).toBe(false);

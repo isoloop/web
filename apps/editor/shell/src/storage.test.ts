@@ -93,28 +93,28 @@ describe('sweepParts', () => {
     const { root, dir } = fakeRoot();
     const files = dir('editor', 'files');
     files.files.set(`part-${ID1}-logs-200mib-seed1.ndjson`, 8_400_000);
-    files.files.set(`part-${ID2}-kept-${ID2}-a.ndjson`, 9_400_000);
+    files.files.set(`part-${ID2}-a.ndjson`, 9_400_000);
     files.files.set('logs-1mib-seed1.ndjson', 1);
     expect(await sweepParts(root, fakeLocks([openLock(ID2)]))).toBe(1);
     expect([...files.files.keys()].toSorted()).toEqual([
       'logs-1mib-seed1.ndjson',
-      `part-${ID2}-kept-${ID2}-a.ndjson`,
+      `part-${ID2}-a.ndjson`,
     ]);
   });
 });
 
 describe('removeKeepPart', () => {
   it('removes what a failed keep of the open file copied, waiting while a handle holds it', async () => {
-    const part = `part-${ID1}-kept-${ID1}-a.ndjson`;
+    const part = `part-${ID1}-a.ndjson`;
     const held = [part];
     const { root, dir } = fakeRoot(held);
     const files = dir('editor', 'files');
     files.files.set(part, 0);
-    files.files.set(`part-${ID2}-kept-${ID2}-a.ndjson`, 0);
+    files.files.set(`part-${ID2}-a.ndjson`, 0);
     // The dead worker's handle goes after a moment.
     setTimeout(() => held.pop(), 5);
     expect(await removeKeepPart(root, { id: ID1, name: 'a.ndjson' }, 1)).toBe(true);
-    expect([...files.files.keys()]).toEqual([`part-${ID2}-kept-${ID2}-a.ndjson`]);
+    expect([...files.files.keys()]).toEqual([`part-${ID2}-a.ndjson`]);
     expect(await removeKeepPart(root, { id: ID1, name: 'a.ndjson' }, 1)).toBe(false);
   });
 });
