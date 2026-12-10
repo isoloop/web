@@ -1,6 +1,6 @@
 # Large-file editor
 
-An editor and parser for large NDJSON files (M9, [plan](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-large-file-editor.md)), built from a shell and two Module Federation remotes. This folder is the shell; the remotes are [`../editor`](../editor/) and [`../engine`](../engine/), and the topics they share are in [`../contracts`](../contracts/). Each part starts, and the engine parses a file published on `file.opened` and answers `results.page` (tasks A1 and A3). Opening files from the page and viewing them come with the next tasks.
+An editor and parser for large NDJSON files (M9, [plan](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-large-file-editor.md)), built from a shell and two Module Federation remotes. This folder is the shell; the remotes are [`../editor`](../editor/) and [`../engine`](../engine/), and the topics they share are in [`../contracts`](../contracts/). Each part starts, the engine parses a file published on `file.opened` and answers `results.page` (tasks A1 and A3), and the editor shows the file's lines in its input viewer (A5a). Opening files from the page comes with A6.
 
 It builds on `@isoloop/*@0.3.0-next.2`, the first preview with source schemes and `@isoloop/federation` (isoloop ADR 0027), and moves to `0.3.0` when it's released.
 
@@ -43,11 +43,13 @@ Sent as a header on every dev and preview response ([`csp.ts`](csp.ts)), since a
 pnpm dev      # builds both remotes, serves them on :4800 and :4801, and the shell's dev server on :4797
 pnpm build    # both remotes, then the shell
 pnpm preview  # the built remotes and the built shell, on the same ports
-pnpm e2e      # the smoke, start-failure and engine specs on Chromium, Firefox and WebKit (WebKit in a persistent profile)
+pnpm e2e      # the smoke, start-failure, engine and viewer specs on Chromium, Firefox and WebKit (WebKit in a persistent profile)
 pnpm test     # unit tests
 ```
 
-The E2E specs run against a build made with `VITE_EDITOR_E2E=1` (`playwright.config.ts` sets it), which puts the kernel and the topics on `globalThis.editorE2E`: the engine spec publishes a generated file on `file.opened` with a fresh id from `newFileId()`, kills the engine's worker through `kernel.inspect()`, and holds the output file from a second tab to see the editor say so, since the page has no controls for any of these yet. A7 removes the hook. Other builds leave it out.
+The `-load` projects (`pnpm e2e --project=chromium-load`) run the `*.load.spec.ts` specs, which time things under load: how long a scroll takes to show its lines while a 200 MB file is parsed, its median against a 250 ms budget, doubled on CI (`PERF_BUDGET_SCALE`). CI runs them alone, one test at a time.
+
+The E2E specs run against a build made with `VITE_EDITOR_E2E=1` (`playwright.config.ts` sets it), which puts the kernel and the topics on `globalThis.editorE2E`: the engine and viewer specs publish a generated file on `file.opened` with a fresh id from `newFileId()` (the viewer's, 200 MB, built in 1 MB pieces), kills the engine's worker through `kernel.inspect()`, and holds the output file from a second tab to see the editor say so, since the page has no controls for any of these yet. A7 removes the hook. Other builds leave it out.
 
 `VITE_EDITOR_REMOTE` and `VITE_ENGINE_REMOTE` at build time point the shell at remotes served elsewhere (base URLs ending in `/`); the CSP follows them. Each is trimmed; unset, empty or only spaces, it falls back on its local port.
 

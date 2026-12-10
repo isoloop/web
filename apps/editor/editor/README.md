@@ -1,6 +1,6 @@
 # Editor remote
 
-The large-file editor's editor remote (M9, [plan](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-large-file-editor.md)). It's built with Vite and `@module-federation/vite` (`pnpm build`) and exposes `./Editor`, which renders on the main thread, and `./Editor.isolate`, the same component through the Preact adapter (task A1), shared Preact as singletons. It also holds the query box's parser and compiler (task A4); the viewers come with the other tasks. For now the component shows whether the engine is up, from `parse.progress`, and a message when the engine stopped because another tab holds the file (`blocked: 'open_elsewhere'`). The shell that loads it is [`../shell`](../shell/).
+The large-file editor's editor remote (M9, [plan](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-large-file-editor.md)). It's built with Vite and `@module-federation/vite` (`pnpm build`) and exposes `./Editor`, which renders on the main thread, and `./Editor.isolate`, the same component through the Preact adapter (task A1), shared Preact as singletons. It also holds the query box's parser and compiler (task A4) and the input viewer (task A5a); the output viewer and the panels come with A5b. The component shows whether the engine is up, from `parse.progress`, a message when the engine stopped because another tab holds the file (`blocked: 'open_elsewhere'`), and the input viewer. The shell that loads it is [`../shell`](../shell/).
 
 ## The query box
 
@@ -12,3 +12,15 @@ level=error | fields ts, msg
 ```
 
 `compileQuery(text)` returns `{ ok: true, plan }` or `{ ok: false, error: { start, end, message } }`, with offsets the UI can underline. Only plans that pass `checkPlan` come out, and nothing is evaluated. The grammar and the rules it adds to the plan's are in the TSDoc of `parse.ts` and `compile.ts`.
+
+## The input viewer
+
+[`src/viewer/`](src/viewer/) shows the file's lines in a virtualised list: it renders only the rows in view, plus 20 above and below, and asks the engine for their lines with `request` on `results.page` as you scroll (decision 11).
+
+- **It measures nothing.** In an isolate the editor can't read sizes from the page, only `scrollTop` as the last `scroll` event brought it, so rows are 20 px high, never wrap, and the viewport shows 30 of them ([`geometry.ts`](src/viewer/geometry.ts)). The scrolled content stops at 8 million pixels, under Firefox's cap on an element's height; past that, a scroll offset is scaled to a line, so a 200 MB file of a million lines still scrolls end to end.
+- **Pages come in blocks of 200 lines** ([`pages.ts`](src/viewer/pages.ts)), two requests at a time, nearest the top of the view first. The 64 blocks nearest the view are kept and the rest dropped. A reply with fewer lines than asked is asked for again: at once when the engine cut the page at its character cap, after 250 ms when the lines aren't parsed yet. A request that gets no reply in 5 s is tried again after 250 ms.
+- **During a parse** the list grows as `parse.progress` counts lines, and the engine answers between its 10 ms parse slices (decision 26), so a scroll never waits for the parse to finish. When the count goes down, from an engine that restarted or another file, the viewer asks for its pages again; an empty `parse.progress`, which a restarted engine publishes first, leaves the list's length as it was, so the view doesn't jump to the top.
+- **Styles** are one stylesheet ([`viewer-css.ts`](src/viewer/viewer-css.ts)), added with `ctx.styles` in an isolate and adopted into the document on the main thread, since the CSP has no `'unsafe-inline'`. Rows are placed through the element's `style` object, which the CSP doesn't govern.
+- **What it asked for** is on the viewer's element: `data-page-replies`, `data-page-failed`, `data-page-max-count` (the most lines one request asked for) and `data-page-max-bytes` (the largest reply as the bus counts it, which refuses one over 256 KiB). The E2E reads them.
+
+Each entry passes the editor the hooks it reads the bus with: `useWatch` and `useRequest` from `@isoloop/preact` in an isolate, the shell's kernel on the main thread.

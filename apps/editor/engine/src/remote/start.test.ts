@@ -100,6 +100,7 @@ function memoryBus(
       await new Promise((resolve) => setTimeout(resolve, 0));
       waiting -= 1;
     },
+    request: () => Promise.reject(new Error('the engine asks nothing')),
     subscribe(topic, fn, opts) {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the records are the topic's
       const sub: Sub = { fn: fn as Sub['fn'], late: lateFor[topic.name] ?? 0 };

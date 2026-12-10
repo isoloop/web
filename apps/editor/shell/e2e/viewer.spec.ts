@@ -1,0 +1,59 @@
+// The input viewer (M9 A5a): a 200 MB file scrolled while the engine parses
+// it. Each scroll fills the rows in view with the file's own lines, asked for
+// in pages by `request` on `results.page`, and every reply stays under the
+// 256 KiB a record may be (decision 11), as the bus counts it. The viewer
+// asks only for what's near the view, never the whole file. The editor runs
+// in an isolate and on the main thread; the engine in an isolate (on the
+// main thread it can't answer pages yet: the shell README's "Not yet"). The
+// page has no file controls yet (A6), so the spec publishes the file through
+// the kernel the E2E build exposes.
+import { expect, test } from './fixtures.ts';
+import { MAX_REPLY_BYTES, openBigFile, scrollTo, total, viewer } from './viewer-file.ts';
+
+for (const editor of ['isolate', 'main'] as const) {
+  test(`editor=${editor}: scrolls a 200 MB file during its parse, in pages under 256 KiB`, async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await page.goto(`./?editor=${editor}&engine=isolate`);
+    await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
+      'data-engine',
+      'ready',
+    );
+    const file = await openBigFile(page);
+
+    // Scroll while the parse runs: to the top, through the lines parsed so
+    // far, and back, each time to a line the engine has already read.
+    await expect.poll(() => total(page), { timeout: 60_000 }).toBeGreaterThan(20_000);
+    let duringParse = 0;
+    for (const at of [0.05, 0.9, 0.5, 0.2, 0.75, 0.01]) {
+      // oxlint-disable-next-line no-await-in-loop
+      const lines = await total(page);
+      if (lines < file.lines) duringParse += 1;
+      // oxlint-disable-next-line no-await-in-loop
+      await scrollTo(page, Math.max(1, Math.floor(lines * at)));
+    }
+    // At least the first scrolls ran while the parse did.
+    expect(duringParse).toBeGreaterThan(0);
+
+    // Once parsed, the last line is there too.
+    await expect.poll(() => total(page), { timeout: 180_000 }).toBe(file.lines);
+    await scrollTo(page, file.lines);
+
+    const reads = await viewer(page).evaluate((el) => ({
+      replies: Number(el.getAttribute('data-page-replies')),
+      failed: Number(el.getAttribute('data-page-failed')),
+      maxBytes: Number(el.getAttribute('data-page-max-bytes')),
+      maxCount: Number(el.getAttribute('data-page-max-count')),
+    }));
+    expect(reads.replies).toBeGreaterThan(0);
+    expect(reads.maxBytes).toBeGreaterThan(0);
+    expect(reads.maxBytes).toBeLessThan(MAX_REPLY_BYTES);
+    // Pages of a block at most, a few hundred of them, for a million lines.
+    expect(reads.maxCount).toBeLessThanOrEqual(200);
+    expect(reads.replies).toBeLessThan(1_000);
+    expect(reads.failed).toBe(0);
+    // Only the rows near the view are in the page.
+    expect(await viewer(page).locator('.viewer-row').count()).toBeLessThan(100);
+  });
+}

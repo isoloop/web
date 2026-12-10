@@ -3,7 +3,7 @@
 // `contracts.list`; the remotes import it for the topic refs. The shapes follow
 // the engine's contract (apps/editor/engine/src/contract/engine.ts and
 // plan.ts), and contracts.test.ts checks that they agree.
-import { contracts, topic, type OutputOf } from '@isoloop/bus';
+import { contracts, topic, type OutputOf, type ReplyOutputOf } from '@isoloop/bus';
 import { z } from 'zod';
 
 // No `new Function` fast path (decision 31): the app's CSP has no
@@ -164,6 +164,9 @@ export const resultsPage = topic('results.page.v1', {
   }),
   retention: { kind: 'last-n', n: 64 },
 });
+
+/** A `results.page` reply, as the asker gets it: the engine's `Page`. */
+export type PageReply = ReplyOutputOf<typeof resultsPage>;
 
 export default contracts(
   fileOpened,

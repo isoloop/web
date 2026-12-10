@@ -1,10 +1,13 @@
 // `./Editor`: the editor on the main thread. The shell loads it with the
 // federation runtime's `loadRemote`, so `preact` is the shell's own copy
-// through the share scope, and passes its kernel as the bus.
+// through the share scope, and passes its kernel as the bus. The viewer's
+// stylesheet is adopted into the document while the editor is mounted.
 import type { EditorBus } from 'editor-contracts/bus';
-import { parseProgress, type Progress } from 'editor-contracts';
+import { parseProgress, resultsPage, type Progress } from 'editor-contracts';
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
+import { PAGE_TIMEOUT_MS, type RequestPage } from '../viewer/pages.ts';
+import { VIEWER_CSS } from '../viewer/viewer-css.ts';
 import { Editor } from './Editor.tsx';
 
 /**
@@ -22,6 +25,15 @@ export function mountEditor(el: Element, bus: EditorBus): () => void {
     );
     return progress;
   };
-  render(<Editor where="main" useProgress={useProgress} />, el);
-  return () => render(null, el);
+  const requestPage: RequestPage = (ask) =>
+    bus.request(resultsPage, ask, { timeoutMs: PAGE_TIMEOUT_MS });
+  const useRequestPage = (): RequestPage => requestPage;
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(VIEWER_CSS);
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  render(<Editor where="main" useProgress={useProgress} useRequestPage={useRequestPage} />, el);
+  return () => {
+    render(null, el);
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== sheet);
+  };
 }
