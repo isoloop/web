@@ -64,8 +64,18 @@ export interface SyncWriter {
 /** Where a generated file went: an OPFS path, or a `Blob` in memory. */
 export type Generated = { size: number } & ({ path: string } | { file: Blob });
 
-/** Writes the file through a sync access handle, a chunk at a time; returns its size. */
-export function writeTo(handle: SyncWriter, config: GenerateConfig): number {
+const nextTask = (): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+
+/**
+ * Writes the file through a sync access handle, a chunk at a time, giving the
+ * worker's event loop a turn after each chunk: the kernel's heartbeat runs
+ * there, and a worker that misses it for 10 s is killed as hung.
+ * @returns The file's size.
+ */
+export async function writeTo(handle: SyncWriter, config: GenerateConfig): Promise<number> {
   let at = 0;
   try {
     // A file left by a generator that crashed starts again from nothing.
@@ -73,6 +83,8 @@ export function writeTo(handle: SyncWriter, config: GenerateConfig): number {
     for (const chunk of logChunks(config.seed, config.bytes)) {
       handle.write(chunk, { at });
       at += chunk.length;
+      // oxlint-disable-next-line no-await-in-loop -- one chunk at a time, on purpose
+      await nextTask();
     }
     handle.flush();
   } finally {
@@ -105,7 +117,7 @@ export async function writeStaged(dir: StagingDirectory, config: GenerateConfig)
   const part = partFileName(config.id, config.name);
   let size: number;
   try {
-    size = writeTo(await dir.open(part), config);
+    size = await writeTo(await dir.open(part), config);
   } catch (e) {
     await dir.remove(part).catch(() => {});
     throw e;

@@ -1,6 +1,12 @@
-import type { IsolateManifest, KernelEvents } from '@isoloop/host';
+import type { IsolateManifest } from '@isoloop/host';
 import { describe, expect, it } from 'vitest';
-import { createFiles, GENERATOR_GRANTS, type Current, type FilesKernel } from './files.ts';
+import {
+  createFiles,
+  GENERATOR_GRANTS,
+  keepTimeoutMs,
+  type Current,
+  type FilesKernel,
+} from './files.ts';
 import { fileLock, openLock, type Locks } from './locks.ts';
 
 /** Locks that record what is held now. */
@@ -35,7 +41,10 @@ function fakeKernel(
 ) {
   const published: Published[] = [];
   const subscribers = new Set<(r: { value: never }) => void>();
-  const failed = new Set<(e: KernelEvents['isolate:failed']) => void>();
+  const listeners = {
+    'isolate:crash': new Set<(e: { id: string; message?: string }) => void>(),
+    'isolate:failed': new Set<(e: { id: string; message?: string }) => void>(),
+  };
   const spawned: IsolateManifest[] = [];
   const stopped: string[] = [];
   const kernel = {
@@ -53,9 +62,21 @@ function fakeKernel(
       return () => subscribers.delete(fn);
     },
     asked: [] as unknown[],
-    async request(topic: { name: string }, value: { id: string }) {
+    timeouts: [] as number[],
+    async request(
+      topic: { name: string },
+      value: { id: string },
+      options: { timeoutMs: number; signal: AbortSignal },
+    ) {
       kernel.asked.push({ topic: topic.name, value });
-      return keep(value.id);
+      kernel.timeouts.push(options.timeoutMs);
+      const { signal } = options;
+      return Promise.race([
+        keep(value.id),
+        new Promise((_, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+      ]);
     },
     spawn(manifest: IsolateManifest) {
       spawned.push(manifest);
@@ -66,13 +87,19 @@ function fakeKernel(
         },
       };
     },
-    on(_event: 'isolate:failed', fn: (e: KernelEvents['isolate:failed']) => void) {
-      failed.add(fn);
-      return () => failed.delete(fn);
+    on(
+      event: 'isolate:crash' | 'isolate:failed',
+      fn: (e: { id: string; message?: string }) => void,
+    ) {
+      listeners[event].add(fn);
+      return () => listeners[event].delete(fn);
     },
+    listening: () => listeners['isolate:crash'].size + listeners['isolate:failed'].size,
     fail(id: string, message: string) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fields the shell reads
-      for (const fn of failed) fn({ id, message } as KernelEvents['isolate:failed']);
+      for (const fn of listeners['isolate:failed']) fn({ id, message });
+    },
+    crash(id: string) {
+      for (const fn of listeners['isolate:crash']) fn({ id });
     },
   };
   return kernel;
@@ -282,5 +309,52 @@ describe('createFiles', () => {
     // The next open releases id2 only, and nothing of id1 is left held.
     await files.openFile(new File(['{}\n'], 'c.ndjson'));
     expect(held()).toEqual([openLock('id3')]);
+  });
+
+  it('waits for a keep as long as the copy may take: 30 s and 250 ms a MiB', async () => {
+    expect(keepTimeoutMs(0)).toBe(30_000);
+    expect(keepTimeoutMs(200 * 1024 * 1024)).toBe(80_000);
+    const kernel = fakeKernel(
+      () => {},
+      async (id) => ({ path: `editor/files/kept-${id}-a.ndjson` }),
+    );
+    const files = createFiles({
+      kernel: asKernel(kernel),
+      locks: recordingLocks().locks,
+      generatorSrc: 'g',
+      newId: ids(),
+    });
+    await files.openFile(new File([new Uint8Array(3 * 1024 * 1024)], 'a.ndjson'));
+    await files.keep();
+    expect(kernel.timeouts).toEqual([30_750]);
+    expect(kernel.listening()).toBe(0);
+  });
+
+  it('fails a keep at once when the engine crashes, and not for another isolate', async () => {
+    const kernel = fakeKernel(
+      () => {},
+      () => new Promise(() => {}),
+    );
+    const { locks, held } = recordingLocks();
+    const opens: Current[] = [];
+    const files = createFiles({
+      kernel: asKernel(kernel),
+      locks,
+      generatorSrc: 'g',
+      newId: ids(),
+      onOpen: (c) => opens.push(c),
+    });
+    await files.openFile(new File(['{}\n'], 'a.ndjson'));
+    const keeping = files.keep();
+    let settled = false;
+    void keeping.catch(() => {}).finally(() => (settled = true));
+    kernel.crash('generator-1');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(settled).toBe(false);
+    kernel.crash('engine');
+    await expect(keeping).rejects.toThrow('The engine stopped while it kept the file');
+    expect(opens.map((o) => o.stored)).toEqual([false]);
+    expect(held()).toEqual([openLock('id1')]);
+    expect(kernel.listening()).toBe(0);
   });
 });

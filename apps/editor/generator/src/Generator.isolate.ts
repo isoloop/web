@@ -43,6 +43,30 @@ async function filesDirectory(): Promise<FileSystemDirectoryHandle | undefined> 
   }
 }
 
+/**
+ * Opens a sync access handle, trying again for a few seconds while another
+ * one holds the file: a worker the kernel killed mid-write lets its handle go
+ * when the browser tears the worker down, which can lag the restart.
+ */
+async function openSync(open: () => Promise<unknown>): Promise<unknown> {
+  for (let tries = 1; ; tries++) {
+    try {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one try at a time
+      return await open();
+    } catch (e) {
+      // `NoModificationAllowedError` on Chromium and Firefox, `InvalidStateError` on WebKit.
+      const held =
+        e instanceof DOMException &&
+        (e.name === 'NoModificationAllowedError' || e.name === 'InvalidStateError');
+      if (!held || tries >= 20) throw e;
+    }
+    // oxlint-disable-next-line eslint/no-await-in-loop -- waits between tries
+    await new Promise((resolve) => {
+      setTimeout(resolve, 250);
+    });
+  }
+}
+
 /** An OPFS directory as a {@link StagingDirectory}. */
 function staging(dir: FileSystemDirectoryHandle): StagingDirectory {
   return {
@@ -51,7 +75,10 @@ function staging(dir: FileSystemDirectoryHandle): StagingDirectory {
       // `createSyncAccessHandle` is in workers only, and not in the DOM's types.
       const create: unknown = Reflect.get(file, 'createSyncAccessHandle');
       if (typeof create !== 'function') throw new Error('no sync access handles here');
-      const handle: unknown = await Reflect.apply(create, file, []);
+      const handle = await openSync(async (): Promise<unknown> => {
+        const made: unknown = await Reflect.apply(create, file, []);
+        return made;
+      });
       if (!isWriter(handle)) throw new Error('not a sync access handle');
       return handle;
     },

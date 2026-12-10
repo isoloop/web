@@ -96,15 +96,25 @@ test('offers no "keep for later" with the engine on the main thread', async ({ p
   await expect(files(page).getByRole('button', { name: 'Keep for later' })).toHaveCount(0);
 });
 
-/** The files in `editor/files/`, by name, with their sizes. */
+/**
+ * The files in `editor/files/`, by name, with their sizes. A file renamed or
+ * removed between the listing and the read is left out: the next poll sees
+ * it under its new name.
+ */
 const storedFiles = (page: Page): Promise<Record<string, number>> =>
   page.evaluate(async () => {
     const root = await navigator.storage.getDirectory();
     const editor = await root.getDirectoryHandle('editor', { create: true });
     const dir = await editor.getDirectoryHandle('files', { create: true });
     const out: Record<string, number> = {};
-    for await (const entry of dir.values())
-      if (entry.kind === 'file') out[entry.name] = (await entry.getFile()).size;
+    for await (const entry of dir.values()) {
+      if (entry.kind !== 'file') continue;
+      const size = await entry.getFile().then(
+        (file) => file.size,
+        () => undefined,
+      );
+      if (size !== undefined) out[entry.name] = size;
+    }
     return out;
   });
 
@@ -122,7 +132,11 @@ const fileAppears = (page: Page, part: string): Promise<boolean> =>
         if (
           entry.kind === 'file' &&
           entry.name.includes(wanted) &&
-          (await entry.getFile()).size > 0
+          // Renamed or removed since the listing: looked at again next time.
+          (await entry.getFile().then(
+            (file) => file.size,
+            () => 0,
+          )) > 0
         )
           return true;
       await new Promise((resolve) => setTimeout(resolve, 5));
@@ -177,6 +191,38 @@ test('leaves no part-written file when the tab closes mid-generation, and makes 
   await expect
     .poll(async () => (await storedFiles(next))['logs-200mib-seed1.ndjson'], { timeout: 60_000 })
     .toBeGreaterThan(200 * MIB - 1_000);
+});
+
+test('finishes a file when the generator is killed mid-write and restarts', async ({ page }) => {
+  test.setTimeout(150_000);
+  await openPage(page);
+  await files(page).getByLabel('Size').selectOption('200');
+  await files(page).getByRole('button', { name: 'Generate logs' }).click();
+  const seen = await fileAppears(page, 'logs-200mib-seed1');
+  const refused = (await files(page).locator('[data-message]').allTextContents()).join(' ');
+  test.skip(
+    !seen && /Not enough storage/.test(refused ?? ''),
+    'this profile has no room for 200 MiB',
+  );
+  expect(seen).toBe(true);
+  await page.evaluate(() => {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
+    const { kernel } = Reflect.get(globalThis, 'editorE2E') as {
+      kernel: { inspect(): { kill(id: string): Promise<void> } };
+    };
+    return kernel.inspect().kill('generator-1');
+  });
+  // The restart opens the part again, once the killed worker lets go of it,
+  // and writes the whole file.
+  await expect(files(page).locator('[data-current]')).toContainText('logs-200mib-seed1.ndjson', {
+    timeout: 120_000,
+  });
+  await expect(files(page).locator('[data-message]')).toHaveCount(0);
+  const stored = await storedFiles(page);
+  expect(Object.keys(stored).filter((name) => name.includes('200mib'))).toEqual([
+    'logs-200mib-seed1.ndjson',
+  ]);
+  expect(stored['logs-200mib-seed1.ndjson']).toBeGreaterThan(200 * MIB - 1_000);
 });
 
 /** Drops a file of about `mib` MiB, made in the page, and waits for the engine to have it. */
@@ -241,6 +287,18 @@ test('lists no part-copied file after the engine crashes mid-keep', async ({ pag
     };
     return kernel.inspect().kill('engine');
   });
+  // The page says so at once, rather than waiting out the request, and removes
+  // what the copy left; unless the copy finished first.
+  await expect(files(page).locator('[data-message]')).toHaveText(
+    /The engine stopped while it kept the file|Kept/,
+    { timeout: 10_000 },
+  );
+  await expect(files(page).locator('[data-busy]')).toHaveCount(0);
+  expect(
+    Object.entries(await storedFiles(page)).every(
+      ([name, size]) => name.startsWith('kept-') && size > 60 * MIB - 2 * MIB,
+    ),
+  ).toBe(true);
   // Whatever the crash left, the reload's start removes it, and nothing half-copied shows.
   await page.reload();
   await expect(status(page)).toHaveAttribute('data-engine', 'ready');

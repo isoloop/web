@@ -102,7 +102,7 @@ describe('readConfig', () => {
 });
 
 describe('writeTo', () => {
-  it('truncates, writes every chunk in order, flushes and closes', () => {
+  it('truncates, writes every chunk in order, flushes and closes', async () => {
     const calls: string[] = [];
     const written: Uint8Array[] = [];
     let at = 0;
@@ -118,14 +118,35 @@ describe('writeTo', () => {
       flush: () => calls.push('flush'),
       close: () => calls.push('close'),
     };
-    const size = writeTo(handle, { id: 'a', name: 'f', seed: 2, bytes: 3_000_000 });
+    const size = await writeTo(handle, { id: 'a', name: 'f', seed: 2, bytes: 3_000_000 });
     expect(size).toBe(at);
     expect(concat(written)).toEqual(concat([...logChunks(2, 3_000_000)]));
     expect(calls[0]).toBe('truncate 0');
     expect(calls.slice(-2)).toEqual(['flush', 'close']);
   });
 
-  it('closes the handle when a write fails', () => {
+  it('gives timers a turn between chunks, so the heartbeat keeps going', async () => {
+    let writes = 0;
+    const handle: SyncWriter = {
+      write: (buffer) => {
+        writes += 1;
+        return buffer.length;
+      },
+      truncate: () => {},
+      flush: () => {},
+      close: () => {},
+    };
+    let writesWhenTimerRan = -1;
+    setTimeout(() => {
+      writesWhenTimerRan = writes;
+    }, 0);
+    await writeTo(handle, { id: 'a', name: 'f', seed: 2, bytes: 5_000_000 });
+    expect(writes).toBeGreaterThan(2);
+    expect(writesWhenTimerRan).toBeGreaterThan(0);
+    expect(writesWhenTimerRan).toBeLessThan(writes);
+  });
+
+  it('closes the handle when a write fails', async () => {
     let closed = false;
     const handle: SyncWriter = {
       write: () => {
@@ -137,7 +158,9 @@ describe('writeTo', () => {
         closed = true;
       },
     };
-    expect(() => writeTo(handle, { id: 'a', name: 'f', seed: 2, bytes: 10_000 })).toThrow('full');
+    await expect(writeTo(handle, { id: 'a', name: 'f', seed: 2, bytes: 10_000 })).rejects.toThrow(
+      'full',
+    );
     expect(closed).toBe(true);
   });
 });

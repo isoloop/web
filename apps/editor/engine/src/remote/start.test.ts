@@ -843,9 +843,20 @@ describe('startEngine', () => {
  * A directory of in-memory files reached through sync access handles, as
  * `file.keep` copies into. `failWrite` makes a write throw that error.
  */
-function keepDirectory(failWrite?: DOMException) {
+function keepDirectory({
+  failWrite,
+  onWrite,
+  held = 0,
+}: {
+  /** Each write throws this. */
+  failWrite?: DOMException;
+  /** Hears each write, with how many there have been. */
+  onWrite?: (writes: number) => void;
+  /** How many tries at a sync access handle fail as held by another first. */
+  held?: number;
+} = {}) {
   const files = new Map<string, Uint8Array>();
-  const calls = { handles: 0, writes: 0, removed: [] as string[] };
+  const calls = { handles: 0, held: 0, writes: 0, removed: [] as string[] };
   let open = 0;
   const grow = (name: string, size: number): Uint8Array => {
     const now = files.get(name) ?? new Uint8Array(0);
@@ -862,10 +873,17 @@ function keepDirectory(failWrite?: DOMException) {
       files.set(to, moved);
       files.delete(from);
     },
-    async getFileHandle(name) {
-      if (!files.has(name)) files.set(name, new Uint8Array(0));
+    async getFileHandle(name, options) {
+      if (!files.has(name)) {
+        if (!options.create) throw new DOMException(name, 'NotFoundError');
+        files.set(name, new Uint8Array(0));
+      }
       return {
         async createSyncAccessHandle(): Promise<SyncHandle> {
+          if (calls.held < held) {
+            calls.held += 1;
+            throw new DOMException('held', 'NoModificationAllowedError');
+          }
           calls.handles += 1;
           open += 1;
           return {
@@ -874,6 +892,7 @@ function keepDirectory(failWrite?: DOMException) {
               if (failWrite) throw failWrite;
               calls.writes += 1;
               grow(name, at + buffer.length).set(buffer, at);
+              onWrite?.(calls.writes);
               return buffer.length;
             },
             truncate: (size) =>
@@ -903,6 +922,8 @@ function keepDirectory(failWrite?: DOMException) {
 
 type Kept = { path: string } | { refused: string };
 
+const NOTHING = (): void => {};
+
 describe('file.keep (decision 84)', () => {
   /** A file of a few MiB, so the copy takes several pieces. */
   const big = new Uint8Array(3 * 1024 * 1024 + 17).map((_, i) => i % 251);
@@ -911,19 +932,64 @@ describe('file.keep (decision 84)', () => {
   /** Starts the engine with `bigOpened` open and a keep directory. */
   async function withFile(dir: KeepDirectory | undefined, estimate = async () => ({})) {
     const fake = memoryBus();
-    stops.push(
-      startEngine(fake.bus, {
-        createEngine: () => createTsEngine({ openOutput: async () => createMemoryOutput() }),
-        keepDirectory: async () => dir,
-        estimate,
-      }),
-    );
+    const stop = startEngine(fake.bus, {
+      createEngine: () => createTsEngine({ openOutput: async () => createMemoryOutput() }),
+      keepDirectory: async () => dir,
+      estimate,
+    });
+    stops.push(stop);
     await fake.bus.publish(fileOpened, bigOpened);
     await vi.waitFor(async () =>
       expect((await fake.request({ of: 'input', from: 0, count: 1 })).total).toBeGreaterThan(0),
     );
-    return fake;
+    return Object.assign(fake, { stop });
   }
+
+  it('gives timers a turn between pieces', async () => {
+    const kept = keepDirectory();
+    const fake = await withFile(kept.dir);
+    let writesWhenTimerRan = -1;
+    const copying = fake.ask<Kept>(fileKeep, { id: 'k1' });
+    setTimeout(() => {
+      writesWhenTimerRan = kept.calls.writes;
+    }, 0);
+    await copying;
+    expect(kept.calls.writes).toBe(4);
+    expect(writesWhenTimerRan).toBeGreaterThanOrEqual(0);
+    expect(writesWhenTimerRan).toBeLessThan(4);
+  });
+
+  it('stops copying when the engine stops, renaming nothing and removing the part', async () => {
+    let stop = NOTHING;
+    const kept = keepDirectory({ onWrite: (writes) => writes === 1 && stop() });
+    const fake = await withFile(kept.dir);
+    ({ stop } = fake);
+    await expect(fake.ask<Kept>(fileKeep, { id: 'k1' })).rejects.toThrow('the engine stopped');
+    expect(kept.calls.removed).toEqual(['part-k1-kept-k1-logs.ndjson']);
+    expect(kept.calls.writes).toBe(1);
+    expect(kept.files.size).toBe(0);
+    expect(kept.open).toBe(0);
+  });
+
+  it('copies again when the kept file is gone, as after "clear stored files"', async () => {
+    const kept = keepDirectory();
+    const fake = await withFile(kept.dir);
+    const path = { path: 'editor/files/kept-k1-logs.ndjson' };
+    expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual(path);
+    kept.files.delete('kept-k1-logs.ndjson');
+    expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual(path);
+    expect(kept.files.get('kept-k1-logs.ndjson')).toEqual(big);
+    expect(kept.calls.handles).toBe(2);
+  });
+
+  it('waits for a handle another still holds, as after the engine restarted mid-copy', async () => {
+    const kept = keepDirectory({ held: 2 });
+    const fake = await withFile(kept.dir);
+    expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual({
+      path: 'editor/files/kept-k1-logs.ndjson',
+    });
+    expect(kept.calls.held).toBe(2);
+  });
 
   it('copies the open file in pieces and answers with its path, answering pages meanwhile', async () => {
     const kept = keepDirectory();
@@ -996,7 +1062,7 @@ describe('file.keep (decision 84)', () => {
   });
 
   it('refuses with no_space on a quota error mid-copy, removes what it wrote, and tries again when asked again', async () => {
-    const kept = keepDirectory(new DOMException('full', 'QuotaExceededError'));
+    const kept = keepDirectory({ failWrite: new DOMException('full', 'QuotaExceededError') });
     const fake = await withFile(kept.dir);
     expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual({ refused: 'no_space' });
     expect(kept.calls.removed).toEqual(['part-k1-kept-k1-logs.ndjson']);

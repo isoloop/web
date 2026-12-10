@@ -11,6 +11,7 @@ import {
   checkSpace,
   clearStored,
   listStored,
+  removeKeepPart,
   sweepParts,
   type Directory,
   type Stored,
@@ -223,8 +224,14 @@ export function OpenFiles({ files, root, locks, current, canKeep }: OpenFilesPro
               disabled={busy !== undefined}
               onClick={() =>
                 void act(`Keeping ${current.name}`, async () => {
-                  const reply = await files.keep();
-                  return reply && keptText(reply);
+                  try {
+                    const reply = await files.keep();
+                    return reply && keptText(reply);
+                  } catch (e) {
+                    // What a crashed copy left goes, before Keep is offered again.
+                    if (root) await removeKeepPart(root, current).catch(() => {});
+                    throw e;
+                  }
                 })
               }
             >

@@ -8,7 +8,7 @@
 // has a file open and the browser lets go of when the tab closes or crashes
 // (src/locks.ts). Sync access handles can't tell: the engine opens one only
 // while it reads or writes (decision 30).
-import { keptFileOf, partFileOf } from 'editor-contracts';
+import { keptFileName, keptFileOf, partFileName, partFileOf } from 'editor-contracts';
 import { FILES_DIR } from 'editor-generator';
 import { fileLock, openLock, type Locks } from './locks.ts';
 
@@ -159,6 +159,36 @@ export async function sweepParts(root: Directory, locks: Locks): Promise<number>
     if (await removeIfFree(locks, openLock(part.id), dir, name)) removed += 1;
   }
   return removed;
+}
+
+/**
+ * After a keep failed, removes what it copied of the open file `id`: this
+ * tab holds that open, so no sweep would. A worker the kernel killed
+ * mid-copy may hold the file for a moment yet, so it tries for a few
+ * seconds, `retryMs` apart.
+ * @returns Whether a part was removed.
+ */
+export async function removeKeepPart(
+  root: Directory,
+  open: { id: string; name: string },
+  retryMs = 250,
+): Promise<boolean> {
+  const dir = await dirAt(root, FILES_DIR);
+  const part = partFileName(open.id, keptFileName(open.id, open.name));
+  for (let tries = 1; ; tries++) {
+    try {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one try at a time
+      await dir.removeEntry(part);
+      return true;
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'NotFoundError') return false;
+      if (tries >= 20) throw e;
+    }
+    // oxlint-disable-next-line eslint/no-await-in-loop -- waits between tries
+    await new Promise((resolve) => {
+      setTimeout(resolve, retryMs);
+    });
+  }
 }
 
 /** At a tab's start: removes what closed or crashed tabs left, output and part-written files. */

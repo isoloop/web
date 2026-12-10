@@ -19,10 +19,26 @@ export type Current = { id: string; name: string; size: number; stored: boolean 
 
 /** What opening files needs of the kernel. */
 export type FilesKernel = Pick<KernelBus, 'publish' | 'subscribe'> & {
-  request(topic: typeof fileKeep, value: { id: string }): Promise<KeepReply>;
+  request(
+    topic: typeof fileKeep,
+    value: { id: string },
+    options: { timeoutMs: number; signal: AbortSignal },
+  ): Promise<KeepReply>;
   spawn(manifest: IsolateManifest): { stop(): Promise<void> };
-  on(event: 'isolate:failed', fn: (e: KernelEvents['isolate:failed']) => void): () => void;
+  on<E extends 'isolate:crash' | 'isolate:failed'>(
+    event: E,
+    fn: (e: KernelEvents[E]) => void,
+  ): () => void;
 };
+
+const MIB = 1024 * 1024;
+
+/**
+ * How long the page waits for `file.keep`: the bus's default 30 s, plus
+ * 250 ms a MiB for the copy, so 80 s for 200 MiB. An engine that hangs
+ * meanwhile misses its heartbeat and crashes, which ends the wait sooner.
+ */
+export const keepTimeoutMs = (bytes: number): number => 30_000 + Math.ceil(bytes / MIB) * 250;
 
 /** The generator's grants: it publishes the file it made, and reads nothing. */
 export const GENERATOR_GRANTS = { publish: ['file.opened.v1'], subscribe: [] };
@@ -36,6 +52,8 @@ export interface FilesOptions {
   newId: () => string;
   /** Hears each open, once it's published. */
   onOpen?: (current: Current) => void;
+  /** The engine isolate's id, whose crash ends a keep. Default `'engine'` (src/parts.ts). */
+  engineId?: string;
 }
 
 export interface Files {
@@ -51,14 +69,22 @@ export interface Files {
   /**
    * "Keep for later" (decision 84): asks the engine to copy the open file
    * into OPFS. Once it has, the tab holds the stored file too, and the open
-   * file counts as stored. `undefined` when no file is open.
+   * file counts as stored. `undefined` when no file is open. Rejects at
+   * once when the engine crashes meanwhile, since its answer is lost.
    */
   keep(): Promise<KeepReply | undefined>;
 }
 
 const NOTHING = (): void => {};
 
-export function createFiles({ kernel, locks, generatorSrc, newId, onOpen }: FilesOptions): Files {
+export function createFiles({
+  kernel,
+  locks,
+  generatorSrc,
+  newId,
+  onOpen,
+  engineId = 'engine',
+}: FilesOptions): Files {
   /** Lets go of the open file's locks. */
   let release: () => void = NOTHING;
   let now: Current | undefined;
@@ -100,7 +126,26 @@ export function createFiles({ kernel, locks, generatorSrc, newId, onOpen }: File
     async keep() {
       const open = now;
       if (!open) return undefined;
-      const reply = await kernel.request(fileKeep, { id: open.id });
+      const crashed = new AbortController();
+      const offs = (['isolate:crash', 'isolate:failed'] as const).map((event) =>
+        kernel.on(event, (e) => {
+          if (e.id === engineId) crashed.abort();
+        }),
+      );
+      let reply: KeepReply;
+      try {
+        reply = await kernel.request(
+          fileKeep,
+          { id: open.id },
+          { timeoutMs: keepTimeoutMs(open.size), signal: crashed.signal },
+        );
+      } catch (e) {
+        if (crashed.signal.aborted)
+          throw new Error('The engine stopped while it kept the file. Try again.', { cause: e });
+        throw e;
+      } finally {
+        for (const off of offs) off();
+      }
       // Another open came meanwhile: that file's state is its own.
       if ('path' in reply && now === open) {
         const file = await locks.hold(fileLock(reply.path), 'shared');

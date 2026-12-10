@@ -118,6 +118,33 @@ async function syncDirectoryAt(
   }
 }
 
+/** How long `file.keep` waits between tries for a file another handle still holds. */
+const HELD_RETRY_MS = 250;
+/** How many tries `file.keep` makes, so about 5 s in all. */
+const HELD_TRIES = 20;
+
+/**
+ * A sync access handle on `file`, trying again for a few seconds while
+ * another one holds it: an engine killed mid-copy lets go of its handle when
+ * the browser tears its worker down, which can lag the restart.
+ */
+async function openHeld(file: {
+  createSyncAccessHandle(): Promise<SyncHandle>;
+}): Promise<SyncHandle> {
+  for (let tries = 1; ; tries++) {
+    try {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one try at a time
+      return await file.createSyncAccessHandle();
+    } catch (e) {
+      if (!isOpenElsewhere(e) || tries >= HELD_TRIES) throw e;
+    }
+    // oxlint-disable-next-line eslint/no-await-in-loop -- waits between tries
+    await new Promise((resolve) => {
+      setTimeout(resolve, HELD_RETRY_MS);
+    });
+  }
+}
+
 /** Where `file.keep` copies files: an output directory that can also rename a file. */
 export type KeepDirectory = OutputDirectory & {
   /** Renames `from` to `to` in this directory. */
@@ -415,7 +442,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
       return { refused: 'no_space' };
     const name = keptFileName(file.id, file.name);
     const part = partFileName(file.id, name);
-    const handle = await (await dir.getFileHandle(part, { create: true })).createSyncAccessHandle();
+    const handle = await openHeld(await dir.getFileHandle(part, { create: true }));
     let closed = false;
     try {
       handle.truncate(0);
@@ -444,18 +471,38 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     }
   };
 
+  /** Whether the kept file a reply names is still there: "clear stored files" in a tab may have removed it. */
+  const stillKept = async (reply: KeepReply): Promise<boolean> => {
+    if (!('path' in reply)) return true;
+    const dir = await keepDirectory();
+    const name = reply.path.split('/').pop();
+    if (!dir || name === undefined) return false;
+    return dir.getFileHandle(name, { create: false }).then(
+      () => true,
+      () => false,
+    );
+  };
+
   /**
    * Answers `file.keep` (decision 84). An id that isn't the open file is
    * `not_open`, kept before or not. For the open file, the same id gets the
    * same answer and one copy: a request during the copy waits for it, one
-   * after gets its path. A refusal isn't kept, so asking again after
+   * after gets its path, once the file is checked to be still there; when it
+   * isn't, it's copied again. A refusal isn't kept, so asking again after
    * clearing space tries again. A file opened by path is already stored.
    */
-  const keepFile = (id: string): Promise<KeepReply> => {
+  const keepFile = async (id: string): Promise<KeepReply> => {
     const file = opened;
-    if (!file || file.id !== id) return Promise.resolve({ refused: 'not_open' });
-    if (keeping?.id === id) return keeping.reply;
-    if ('path' in file) return Promise.resolve({ path: file.path });
+    if (!file || file.id !== id) return { refused: 'not_open' };
+    if ('path' in file) return { path: file.path };
+    const last = keeping;
+    if (last?.id === id) {
+      const reply = await last.reply;
+      if (await stillKept(reply)) return reply;
+      if (keeping === last) keeping = undefined;
+      // Another request may have started the copy again meanwhile.
+      if (keeping?.id === id) return keeping.reply;
+    }
     const mine = { id, reply: copy(file) };
     keeping = mine;
     const forget = (): void => {
