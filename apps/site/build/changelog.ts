@@ -214,6 +214,7 @@ export const PACKAGE_ORDER = [
   '@isoloop/devtools',
   '@isoloop/balancer',
   '@isoloop/webmcp',
+  '@isoloop/federation',
 ];
 
 function rank(name: string): number {
