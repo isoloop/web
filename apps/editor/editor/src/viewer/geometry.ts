@@ -29,6 +29,69 @@ export interface ViewWindow {
   topPx: number;
 }
 
+/** The content's full height, unscaled, and the room the viewport scrolls in, scaled or not. */
+function sizes(total: number): {
+  lines: number;
+  full: number;
+  heightPx: number;
+  room: number;
+  fullRoom: number;
+} {
+  const lines = Math.max(0, Math.floor(total));
+  const full = lines * ROW_PX;
+  const heightPx = Math.min(full, MAX_SCROLL_PX);
+  return {
+    lines,
+    full,
+    heightPx,
+    room: Math.max(0, heightPx - VIEW_PX),
+    fullRoom: Math.max(0, full - VIEW_PX),
+  };
+}
+
+/** Whether the content is past {@link MAX_SCROLL_PX}, so scroll offsets are scaled to lines. */
+export const isScaled = (total: number): boolean => total * ROW_PX > MAX_SCROLL_PX;
+
+/**
+ * The offset into the unscaled content (`line * ROW_PX` at a line's top)
+ * that a scroll offset shows. Equal to the scroll offset below the cap.
+ */
+export function toVirtual(scrollTop: number, total: number): number {
+  const { room, fullRoom } = sizes(total);
+  if (room === 0) return 0;
+  const top = Math.min(Math.max(0, scrollTop), room);
+  return (top / room) * fullRoom;
+}
+
+/** The scroll offset that shows an unscaled offset at the top: the inverse of {@link toVirtual}. */
+export function toScroll(virtual: number, total: number): number {
+  const { room, fullRoom } = sizes(total);
+  if (fullRoom === 0) return 0;
+  return (Math.min(Math.max(0, virtual), fullRoom) / fullRoom) * room;
+}
+
+/**
+ * The lines to render with the unscaled offset `virtual` at the top of the
+ * viewport, placed against where the viewport really is, `scrollTop`. The
+ * two agree once the page has scrolled to {@link toScroll}(virtual); until
+ * then the rows still show at the right place, so a total that grows past
+ * the cap never moves the view (the viewer holds `virtual` while it does).
+ * @param virtual The unscaled offset of the viewport's top.
+ * @param scrollTop The viewport's scroll offset.
+ * @param total Lines there are.
+ */
+export function viewFrom(virtual: number, scrollTop: number, total: number): ViewWindow {
+  const { lines, heightPx, room, fullRoom } = sizes(total);
+  const top = Math.min(Math.max(0, scrollTop), room);
+  const at = Math.min(Math.max(0, virtual), fullRoom);
+  const firstShown = Math.min(Math.floor(at / ROW_PX), lines);
+  const first = Math.max(0, firstShown - OVERSCAN);
+  const end = Math.min(lines, firstShown + VIEW_ROWS + 1 + OVERSCAN);
+  // The shown line's top lines up with where the viewport is.
+  const topPx = top - (at - firstShown * ROW_PX) - (firstShown - first) * ROW_PX;
+  return { heightPx, first, end, topPx };
+}
+
 /**
  * The lines to render at a scroll offset, and where. Below
  * {@link MAX_SCROLL_PX} a line sits at `line * ROW_PX`; above it the offset
@@ -37,19 +100,7 @@ export interface ViewWindow {
  * @param total Lines there are.
  */
 export function viewAt(scrollTop: number, total: number): ViewWindow {
-  const lines = Math.max(0, Math.floor(total));
-  const full = lines * ROW_PX;
-  const heightPx = Math.min(full, MAX_SCROLL_PX);
-  const room = Math.max(0, heightPx - VIEW_PX);
-  const top = Math.min(Math.max(0, scrollTop), room);
-  // The offset into the unscaled content: equal to `top` below the cap.
-  const virtual = room === 0 ? 0 : (top / room) * Math.max(0, full - VIEW_PX);
-  const firstShown = Math.min(Math.floor(virtual / ROW_PX), lines);
-  const first = Math.max(0, firstShown - OVERSCAN);
-  const end = Math.min(lines, firstShown + VIEW_ROWS + 1 + OVERSCAN);
-  // The shown line's top lines up with where the viewport is.
-  const topPx = top - (virtual - firstShown * ROW_PX) - (firstShown - first) * ROW_PX;
-  return { heightPx, first, end, topPx };
+  return viewFrom(toVirtual(scrollTop, total), scrollTop, total);
 }
 
 /**
@@ -57,11 +108,5 @@ export function viewAt(scrollTop: number, total: number): ViewWindow {
  * {@link viewAt}, for tests and for jumping to a line.
  */
 export function scrollTopFor(line: number, total: number): number {
-  const full = Math.max(0, total) * ROW_PX;
-  const heightPx = Math.min(full, MAX_SCROLL_PX);
-  const room = Math.max(0, heightPx - VIEW_PX);
-  const fullRoom = Math.max(0, full - VIEW_PX);
-  if (fullRoom === 0) return 0;
-  const virtual = Math.min(line * ROW_PX, fullRoom);
-  return (virtual / fullRoom) * room;
+  return toScroll(line * ROW_PX, total);
 }

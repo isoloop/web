@@ -8,6 +8,8 @@
 // page has no file controls yet (A6), so the spec publishes the file through
 // the kernel the E2E build exposes. Another file, as long or longer, and an
 // empty one each show their own lines, never the last file's (decision 85).
+// A view left alone keeps its line at the top while the parse takes the
+// file past the height cap (400,000 lines), where offsets are scaled.
 import { expect, test } from './fixtures.ts';
 import {
   MAX_REPLY_BYTES,
@@ -111,5 +113,50 @@ for (const editor of ['isolate', 'main'] as const) {
     await expect.poll(() => total(page)).toBe(0);
     await expect(viewer(page).locator('.viewer-row')).toHaveCount(0);
     await expect(viewer(page).locator('[data-lines]')).toHaveText('0 lines');
+  });
+}
+
+/** The 1-based line whose row is at the top of the viewport, by where the page draws it. */
+async function lineAtTop(page: import('@playwright/test').Page): Promise<number> {
+  return viewer(page)
+    .locator('.viewer-port')
+    .evaluate((port) => {
+      const top = port.getBoundingClientRect().top + port.clientTop;
+      let best = { line: 0, gap: Infinity };
+      for (const row of port.querySelectorAll('.viewer-row')) {
+        const gap = Math.abs(row.getBoundingClientRect().top - top);
+        if (gap < best.gap) best = { line: Number(row.getAttribute('data-line')), gap };
+      }
+      return best.gap < 2 ? best.line : -1;
+    });
+}
+
+for (const editor of ['isolate', 'main'] as const) {
+  test(`editor=${editor}: a view left alone keeps its line while the parse passes the height cap`, async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await page.goto(`./?editor=${editor}&engine=isolate`);
+    await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
+      'data-engine',
+      'ready',
+    );
+    const file = await openBigFile(page);
+    await expect.poll(() => total(page), { timeout: 60_000 }).toBeGreaterThan(50_100);
+    await scrollTo(page, 50_000);
+    const atScroll = await total(page);
+    // The parse is still below the cap, so it crosses it while the view waits.
+    expect(atScroll).toBeLessThan(400_000);
+    expect(await lineAtTop(page)).toBe(50_000);
+
+    await expect.poll(() => total(page), { timeout: 180_000 }).toBe(file.lines);
+    // The page's own scroll to the held line's new offset has landed.
+    await expect.poll(() => lineAtTop(page)).toBe(50_000);
+    await expect(viewer(page).locator('.viewer-row[data-line="50000"] .viewer-text')).toContainText(
+      '{"n":50000,',
+    );
+    // And a user scroll still goes where it's asked to.
+    await scrollTo(page, 900_000);
+    expect(await lineAtTop(page)).toBe(900_000);
   });
 }

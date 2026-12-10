@@ -101,7 +101,10 @@ export function createPages(options: PagesOptions): Pages {
   /** Bumped by `reset`, so replies to an earlier generation are dropped. */
   let generation = 0;
   let stopped = false;
-  let retrying = false;
+  /** When the soonest wake-up already set fires (`now()` time), or Infinity for none. */
+  let wakeAt = Infinity;
+  /** Requests on the way, of any generation: a reset doesn't free their slots. */
+  let outstanding = 0;
   /** Failed requests since the last reply. */
   let failures = 0;
 
@@ -158,14 +161,17 @@ export function createPages(options: PagesOptions): Pages {
 
   const pump = (): void => {
     if (stopped) return;
-    while (asking.size < IN_FLIGHT) {
+    while (outstanding < IN_FLIGHT) {
       const next = nextAsk();
       if (!next) return;
       if ('wait' in next) {
-        if (!retrying) {
-          retrying = true;
+        // A wake-up sooner than the one set gets its own timer: a long
+        // back-off never holds up a block that waits less.
+        const at = now() + next.wait;
+        if (at < wakeAt) {
+          wakeAt = at;
           later(() => {
-            retrying = false;
+            if (wakeAt === at) wakeAt = Infinity;
             pump();
           }, next.wait);
         }
@@ -174,10 +180,13 @@ export function createPages(options: PagesOptions): Pages {
       const { block, ask } = next;
       const asked = generation;
       asking.add(block);
+      outstanding += 1;
       reads.maxCount = Math.max(reads.maxCount, ask.count);
       request(ask).then(
         (reply) => {
-          if (asked !== generation || stopped) return;
+          outstanding -= 1;
+          if (stopped) return;
+          if (asked !== generation) return pump();
           asking.delete(block);
           const wasFailing = failures > 0;
           failures = 0;
@@ -186,7 +195,9 @@ export function createPages(options: PagesOptions): Pages {
           pump();
         },
         () => {
-          if (asked !== generation || stopped) return;
+          outstanding -= 1;
+          if (stopped) return;
+          if (asked !== generation) return pump();
           asking.delete(block);
           reads.failed += 1;
           failures += 1;

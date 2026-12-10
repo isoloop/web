@@ -23,6 +23,7 @@ export const VIEWER_CSS = `
   contain: strict;
 }
 .viewer-rows { position: absolute; left: 0; min-width: 100%; }
+.viewer-mark { position: absolute; width: 1px; height: 1px; pointer-events: none; visibility: hidden; }
 .viewer-row { display: flex; height: ${ROW_PX}px; white-space: pre; }
 .viewer-num {
   flex: none;

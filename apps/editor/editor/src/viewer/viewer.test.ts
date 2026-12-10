@@ -5,9 +5,14 @@ import {
   ROW_PX,
   VIEW_PX,
   VIEW_ROWS,
+  isScaled,
   scrollTopFor,
+  toScroll,
+  toVirtual,
   viewAt,
+  viewFrom,
 } from './geometry.ts';
+import { correction, rebase, scrolled, START, type Scroll } from './scroll.ts';
 import { follow, NO_LINES, type Lines } from './lines.ts';
 import {
   BLOCK_LINES,
@@ -67,6 +72,71 @@ describe('viewAt', () => {
     expect(viewAt(-50, 100).first).toBe(0);
     expect(viewAt(1e9, 100).end).toBe(100);
     expect(viewAt(1e9, 100).topPx).toBeLessThanOrEqual(100 * ROW_PX - VIEW_PX + VIEW_PX);
+  });
+});
+
+/** The 1-based line at the top of the view. */
+const topLine = (s: Scroll, total: number): number =>
+  viewFrom(s.virtual, s.top, total).first + OVERSCAN + 1;
+/** The page doing what the viewer asks: scrolls, and its `scroll` event comes back. */
+const settle = (s: Scroll, total: number): Scroll => {
+  const want = correction(s, total);
+  return want === undefined ? s : scrolled({ ...s, pending: want }, want, s.left, total);
+};
+
+describe('the line at the top while a file grows past the cap', () => {
+  it('stays on its line as the total crosses the cap and grows on, before and after the page scrolls', () => {
+    const totals = [60_000, 300_000, 400_000, 400_001, 650_000, 1_126_035];
+    // Scrolled to line 50,000 with 60,000 lines parsed.
+    let s = scrolled(START, scrollTopFor(49_999, totals[0] ?? 0), 0, totals[0] ?? 0);
+    expect(topLine(s, 60_000)).toBe(50_000);
+    for (const total of totals) {
+      // The rows are drawn from the held line even before the page scrolls.
+      expect(topLine(s, total)).toBe(50_000);
+      s = settle(s, total);
+      expect(topLine(s, total)).toBe(50_000);
+      expect(Math.abs(s.top - toScroll(s.virtual, total))).toBeLessThan(1);
+    }
+    expect(isScaled(1_126_035)).toBe(true);
+    // The page's offset went up as the scale grew; the line didn't move.
+    expect(s.top).toBeLessThan(scrollTopFor(49_999, 60_000));
+  });
+
+  it('places the rows where the viewport is before the page scrolls', () => {
+    const s = scrolled(START, scrollTopFor(99_999, 460_000), 0, 460_000);
+    const v = viewFrom(s.virtual, s.top, 1_126_035);
+    // The top line's row is at the viewport's top, whatever the offset.
+    expect(v.topPx + OVERSCAN * ROW_PX).toBeCloseTo(s.top - (s.virtual % ROW_PX), 6);
+  });
+
+  it('takes the line a user scroll shows, scaled or not', () => {
+    const total = 1_126_035;
+    const s = scrolled(START, 0, 0, total);
+    const down = scrolled(s, 4_000_000, 0, total);
+    expect(down.virtual).toBeCloseTo(toVirtual(4_000_000, total), 6);
+    // An event far from the offset asked for is the user's.
+    const asked: Scroll = { ...down, pending: 100 };
+    expect(scrolled(asked, 5_000_000, 0, total).virtual).toBeCloseTo(
+      toVirtual(5_000_000, total),
+      6,
+    );
+    // Below the cap an offset is its line.
+    expect(scrolled(START, 2_000, 0, 1_000).virtual).toBe(2_000);
+  });
+
+  it('asks for no scroll below the cap, or once the page is there', () => {
+    const s = scrolled(START, 12_340, 0, 100_000);
+    expect(correction(s, 100_000)).toBeUndefined();
+    expect(correction(s, 200_000)).toBeUndefined();
+  });
+
+  it('takes the line the offset shows for another file', () => {
+    const s: Scroll = { top: 3_000_000, left: 5, virtual: 123 };
+    expect(rebase(s, 1_000_000)).toEqual({
+      top: 3_000_000,
+      left: 5,
+      virtual: toVirtual(3_000_000, 1_000_000),
+    });
   });
 });
 
@@ -227,6 +297,49 @@ describe('createPages', () => {
       waited += 50;
     }
     expect(waited).toBe(RETRY_MS);
+  });
+
+  it('lets a block that waits less ask before a long back-off ends', async () => {
+    const e = fakeEngine(100_000);
+    e.pages.show(0, 10, 100_000);
+    // Seven failures in a row: the next wait is the 8 s cap.
+    for (let n = 0; n < 7; n += 1) {
+      e.pending.splice(0).forEach((p) => p.reject(new Error('timeout')));
+      // oxlint-disable-next-line no-await-in-loop
+      await Promise.resolve();
+      // oxlint-disable-next-line no-await-in-loop
+      await Promise.resolve();
+      if (n < 6) e.tick(MAX_RETRY_MS);
+    }
+    expect(e.pending).toHaveLength(0);
+    // Elsewhere in the file, a page whose lines aren't parsed yet.
+    e.setParsed(0);
+    e.pages.show(1_000, 1_050, 100_000);
+    expect(e.pending).toHaveLength(1);
+    e.pending
+      .splice(0)
+      .forEach((p) => p.resolve({ of: 'input', from: p.ask.from, lines: [], cut: [], total: 0 }));
+    await Promise.resolve();
+    await Promise.resolve();
+    e.setParsed(100_000);
+    e.tick(RETRY_MS);
+    expect(e.pending.map((p) => p.ask.from)).toContain(1_000);
+  });
+
+  it('never has more than IN_FLIGHT requests out, resets included', () => {
+    const e = fakeEngine(400_000);
+    e.pages.show(300_000, 300_070, 400_000);
+    for (let n = 0; n < 5; n += 1) e.pages.reset();
+    expect(e.pending).toHaveLength(IN_FLIGHT);
+  });
+
+  it("asks again for the new view once an older generation's replies come back", async () => {
+    const e = fakeEngine(1_000);
+    e.pages.show(0, 500, 1_000);
+    e.pages.reset();
+    expect(e.pending).toHaveLength(IN_FLIGHT);
+    await e.flush();
+    expect(e.pages.line(0)?.text).toBe(text(0));
   });
 
   it('keeps at most KEEP_BLOCKS blocks, the nearest the view', async () => {
