@@ -5,4 +5,4 @@
 'basic': patch
 ---
 
-On `@isoloop/*@0.3.0-next.3`, the latest 0.3 preview.
+On `@isoloop/*@0.3.0-next.3`.
