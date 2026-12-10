@@ -121,7 +121,19 @@ const median = (values: number[]): number => {
   return sorted[Math.floor(sorted.length / 2)] ?? 0;
 };
 
-export function describeEngineConformance(name: string, create: () => Engine): void {
+export interface ConformanceOptions {
+  /**
+   * The engine with output and groups in memory, capped at `maxBytes` of
+   * UTF-8 (decision 28), so the suite can pass the cap with a small file.
+   */
+  withMemoryCap: (maxBytes: number) => Engine;
+}
+
+export function describeEngineConformance(
+  name: string,
+  create: () => Engine,
+  { withMemoryCap }: ConformanceOptions,
+): void {
   describe(`Engine conformance: ${name}`, () => {
     describe('the hand-written file', () => {
       it('counts records, blanks and errors as the contract says', async () => {
@@ -239,6 +251,46 @@ export function describeEngineConformance(name: string, create: () => Engine): v
         expect(page.cut).toEqual([0]);
       });
 
+      it('parses lines longer than a 1 MB read and every line after them', async () => {
+        const lines = [
+          '{"n":0}',
+          `{"n":1,"pad":"${'x'.repeat(1_600_000)}"}`,
+          `{"n":2,"pad":"${'x'.repeat(2_300_000)}"}`,
+          '{"n":3}',
+        ];
+        const text = `${lines.join('\n')}\n`;
+        const engine = create();
+        await engine.open(fileOf('long-lines', text));
+        const run = await runToDone(engine);
+        expect(run.last.stats).toMatchObject({ records: 4, errors: 0 });
+        expect(run.last.checkpoint.offset).toBe(new TextEncoder().encode(text).length);
+        expect(run.last.progress.lines).toBe(4);
+        // A plan set after the parse builds its output from the file again.
+        engine.query({ map: ['n'] });
+        await runToDone(engine);
+        expect(await readAll(engine, 'output')).toEqual([
+          '{"n":0}',
+          '{"n":1}',
+          '{"n":2}',
+          '{"n":3}',
+        ]);
+      });
+
+      it('parses a line whose \\r\\n falls across a 1 MB read', async () => {
+        // The \r is the last byte of the first 1 MiB, the \n the first of the next.
+        const first = `{"pad":"${'x'.repeat((1 << 20) - 11)}"}`;
+        expect(first.length).toBe((1 << 20) - 1);
+        const text = `${first}\r\n{"ok":true}\r\n`;
+        const engine = create();
+        await engine.open(fileOf('crlf', text));
+        const run = await runToDone(engine);
+        expect(run.last.stats).toMatchObject({ records: 2, errors: 0 });
+        expect(run.last.checkpoint.offset).toBe(text.length);
+        expect(await engine.page({ of: 'input', from: 1, count: 1 })).toMatchObject({
+          lines: ['{"ok":true}'],
+        });
+      });
+
       it(`keeps a page under ${PAGE_MAX_CHARS} characters and gives at least one line`, async () => {
         const long = `{"msg":"${'y'.repeat(30_000)}"}`;
         const engine = create();
@@ -347,6 +399,61 @@ export function describeEngineConformance(name: string, create: () => Engine): v
           fields: { [pair]: 1, [a64]: 1, level: 3, service: 3 },
           other: { byLevel: 1, byService: 1, fields: 1 },
         } satisfies ParseStats);
+      });
+
+      describe('past the memory cap', () => {
+        // 50 records of 17 or 18 bytes, about 900 in all, against a cap of 200.
+        const ids = Array.from({ length: 50 }, (_, i) => `{"id":"id-${i}"}`);
+        const many = fileOf('many', `${ids.join('\n')}\n`);
+        const count = { count: { fn: 'count' as const } };
+
+        it.each<[string, QueryPlan]>([
+          ['every record', {}],
+          ['a map', { map: ['id'] }],
+          ['a group per record', { groupBy: ['id'], aggregate: count }],
+        ])('drops the output of %s and says why, while the rest goes on', async (_, over) => {
+          const engine = withMemoryCap(200);
+          engine.query(over);
+          await engine.open(many);
+          const run = await runToDone(engine);
+          expect(run.last.stats.records).toBe(50);
+          expect(await engine.page({ of: 'output', from: 0, count: 10 })).toEqual({
+            of: 'output',
+            from: 0,
+            lines: [],
+            cut: [],
+            total: 0,
+            unavailable: 'over_memory_cap',
+          });
+          expect(await readAll(engine, 'input')).toEqual(ids);
+
+          // A plan whose output fits starts it again, with no reason given.
+          engine.query({ filter: [{ field: 'id', eq: 'id-7' }] });
+          await runToDone(engine);
+          const page = await engine.page({ of: 'output', from: 0, count: 10 });
+          expect(page).toEqual({
+            of: 'output',
+            from: 0,
+            lines: ['{"id":"id-7"}'],
+            cut: [],
+            total: 1,
+          });
+          expect(page).not.toHaveProperty('unavailable');
+        });
+
+        it('keeps a count with no groupBy, which is one line', async () => {
+          const engine = withMemoryCap(200);
+          engine.query({ aggregate: count });
+          await engine.open(many);
+          await runToDone(engine);
+          expect(await engine.page({ of: 'output', from: 0, count: 10 })).toEqual({
+            of: 'output',
+            from: 0,
+            lines: ['{"count":50}'],
+            cut: [],
+            total: 1,
+          });
+        });
       });
 
       it('starts again on a second open', async () => {

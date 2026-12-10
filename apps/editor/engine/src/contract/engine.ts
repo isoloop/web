@@ -74,7 +74,17 @@ export interface ParseProgress {
    * the write-up (A9) sums it across crashes (decision 12).
    */
   reparsedBytes: number;
+  /**
+   * Set on `parse.progress` when the parse stopped and can't go on by
+   * itself: `open_elsewhere`, another tab holds a file the engine must open
+   * (decision 30). `Engine.parse` never sets it; it throws, and the engine
+   * remote publishes the code. Absent otherwise.
+   */
+  blocked?: ProgressBlocked;
 }
+
+/** Why a parse stopped: see {@link ParseProgress.blocked}. */
+export type ProgressBlocked = 'open_elsewhere';
 
 /**
  * Published on `parse.stats`: counts over the records parsed so far.
@@ -146,6 +156,14 @@ export interface PageRequest {
   count: number;
 }
 
+/**
+ * Why a page has no lines though the plan may have output:
+ * `over_memory_cap`, the output in memory passed the engine's cap and was
+ * dropped (decision 28). Stats, errors and input pages carry on; a new plan
+ * starts the output again. More reasons may come, such as a refused read.
+ */
+export type PageUnavailable = 'over_memory_cap';
+
 export interface Page {
   of: 'input' | 'output';
   from: number;
@@ -163,6 +181,8 @@ export interface Page {
    * until the parse is done, while the engine reads again below `from`.
    */
   total: number;
+  /** Set when the output can't be paged, with `lines` empty and `total` 0. Absent otherwise. */
+  unavailable?: PageUnavailable;
 }
 
 /**

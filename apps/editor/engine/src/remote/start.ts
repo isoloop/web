@@ -1,18 +1,420 @@
 // The engine remote's one piece of code, run on the main thread by `./Engine`
-// and in an isolate by `./Engine.isolate` (decision 7). For now (A1) it only
-// says it's up, with an empty `parse.progress`; the TypeScript engine (A3)
-// wires `file.opened`, `query`, `parse.*` and `results.page` to the
-// `Engine` contract here.
+// and in an isolate by `./Engine.isolate` (decision 7): the topics of
+// decision 10 wired to an `Engine`.
+//
+// - `file.opened`, `query` and `parse.checkpoint` are read from `earliest`,
+//   so a restarted engine gets the file, the plan and where it got to back
+//   from the bus and resumes there (decision 27). The checkpoint and the plan
+//   are subscribed to first: in an isolate one port delivers in order, so
+//   they arrive before the file. Before it opens a file, the engine reads
+//   the checkpoint on the bus with a `watch` (under the subscribe grant), so
+//   its first publish is never below it. A checkpoint that comes later
+//   anyway, ahead of the parse, opens the file again from it.
+// - The parse runs in slices of at most 10 ms, one engine call at a time,
+//   so a `results.page` request waits at most a slice (decision 26).
+// - Errors, progress, stats and the checkpoint go out together, at most
+//   every PUBLISH_EVERY_MS (sooner past ERRORS_PER_FLUSH errors), and once
+//   more when the parse is done.
+import {
+  CURRENT,
+  fileOpened,
+  parseCheckpoint,
+  parseErrors,
+  parseProgress,
+  parseStats,
+  query,
+  resultsPage,
+  type Progress,
+} from 'editor-contracts';
 import type { EditorBus } from 'editor-contracts/bus';
-import { parseProgress } from 'editor-contracts';
+import type {
+  Checkpoint,
+  Engine,
+  Page,
+  PageRequest,
+  ParseError,
+  ParseStep,
+} from '../contract/engine.ts';
+import type { QueryPlan } from '../contract/plan.ts';
+import {
+  createMemoryOutput,
+  createOpfsOutput,
+  type OutputDirectory,
+  type SyncHandle,
+} from '../ts/output.ts';
+import { createTsEngine } from '../ts/ts-engine.ts';
+
+/** How often progress, stats and the checkpoint go out during a parse. */
+export const PUBLISH_EVERY_MS = 100;
+/**
+ * How long the engine waits, once a file has arrived, for the first view of
+ * its watch on `parse.checkpoint` before it opens the file without it. A
+ * watch can be refused or fail to start, and `watch` has no error callback
+ * to say so.
+ */
+export const WATCH_WAIT_MS = 1_000;
+/** Most errors in one flush, so the bus never has 1,000 calls waiting (it refuses more). */
+const ERRORS_PER_FLUSH = 500;
+/** Where the output files go in OPFS, apart from the bus's `isoloop/` (decision 29). */
+const OUTPUT_DIR = ['editor', 'output'] as const;
+
+/** A `file.opened` record's value. */
+export type Opened = { id: string; name: string; size: number } & (
+  | { file: Blob }
+  | { path: string }
+);
+
+export interface StartOptions {
+  /** The engine to run. Default: the TypeScript engine, writing its output to OPFS where a worker can. */
+  createEngine?: () => Engine;
+  /** The bytes of a `file.opened` record. Default: its `file`, or its `path` in OPFS. */
+  readFile?: (opened: Opened) => Promise<Blob>;
+  /** How often progress, stats and the checkpoint go out during a parse. Default {@link PUBLISH_EVERY_MS}. */
+  publishEveryMs?: number;
+  /** How long to wait, once a file has arrived, for the checkpoint on the bus before opening without it. Default {@link WATCH_WAIT_MS}. */
+  watchWaitMs?: number;
+}
+
+const EMPTY_PROGRESS: Progress = { bytes: 0, lines: 0, ms: 0, reparsedBytes: 0 };
+
+/**
+ * Whether opening a file failed because another tab holds it (decision 30):
+ * `NoModificationAllowedError` on Chromium and Firefox, `InvalidStateError`
+ * on WebKit.
+ */
+const isOpenElsewhere = (e: unknown): boolean =>
+  e instanceof DOMException &&
+  (e.name === 'NoModificationAllowedError' || e.name === 'InvalidStateError');
+
+/** The OPFS directory for output, or undefined where a sync access handle can't be had. */
+async function outputDirectory(): Promise<FileSystemDirectoryHandle | undefined> {
+  const syncHandles =
+    typeof FileSystemFileHandle !== 'undefined' &&
+    'createSyncAccessHandle' in FileSystemFileHandle.prototype;
+  if (!syncHandles || typeof navigator === 'undefined' || !navigator.storage?.getDirectory)
+    return undefined;
+  try {
+    let dir = await navigator.storage.getDirectory();
+    for (const name of OUTPUT_DIR)
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one level at a time
+      dir = await dir.getDirectoryHandle(name, { create: true });
+    return dir;
+  } catch {
+    // No OPFS, as in WebKit's temporary sessions (decision 28): output stays in memory.
+    return undefined;
+  }
+}
+
+const isSyncHandle = (value: unknown): value is SyncHandle =>
+  typeof value === 'object' &&
+  value !== null &&
+  ['read', 'write', 'truncate', 'flush', 'close'].every(
+    (call) => typeof Reflect.get(value, call) === 'function',
+  );
+
+/** An OPFS directory as the output store uses it: `createSyncAccessHandle` is in workers only, and not in the DOM's types. */
+function syncDirectory(dir: FileSystemDirectoryHandle): OutputDirectory {
+  return {
+    async getFileHandle(name, options) {
+      const file = await dir.getFileHandle(name, options);
+      return {
+        async createSyncAccessHandle() {
+          const create: unknown = Reflect.get(file, 'createSyncAccessHandle');
+          if (typeof create !== 'function') throw new Error('no sync access handles here');
+          const handle: unknown = await Reflect.apply(create, file, []);
+          if (!isSyncHandle(handle)) throw new Error('not a sync access handle');
+          return handle;
+        },
+      };
+    },
+    removeEntry: (name) => dir.removeEntry(name),
+  };
+}
+
+/** The TypeScript engine, with output in OPFS from a worker and in memory elsewhere. */
+export function createDefaultEngine(): Engine {
+  const dir = outputDirectory();
+  return createTsEngine({
+    openOutput: async (id) => {
+      const found = await dir;
+      if (!found) return createMemoryOutput();
+      return createOpfsOutput(syncDirectory(found), `${encodeURIComponent(id)}.ndjson`);
+    },
+  });
+}
+
+/** A `file.opened` record's bytes: the dropped `File` itself, or the OPFS file at `path`. */
+export async function readOpenedFile(opened: Opened): Promise<Blob> {
+  if ('file' in opened) return opened.file;
+  const parts = opened.path.split('/').filter(Boolean);
+  const name = parts.pop();
+  if (!name) throw new Error(`no file at "${opened.path}"`);
+  let dir = await navigator.storage.getDirectory();
+  for (const part of parts)
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one level at a time
+    dir = await dir.getDirectoryHandle(part);
+  return (await dir.getFileHandle(name)).getFile();
+}
+
+const emptyPage = ({ of, from }: PageRequest): Page => ({ of, from, lines: [], cut: [], total: 0 });
 
 /**
  * Starts the engine on a bus.
  * @param bus The shell's kernel on the main thread, or `ctx.bus` in an isolate.
+ * @param options The engine and how files are read; the defaults are the app's.
  * @returns Stops it.
  */
-export function startEngine(bus: EditorBus): () => void {
-  // Keyless: the topic keeps its last record only.
-  void bus.publish(parseProgress, { bytes: 0, lines: 0, ms: 0, reparsedBytes: 0 });
-  return () => {};
+export function startEngine(bus: EditorBus, options: StartOptions = {}): () => void {
+  const engine = (options.createEngine ?? createDefaultEngine)();
+  const readFile = options.readFile ?? readOpenedFile;
+  const publishEveryMs = options.publishEveryMs ?? PUBLISH_EVERY_MS;
+  const watchWaitMs = options.watchWaitMs ?? WATCH_WAIT_MS;
+  let stopped = false;
+
+  // One engine call at a time, as the contract asks: parse slices, pages
+  // and plan changes queue here.
+  let queue: Promise<unknown> = Promise.resolve();
+  const run = <T>(call: () => T | Promise<T>): Promise<T> => {
+    const result = queue.then(call);
+    queue = result.catch(() => {});
+    return result;
+  };
+
+  let opened: Opened | undefined;
+  /** The engine has the file open and can page it. */
+  let ready = false;
+  /** Bumped on each open: a parse loop of an older one stops. */
+  let generation = 0;
+  let parsing = false;
+  /**
+   * A new plan asked for a parse while a loop ran: the loop may have just
+   * taken its last slice under the old plan, so it runs again when it ends.
+   */
+  let again = false;
+  /** The newest checkpoint of the open file: the engine's own, or one read from the bus. */
+  let at: Checkpoint | undefined;
+  /** The progress last published for the open file. */
+  let shown: Progress = EMPTY_PROGRESS;
+  /** The newest checkpoint read from the bus for each file id. */
+  const saved = new Map<string, Checkpoint>();
+  /**
+   * The watch on `parse.checkpoint` has given its first view. Until then the
+   * engine may parse (after the wait) but publishes no checkpoint short of
+   * the file's end: one could be below the checkpoint on the bus it hasn't
+   * seen. A restart meanwhile resumes from the older checkpoint.
+   */
+  let viewed = false;
+
+  /** Errors found since the last flush: they go out with the checkpoint past them. */
+  let held: ParseError[] = [];
+  let lastFlush = -Infinity;
+
+  /**
+   * Sends the held errors, then progress, stats and the checkpoint. The last
+   * errors and the state are handed to the bus in one go, with no await
+   * between, and a crash ends a worker between two tasks, so a restarted
+   * engine doesn't resume from a checkpoint older than an error on the bus.
+   * Past ERRORS_PER_FLUSH errors, the earlier ones go out first, a batch at
+   * a time, so the bus never has 1,000 calls waiting; a crash between two
+   * batches reports those errors again after the restart. Once the engine
+   * stops, or another file opens, the rest goes unsent.
+   */
+  const flush = async (step: ParseStep, current: () => boolean): Promise<void> => {
+    lastFlush = performance.now();
+    const errors = held;
+    held = [];
+    const publish = (some: ParseError[]): Promise<void>[] =>
+      some.map((error) => bus.publish(parseErrors, error));
+    let from = 0;
+    for (; errors.length - from > ERRORS_PER_FLUSH; from += ERRORS_PER_FLUSH) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- a batch at a time
+      await Promise.all(publish(errors.slice(from, from + ERRORS_PER_FLUSH)));
+      if (!current()) return;
+    }
+    await Promise.all([
+      ...publish(errors.slice(from)),
+      bus.publish(parseProgress, (shown = step.progress)),
+      bus.publish(parseStats, step.stats),
+      ...(viewed || step.done
+        ? [bus.publish(parseCheckpoint, step.checkpoint, { key: CURRENT })]
+        : []),
+    ]);
+  };
+
+  /**
+   * The parse of open number `mine` stopped on `e`. When another tab holds a
+   * file, the progress it had goes out again with `blocked`, and the engine
+   * waits for the next file; the page offers what to do (decision 30).
+   */
+  const stoppedBy = (e: unknown, mine: number): void => {
+    // A stop or a newer open since makes the error moot.
+    if (stopped || mine !== generation) return;
+    console.error(`The engine stopped on ${opened?.name ?? 'a file'}:`, e);
+    if (!isOpenElsewhere(e)) return;
+    ready = false;
+    void bus.publish(parseProgress, { ...shown, blocked: 'open_elsewhere' });
+  };
+
+  const loop = async (mine: number): Promise<void> => {
+    parsing = true;
+    const current = (): boolean => !stopped && mine === generation;
+    const canParse = (): boolean => current() && ready;
+    try {
+      // One slice, its publishes and a turn for the bus before the next:
+      // each waits on the last, so the awaits are in the loop.
+      /* oxlint-disable eslint/no-await-in-loop */
+      while (canParse()) {
+        // This slice sees every plan applied so far.
+        again = false;
+        const step = await run(() => engine.parse());
+        if (!current()) return;
+        at = step.checkpoint;
+        held.push(...step.errors);
+        if (
+          step.done ||
+          held.length >= ERRORS_PER_FLUSH ||
+          performance.now() - lastFlush >= publishEveryMs
+        )
+          await flush(step, current);
+        if (step.done) return;
+        // Lets the bus deliver: a request, a new plan or a new file.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      /* oxlint-enable eslint/no-await-in-loop */
+    } catch (e) {
+      stoppedBy(e, mine);
+    } finally {
+      if (mine === generation) {
+        parsing = false;
+        if (again) parseAgain();
+      }
+    }
+  };
+
+  function parseAgain(): void {
+    if (parsing) {
+      again = true;
+      return;
+    }
+    again = false;
+    if (ready && !stopped) void loop(generation);
+  }
+
+  /** Opens the current file, from its saved checkpoint when there is one. */
+  const open = (): void => {
+    const file = opened;
+    if (!file || stopped) return;
+    generation += 1;
+    const mine = generation;
+    ready = false;
+    parsing = false;
+    again = false;
+    held = [];
+    const from = saved.get(file.id);
+    shown = from ? { ...EMPTY_PROGRESS, bytes: from.offset, lines: from.line } : EMPTY_PROGRESS;
+    at = from;
+    void run(async () => {
+      if (mine !== generation) return;
+      const blob = await readFile(file);
+      // Another open or a stop may have come while the file was read.
+      if (mine !== generation || stopped) return;
+      await engine.open({ id: file.id, name: file.name, blob }, from);
+    })
+      .then(() => {
+        if (mine !== generation || stopped) return;
+        ready = true;
+        parseAgain();
+      })
+      .catch((e: unknown) => stoppedBy(e, mine));
+  };
+
+  /** Keeps the newest checkpoint seen for its file. */
+  const keep = (checkpoint: Checkpoint): void => {
+    const known = saved.get(checkpoint.id);
+    if (!known || checkpoint.offset > known.offset) saved.set(checkpoint.id, checkpoint);
+  };
+
+  /**
+   * The checkpoint on the bus is known: the watch's first view came, or it
+   * didn't within `watchWaitMs` of a file arriving. No file opens before, so
+   * the first publish is never below the checkpoint on the bus.
+   */
+  let primed = false;
+  /** The wait for the first view, from the first file on. */
+  let waiting: ReturnType<typeof setTimeout> | undefined;
+  const prime = (): void => {
+    if (primed || stopped) return;
+    primed = true;
+    clearTimeout(waiting);
+    open();
+  };
+
+  /** A checkpoint read from the bus: kept, and resumed from when it is ahead of the parse. */
+  const read = (checkpoint: Checkpoint): void => {
+    keep(checkpoint);
+    if (primed && opened?.id === checkpoint.id && checkpoint.offset > (at?.offset ?? 0)) open();
+  };
+
+  const offs = [
+    bus.watch(
+      parseCheckpoint,
+      (view) => {
+        viewed = true;
+        const checkpoint = view.get(CURRENT);
+        if (checkpoint) read(checkpoint);
+        prime();
+      },
+      { keys: [CURRENT] },
+    ),
+    bus.subscribe(
+      parseCheckpoint,
+      // One from before a restart, ahead of where the parse is: resume from it.
+      (record) => read(record.value),
+      { from: 'earliest' },
+    ),
+    bus.subscribe(
+      query,
+      (record) => {
+        const plan: QueryPlan = record.value;
+        void run(() => engine.query(plan))
+          .then(parseAgain)
+          .catch((e: unknown) => console.error('The engine refused a plan:', e));
+      },
+      { from: 'earliest' },
+    ),
+    bus.subscribe(
+      fileOpened,
+      (record) => {
+        opened = record.value;
+        if (primed) {
+          open();
+          return;
+        }
+        waiting ??= setTimeout(() => {
+          if (primed || stopped) return;
+          console.warn(
+            `The engine got no view of parse.checkpoint ${watchWaitMs} ms after a file; it opens the file without it.`,
+          );
+          prime();
+        }, watchWaitMs);
+      },
+      { from: 'earliest' },
+    ),
+    bus.respond(resultsPage, (request) =>
+      ready ? run(() => engine.page(request)).catch(() => emptyPage(request)) : emptyPage(request),
+    ),
+  ];
+
+  // Keyless: the topic keeps its last record only. Says the engine is up
+  // before any file; a restarted engine's first step then gives its
+  // checkpoint's progress again.
+  void bus.publish(parseProgress, EMPTY_PROGRESS);
+
+  return () => {
+    stopped = true;
+    clearTimeout(waiting);
+    generation += 1;
+    for (const off of offs) off();
+    void run(() => engine.close());
+  };
 }

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { IsolateManifest, KernelEvents } from '@isoloop/host';
+import { parseProgress, resultsPage } from 'editor-contracts';
 import type { EditorBus } from 'editor-contracts/bus';
 import { EDITOR_GRANTS, ENGINE_GRANTS } from 'editor-contracts/grants';
 import { describe, expect, it, vi } from 'vitest';
@@ -47,7 +48,8 @@ const hostLikeKernel = (opts: { failOnSpawn?: Failed; throwOnSpawn?: Error } = {
       listeners.add(fn);
       return () => listeners.delete(fn);
     },
-    publish: () => Promise.resolve(),
+    publish: vi.fn(() => Promise.resolve()),
+    subscribe: () => () => {},
     watch: () => () => {},
   };
   return { kernel, live, spawned, stopped, stopCalls, listeners, emit };
@@ -213,10 +215,24 @@ describe('the parts on the main thread', () => {
     startParts(kernel, ON_MAIN, surface, main.remotes, vi.fn());
     await main.settle();
     expect(spawned).toEqual([]);
-    expect(main.started).toEqual([
-      { part: 'engine', bus: kernel },
-      { part: 'editor', bus: kernel, surface },
+    expect(main.started.map(({ part, surface: el }) => ({ part, surface: el }))).toEqual([
+      { part: 'engine', surface: undefined },
+      { part: 'editor', surface },
     ]);
+    // Both get one bus over the kernel; its respond answers nothing yet (A7).
+    const [engine, editor] = main.started;
+    expect(engine?.bus).toBe(editor?.bus);
+    await engine?.bus.publish(parseProgress, { bytes: 0, lines: 0, ms: 0, reparsedBytes: 0 });
+    expect(kernel.publish).toHaveBeenCalledOnce();
+    expect(() =>
+      engine?.bus.respond(resultsPage, () => ({
+        of: 'input' as const,
+        from: 0,
+        lines: [],
+        cut: [],
+        total: 0,
+      }))(),
+    ).not.toThrow();
   });
 
   it('say which part didn’t load, so the shell can say why', async () => {
