@@ -21,6 +21,12 @@ const entries = entriesOf(
 const modes = modesFrom(new URLSearchParams(location.search));
 const kernel = createEditorKernel(entries);
 
+// E2E builds only (VITE_EDITOR_E2E=1, set by playwright.config.ts): the specs
+// open files and crash the engine through the kernel, until the page has its
+// own controls for both (tasks A6 and A7). Other builds drop this branch.
+if (import.meta.env.VITE_EDITOR_E2E === '1')
+  Object.assign(globalThis, { editorE2E: { kernel, topics: await import('editor-contracts') } });
+
 // Imported on first use, so a page with both remotes in isolates never
 // downloads Module Federation's runtime or Preact for the main thread.
 let remotes: Promise<MainThreadRemotes> | undefined;

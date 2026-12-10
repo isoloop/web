@@ -1,6 +1,6 @@
 # Editor engine
 
-The large-file editor's engine remote (M9, [plan](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-large-file-editor.md)). It holds the `Engine` contract, its conformance suite and a stub engine (task A2), and the remote: built with Rsbuild and `@module-federation/rsbuild-plugin` with an ES module entry (`pnpm build`), it exposes `./Engine` for the main thread and `./Engine.isolate`, a headless isolate (task A1). For now the remote only publishes an empty `parse.progress`; the TypeScript engine (A3) comes next. The shell that loads it is [`../shell`](../shell/).
+The large-file editor's engine remote (M9, [plan](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-large-file-editor.md)). It holds the `Engine` contract, its conformance suite and a stub engine (task A2), the TypeScript engine (task A3), and the remote: built with Rsbuild and `@module-federation/rsbuild-plugin` with an ES module entry (`pnpm build`), it exposes `./Engine` for the main thread and `./Engine.isolate`, a headless isolate (task A1). The remote runs the TypeScript engine on the editor's topics. The shell that loads it is [`../shell`](../shell/).
 
 ## The contract
 
@@ -28,10 +28,12 @@ The rules an engine must keep, in short:
 import { describeEngineConformance } from '../contract/conformance.ts';
 import { createMyEngine } from './my-engine.ts';
 
-describeEngineConformance('my engine', createMyEngine);
+describeEngineConformance('my engine', createMyEngine, {
+  withMemoryCap: (maxBytes) => createMyEngine({ memoryMaxBytes: maxBytes }),
+});
 ```
 
-It checks a hand-written file with every expected result written out ([`small.ts`](src/contract/fixtures/small.ts)), edge cases (an empty file, no final newline, a character split across a 1 MB read, pages over the size cap, bad arguments, the stats cap), and three generated files, 1 MB, 10 MB and a 1 MB "wide" one whose stats maps pass the cap before the crash: stats, errors, the input, thirteen plans' output, a plan set before the file and one changed mid-parse, page reads during the parse, slices near 10 ms, a restart from a checkpoint, and two crashes in a row.
+It checks a hand-written file with every expected result written out ([`small.ts`](src/contract/fixtures/small.ts)), edge cases (an empty file, no final newline, a character split across a 1 MB read, pages over the size cap, bad arguments, the stats cap), and three generated files, 1 MB, 10 MB and a 1 MB "wide" one whose stats maps pass the cap before the crash: stats, errors, the input, thirteen plans' output, a plan set before the file and one changed mid-parse, page reads during the parse, slices near 10 ms, a restart from a checkpoint, and two crashes in a row. `withMemoryCap` gives it an engine with a small memory cap, to check output and groups past it.
 
 ## The fixtures
 
@@ -43,13 +45,35 @@ After a deliberate change to the generator, the plans or the rules, write the fi
 pnpm fixtures:expected
 ```
 
+## The TypeScript engine
+
+[`src/ts/`](src/ts/) is the engine the remote runs. It passes the suite ([`ts-engine.test.ts`](src/ts/ts-engine.test.ts)).
+
+- It reads the file in 1 MB pieces with `slice().arrayBuffer()`, more than one for a line that ends past a piece, and keeps no line in memory: a line index holds where each line ends, 8 bytes a line, and an input page is read back from the file through it.
+- Each line is parsed once, with `JSON.parse`, which reads a record as the contract does: lone surrogates, `1e400` and duplicate keys included. Stats count keys through `Object.keys`, and the line's keys are read in the order written only for the record that takes `fields` past 256 keys, the one case where that order decides which are kept.
+- The output of a plan without an aggregate goes to OPFS, `editor/output/<file id>.ndjson`, through a sync access handle opened for each write or page and closed after it. Opening another file removes the last one's output file, unless another tab holds it: then the file stays, and the new file opens all the same (task A6 removes files left behind). Where there is no sync access handle (the main thread, or no OPFS, as in WebKit's temporary sessions) it stays in memory; whether the main thread should write OPFS another way is task A7's call. An aggregate's groups always stay in memory. Output in memory, or groups, past `MEMORY_MAX_BYTES` from `editor-contracts` (60 MiB of UTF-8, decision 28's "60 MB") are dropped: output pages are then empty, with a `total` of 0 and `unavailable: 'over_memory_cap'`, while stats, errors and input pages go on. A plan whose output fits again has it back.
+- A parse slice keeps time to write its output, from what the last writes took per line, but never more than half the slice, so a write that costs more than a slice whatever its size (opening a sync access handle can) still leaves half of each slice to parsing.
+- A new plan builds the output again from the first line, reading the parsed lines back from the file.
+- After `open(input, from)` it reads the file again from its start, rebuilding the line index and the output, and counts nothing below `from.line` a second time. `progress.reparsedBytes` is the bytes read again so far, up to `from.offset`.
+
+## On the bus
+
+[`src/remote/start.ts`](src/remote/start.ts) wires the engine to the topics, the same on the main thread and in an isolate:
+
+- `parse.checkpoint`, `query` and `file.opened` are read from `earliest`, in that order, so a restarted engine gets its checkpoint, the plan and the file back from the bus and resumes. An isolate's subscriptions share one port, which delivers in order. A checkpoint for the open file that arrives later, ahead of the parse, opens the file again from it; one for another file is dropped. A file published with `path` is read from OPFS. Before it opens a file, the engine reads the checkpoint on the bus with a `watch` on `parse.checkpoint`, so its first publish is never below it. If that first view hasn't come 1 s after a file arrives, the engine logs a warning and opens the file without it. That happens when the watch is refused, or when its code is slow or fails to load. Until a view comes the engine publishes no checkpoint short of the file's end, so the checkpoint on the bus never goes back. Progress and stats start from where it opened the file. A restart meanwhile resumes from the checkpoint already on the bus, or from the start when there is none, and reports the errors since then again. A view or checkpoint that arrives later, ahead of the parse, opens the file again from it.
+- It parses in slices of at most 10 ms, one engine call at a time, so a `results.page` request waits at most a slice.
+- `parse.errors`, then `parse.progress`, `parse.stats` and `parse.checkpoint` (key `current`) go out together, at most every 100 ms, sooner once 500 errors are waiting, and once more when the parse is done. Once the engine stops or another file opens, what's left of the old file's publishes goes unsent. The errors go out with the checkpoint past them, handed to the bus in one task, so an engine that crashes and resumes from the checkpoint on the bus reports none of them again. Past 500 errors in one slice, as in a plain-text log where every line is `invalid_json`, the earlier ones go out first, 500 at a time, so the bus never has 1,000 calls waiting; a crash between two of those batches reports their errors again. So `parse.errors` is at least once: a reader keeps one entry per line.
+- When another tab holds the output file (opening its sync access handle fails with `NoModificationAllowedError`, or `InvalidStateError` in WebKit), the engine stops parsing that file and publishes its last `parse.progress` again with `blocked: 'open_elsewhere'`, which the editor shows. It doesn't retry; a new `file.opened` starts over. Each open has a fresh id (`newFileId`), so two tabs never write the same output file themselves.
+- It answers `results.page` with `EditorBus.respond`. A request before a file is open gets an empty page.
+- At start it publishes an empty `parse.progress`, so the page knows the engine is up. A restarted engine does it too; its first step then publishes the checkpoint's progress again.
+
 ## The stub engine
 
-[`src/stub/`](src/stub/) is the plainest engine that passes the suite, so the suite is checked before the real engine exists. It keeps everything in memory and isn't for files past a few tens of MB.
+[`src/stub/`](src/stub/) is the plainest engine that passes the suite. It came first, so the suite was checked before the TypeScript engine existed. It keeps everything in memory and isn't for files past a few tens of MB.
 
 ## Scripts
 
 - `pnpm build`: the remote, in `dist/`
-- `pnpm test`: the suite against the stub, and the oracle against `expected.json`
+- `pnpm test`: the suite against the stub and the TypeScript engine, the engine's own tests, and the oracle against `expected.json`
 - `pnpm typecheck`
 - `pnpm fixtures:expected`: write `expected.json` again

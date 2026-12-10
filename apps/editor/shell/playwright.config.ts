@@ -22,7 +22,8 @@ export default defineConfig({
   reporter: process.env['CI'] ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: { baseURL: shell },
   webServer: {
-    command: 'pnpm build && pnpm preview',
+    // The E2E build exposes the kernel to the specs (src/main.tsx).
+    command: 'VITE_EDITOR_E2E=1 pnpm build && pnpm preview',
     timeout: 180_000,
     url: shell,
     reuseExistingServer: !process.env['CI'],

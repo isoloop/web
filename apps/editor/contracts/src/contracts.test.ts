@@ -13,6 +13,7 @@ import {
 import type { QueryPlan } from '../../engine/src/contract/plan.ts';
 import list, {
   fileOpened,
+  newFileId,
   parseCheckpoint,
   parseErrors,
   parseProgress,
@@ -101,6 +102,27 @@ describe('the editor topics', () => {
     expect(valid(resultsPage.schema, { of: 'input', from: 0, count: 1_000 })).toBe(true);
     expect(valid(resultsPage.schema, { of: 'input', from: 0, count: 1_001 })).toBe(false);
     expect(valid(resultsPage.schema, { of: 'input', from: 0, count: 0 })).toBe(false);
+  });
+
+  it('take a reason code, and only a known one, for a page with no lines and a stopped parse', () => {
+    const page = { of: 'output', from: 0, lines: [], cut: [], total: 0 };
+    const reply = resultsPage.reply;
+    if (!reply) throw new Error('results.page has no reply schema');
+    expect(valid(reply, page)).toBe(true);
+    expect(valid(reply, { ...page, unavailable: 'over_memory_cap' })).toBe(true);
+    expect(valid(reply, { ...page, unavailable: true })).toBe(false);
+    expect(valid(reply, { ...page, unavailable: 'gone' })).toBe(false);
+    const progress = { bytes: 0, lines: 0, ms: 0, reparsedBytes: 0 };
+    expect(valid(parseProgress.schema, progress)).toBe(true);
+    expect(valid(parseProgress.schema, { ...progress, blocked: 'open_elsewhere' })).toBe(true);
+    expect(valid(parseProgress.schema, { ...progress, blocked: 'busy' })).toBe(false);
+  });
+
+  it('give each open a fresh file id', () => {
+    const ids = new Set(Array.from({ length: 100 }, newFileId));
+    expect(ids.size).toBe(100);
+    for (const id of ids)
+      expect(valid(fileOpened.schema, { id, name: 'a', size: 0, path: 'p' })).toBe(true);
   });
 
   describe('cap the stats maps', () => {

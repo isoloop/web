@@ -17,9 +17,23 @@ const fileId = z.string().min(1);
 const opened = { id: fileId, name: z.string(), size: count };
 
 /**
+ * A fresh id for a `file.opened` record: every open gets its own, even of the
+ * same file, so two tabs never share the engine's output file or a
+ * checkpoint, and a checkpoint never resumes other bytes.
+ */
+export const newFileId = (): string => crypto.randomUUID();
+
+/**
+ * The most the editor keeps in memory where OPFS is missing, as UTF-8 bytes:
+ * 60 MiB, decision 28's "60 MB". The engine's output and groups use it.
+ */
+export const MEMORY_MAX_BYTES = 60 * 1024 * 1024;
+
+/**
  * A file to parse (decision 9): a dropped `File` as a handle, never its bytes,
  * or the OPFS path of a generated or kept one. Memory only, the last one: a
- * restarted engine reads it again from `earliest` (decision 27).
+ * restarted engine reads it again from `earliest` (decision 27). Its `id` is
+ * fresh for each open ({@link newFileId}).
  */
 export const fileOpened = topic('file.opened.v1', {
   // Strict, so a record with both `file` and `path`, or any other key, is refused.
@@ -59,6 +73,7 @@ export const parseProgress = topic('parse.progress.v1', {
     lines: count,
     ms: z.number().nonnegative(),
     reparsedBytes: count,
+    blocked: z.enum(['open_elsewhere']).exactOptional(),
   }),
   retention: { kind: 'last-n', n: 1 },
 });
@@ -115,7 +130,11 @@ export const parseStats = topic('parse.stats.v1', {
   retention: { kind: 'last-n', n: 1 },
 });
 
-/** Lines that aren't records, read with `subscribe` so none is skipped. */
+/**
+ * Lines that aren't records, read with `subscribe` so none is skipped. At
+ * least once: an engine that crashes while it sends a batch of errors sends
+ * the batch again after it restarts, so a reader keeps one entry per line.
+ */
 export const parseErrors = topic('parse.errors.v1', {
   schema: z.object({
     line: z.number().int().positive(),
@@ -141,6 +160,7 @@ export const resultsPage = topic('results.page.v1', {
     lines: z.array(z.string()),
     cut: z.array(count),
     total: count,
+    unavailable: z.enum(['over_memory_cap']).exactOptional(),
   }),
   retention: { kind: 'last-n', n: 64 },
 });
