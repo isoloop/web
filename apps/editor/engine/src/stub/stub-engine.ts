@@ -8,6 +8,8 @@ import {
   MAX_SLICE_MS,
   PAGE_MAX_CHARS,
   PAGE_MAX_LINES,
+  STATS_MAX_KEY_LENGTH,
+  STATS_MAX_KEYS,
   type Checkpoint,
   type Engine,
   type EngineInput,
@@ -26,6 +28,7 @@ import {
   project,
   type QueryPlan,
 } from '../contract/plan.ts';
+import { keysInOrder } from '../contract/source.ts';
 
 const PIECE_BYTES = 1 << 20;
 const NEWLINE = 0x0a;
@@ -46,10 +49,22 @@ const emptyStats = (): ParseStats => ({
   byLevel: {},
   byService: {},
   fields: {},
+  other: { byLevel: 0, byService: 0, fields: 0 },
 });
 
-const bump = (counts: Record<string, number>, key: string): void => {
-  counts[key] = (counts[key] ?? 0) + 1;
+/** Counts `key` in `stats[map]` while the map has room or already has it, else in `stats.other`. */
+const bump = (stats: ParseStats, map: 'byLevel' | 'byService' | 'fields', key: string): void => {
+  const counts = stats[map];
+  if (Object.hasOwn(counts, key)) counts[key] = (counts[key] ?? 0) + 1;
+  // A new key as an own property: `counts[key] = 1` would set the prototype for "__proto__".
+  else if (Object.keys(counts).length < STATS_MAX_KEYS && key.length <= STATS_MAX_KEY_LENGTH)
+    Object.defineProperty(counts, key, {
+      value: 1,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  else stats.other[map] += 1;
 };
 
 export function createStubEngine(): Engine {
@@ -119,9 +134,10 @@ export function createStubEngine(): Engine {
     records.push({ raw: text, value: record });
     if (quiet) return;
     stats.records += 1;
-    if (typeof record['level'] === 'string') bump(stats.byLevel, record['level']);
-    if (typeof record['service'] === 'string') bump(stats.byService, record['service']);
-    for (const key of Object.keys(record)) bump(stats.fields, key);
+    if (typeof record['level'] === 'string') bump(stats, 'byLevel', record['level']);
+    if (typeof record['service'] === 'string') bump(stats, 'byService', record['service']);
+    // In the order written: Object.keys puts integer-like keys first.
+    for (const key of keysInOrder(text)) bump(stats, 'fields', key);
   };
 
   const readPiece = async (file: EngineInput): Promise<void> => {
