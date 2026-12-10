@@ -3,47 +3,27 @@
 // and asks the engine for their pages with `request` on `results.page` as
 // you scroll. The same on the main thread and in an isolate: it reads only
 // `scrollTop`, from the `scroll` event, and measures nothing (geometry.ts).
-// Past the height cap it holds the line at its top while the file grows
-// (scroll.ts), and moves the scroll offset with `scrollPort`, which each
-// entry supplies, since an isolate can't set `scrollTop`.
-// During a parse the list grows as `parse.progress` counts lines, and the
-// engine answers between its 10 ms slices (decision 26), so scrolling waits
-// on no parse. Which file the pages are of comes from the progress's `id`
-// (lines.ts, decision 85).
+// The scroll range follows the file's bytes and is set once per file, so an
+// offset shows the same line however far the parse has got, and the viewer
+// never moves the scroll offset (lines.ts, decision 86). Each file gets a new
+// viewport, at its top (decision 87). During a parse the engine answers
+// between its 10 ms slices (decision 26), so scrolling waits on no parse.
 import type { Progress } from 'editor-contracts';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { follow, NO_LINES, type Lines } from './lines.ts';
-import { viewFrom } from './geometry.ts';
+import { viewAt } from './geometry.ts';
+import { follow, isDone, NO_LINES, roomOf, topLine, type Lines } from './lines.ts';
 import { createPages, type RequestPage } from './pages.ts';
-import { correction, rebase, scrolled, START, type Scroll } from './scroll.ts';
-
-/** Where to scroll the viewport to, and how. */
-export interface ScrollAsk {
-  /** The scrolling element. */
-  port: HTMLElement;
-  /** A 1 px element placed at `top`, at the current horizontal offset. */
-  mark: HTMLElement;
-  /** The scroll offset wanted. */
-  top: number;
-  /** The scroll offset now. */
-  from: number;
-}
-
-/** Scrolls the viewport: `scrollTop` on the main thread, the host's `scrollIntoView` on the mark in an isolate. */
-export type ScrollPort = (ask: ScrollAsk) => void;
+import { START, type Scroll } from './scroll.ts';
 
 export type InputViewerProps = {
   /** The engine's newest `parse.progress`, or `undefined` before it has one. */
   progress: Progress | undefined;
   request: RequestPage;
-  scrollPort: ScrollPort;
 };
 
-export function InputViewer({ progress, request, scrollPort }: InputViewerProps) {
+export function InputViewer({ progress, request }: InputViewerProps) {
   const [, redraw] = useState(0);
   const [scroll, setScroll] = useState<Scroll>(START);
-  const port = useRef<HTMLDivElement>(null);
-  const mark = useRef<HTMLDivElement>(null);
   const pages = useMemo(
     () => createPages({ of: 'input', request, onChange: () => redraw((n) => n + 1) }),
     [request],
@@ -55,7 +35,7 @@ export function InputViewer({ progress, request, scrollPort }: InputViewerProps)
     const next = follow(seen.current, progress);
     if (next.drop) {
       pages.reset();
-      setScroll((s) => rebase(s, next.lines.count));
+      setScroll(START);
     }
     if (next.lines !== seen.current) {
       seen.current = next.lines;
@@ -63,21 +43,24 @@ export function InputViewer({ progress, request, scrollPort }: InputViewerProps)
     }
   }, [progress, pages]);
   const total = lines.count;
-  const totalNow = useRef(0);
-  totalNow.current = total;
-  const view = viewFrom(scroll.virtual, scroll.top, total);
-  // The page's offset for the line at the top, when the total moved it.
-  const want = correction(scroll, total);
-  useEffect(() => {
-    if (want === undefined || !port.current || !mark.current) return;
-    setScroll((s) => ({ ...s, pending: want }));
-    scrollPort({ port: port.current, mark: mark.current, top: want, from: scroll.top });
-  }, [want]);
-  useEffect(() => pages.show(view.first, view.end, total), [pages, view.first, view.end, total]);
+  const top = topLine(lines, scroll.top);
+  const placed = viewAt(top, scroll.top);
+  // Empty rows past the lines parsed so far only while the parse runs.
+  const view = isDone(lines) ? { ...placed, end: Math.min(placed.end, total) } : placed;
+  const asked = Math.min(view.end, total);
+  // How far down the range the parsed lines reach, for the E2E.
+  const parsedBytes = lines.marks.at(-1)?.bytes ?? 0;
+  const parsedPx = lines.size ? Math.floor((roomOf(lines) * parsedBytes) / lines.size) : 0;
+  useEffect(() => pages.show(view.first, asked, total), [pages, view.first, asked, total]);
 
   const rows = [];
   for (let i = view.first; i < view.end; i += 1) {
     const line = pages.line(i);
+    // Past the lines parsed so far: an empty row, with no number.
+    if (i >= total) {
+      rows.push(<div class="viewer-row" key={i} data-unparsed="" />);
+      continue;
+    }
     rows.push(
       <div class="viewer-row" key={i} data-line={i + 1} data-pending={line ? undefined : ''}>
         <span class="viewer-num">{i + 1}</span>
@@ -94,6 +77,10 @@ export function InputViewer({ progress, request, scrollPort }: InputViewerProps)
       data-file={lines.id}
       data-total={total}
       data-first={view.first}
+      data-top-line={view.shown + 1}
+      data-scroll-top={scroll.top}
+      data-height={lines.heightPx ?? 0}
+      data-parsed-px={parsedPx}
       data-page-replies={reads.replies}
       data-page-failed={reads.failed}
       data-page-max-bytes={reads.maxBytes}
@@ -110,23 +97,19 @@ export function InputViewer({ progress, request, scrollPort }: InputViewerProps)
       </div>
       <div
         class="viewer-port"
+        key={lines.id ?? ''}
         tabIndex={0}
         role="region"
         aria-label="Input lines"
-        ref={port}
         onScroll={(e) => {
           const { scrollTop, scrollLeft } = e.currentTarget;
-          setScroll((s) => scrolled(s, scrollTop, scrollLeft, totalNow.current));
+          setScroll({ top: scrollTop, left: scrollLeft });
         }}
       >
-        <div
-          class="viewer-mark"
-          ref={mark}
-          style={{ top: `${want ?? scroll.top}px`, left: `${scroll.left}px` }}
-        />
-        <div style={{ height: `${view.heightPx}px` }} />
-        <div class="viewer-rows" style={{ top: `${view.topPx}px` }}>
-          {rows}
+        <div class="viewer-content" style={{ height: `${lines.heightPx ?? 0}px` }}>
+          <div class="viewer-rows" style={{ top: `${view.topPx}px` }}>
+            {rows}
+          </div>
         </div>
       </div>
     </section>

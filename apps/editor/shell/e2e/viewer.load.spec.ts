@@ -5,7 +5,7 @@
 // the bench run (A9), not from here. Runs in the `-load` projects, one test
 // at a time.
 import { expect, test } from './fixtures.ts';
-import { openBigFile, scrollTo, total } from './viewer-file.ts';
+import { openBigFile, port, total, viewer } from './viewer-file.ts';
 
 /** The median's budget, scaled by PERF_BUDGET_SCALE on CI runners. */
 const SCROLL_BUDGET_MS = 250;
@@ -40,9 +40,29 @@ for (const editor of ['isolate', 'main'] as const) {
       // oxlint-disable-next-line no-await-in-loop
       const lines = await total(page);
       if (lines >= file.lines) break;
+      // oxlint-disable-next-line no-await-in-loop
+      const parsedPx = Number(await viewer(page).getAttribute('data-parsed-px'));
       const t0 = Date.now();
       // oxlint-disable-next-line no-await-in-loop
-      await scrollTo(page, Math.max(1, Math.floor(lines * next())));
+      await port(page).evaluate(
+        (el, top) => {
+          el.scrollTop = top;
+        },
+        Math.floor(parsedPx * 0.95 * next()),
+      );
+      // The row at the top shows its line's own text.
+      // oxlint-disable-next-line no-await-in-loop
+      await expect
+        .poll(
+          () =>
+            viewer(page).evaluate((el) => {
+              const line = el.getAttribute('data-top-line');
+              const text = el.querySelector(`.viewer-row[data-line="${line}"] .viewer-text`);
+              return text?.textContent?.startsWith(`{"n":${line},`) === true;
+            }),
+          { intervals: [5], timeout: 15_000 },
+        )
+        .toBe(true);
       times.push(Date.now() - t0);
     }
     const mid = median(times);

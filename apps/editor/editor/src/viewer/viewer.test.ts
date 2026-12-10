@@ -1,19 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  MAX_SCROLL_PX,
-  OVERSCAN,
-  ROW_PX,
-  VIEW_PX,
-  VIEW_ROWS,
-  isScaled,
-  scrollTopFor,
-  toScroll,
-  toVirtual,
-  viewAt,
-  viewFrom,
-} from './geometry.ts';
-import { correction, rebase, scrolled, START, type Scroll } from './scroll.ts';
-import { follow, NO_LINES, type Lines } from './lines.ts';
+import { MAX_SCROLL_PX, OVERSCAN, ROW_PX, VIEW_PX, VIEW_ROWS, viewAt } from './geometry.ts';
+import { follow, heightFor, NO_LINES, roomOf, topLine, type Lines } from './lines.ts';
 import {
   BLOCK_LINES,
   IN_FLIGHT,
@@ -27,116 +14,122 @@ import {
 import { busSize } from './size.ts';
 
 describe('viewAt', () => {
-  it('places line n at n rows down below the cap', () => {
-    const v = viewAt(100 * ROW_PX, 1_000);
-    expect(v.heightPx).toBe(1_000 * ROW_PX);
+  it('puts the top line at the viewport top, part-scrolled rows included', () => {
+    const v = viewAt(100.25, 2_005);
+    expect(v.shown).toBe(100);
     expect(v.first).toBe(100 - OVERSCAN);
     expect(v.end).toBe(100 + VIEW_ROWS + 1 + OVERSCAN);
-    expect(v.topPx).toBe(v.first * ROW_PX);
+    expect(v.topPx + (v.shown - v.first) * ROW_PX + 0.25 * ROW_PX).toBeCloseTo(2_005, 6);
   });
 
-  it('keeps a part-scrolled row in line with the scroll offset', () => {
-    const v = viewAt(100 * ROW_PX + 7, 1_000);
-    expect(v.topPx + OVERSCAN * ROW_PX).toBe(100 * ROW_PX);
-  });
-
-  it('renders nothing with no lines, and everything for a short file', () => {
-    expect(viewAt(0, 0)).toEqual({ heightPx: 0, first: 0, end: 0, topPx: 0 });
-    const v = viewAt(500, 10);
-    expect([v.first, v.end, v.topPx]).toEqual([0, 10, 0]);
-  });
-
-  it('caps the height for a million lines and still reaches both ends', () => {
-    const total = 1_000_000;
-    expect(viewAt(0, total).heightPx).toBe(MAX_SCROLL_PX);
-    expect(viewAt(0, total).first).toBe(0);
-    const bottom = viewAt(MAX_SCROLL_PX, total);
-    expect(bottom.end).toBe(total);
-    // The last line's bottom meets the viewport's bottom.
-    const shownFirst = bottom.first + OVERSCAN;
-    expect(shownFirst).toBe(total - VIEW_ROWS);
-    const lastBottom = bottom.topPx + (total - bottom.first) * ROW_PX;
-    expect(lastBottom).toBeCloseTo(MAX_SCROLL_PX, 6);
-  });
-
-  it('maps a line to a scroll offset and back, scaled or not', () => {
-    for (const total of [5_000, 2_000_000]) {
-      for (const line of [0, 1, 1_234, total - VIEW_ROWS]) {
-        const v = viewAt(scrollTopFor(line, total), total);
-        expect(Math.min(v.first + OVERSCAN, line)).toBe(line);
-      }
-    }
-  });
-
-  it('clamps offsets past either end', () => {
-    expect(viewAt(-50, 100).first).toBe(0);
-    expect(viewAt(1e9, 100).end).toBe(100);
-    expect(viewAt(1e9, 100).topPx).toBeLessThanOrEqual(100 * ROW_PX - VIEW_PX + VIEW_PX);
+  it('starts at line 0 at the top', () => {
+    expect(viewAt(0, 0)).toMatchObject({ first: 0, shown: 0, topPx: 0 });
   });
 });
 
-/** The 1-based line at the top of the view. */
-const topLine = (s: Scroll, total: number): number =>
-  viewFrom(s.virtual, s.top, total).first + OVERSCAN + 1;
-/** The page doing what the viewer asks: scrolls, and its `scroll` event comes back. */
-const settle = (s: Scroll, total: number): Scroll => {
-  const want = correction(s, total);
-  return want === undefined ? s : scrolled({ ...s, pending: want }, want, s.left, total);
-};
+/** A progress record of the file `id`, `size` bytes, at `bytes` and `lines`. */
+const record = (id: string | undefined, size: number, bytes: number, lines: number) => ({
+  ...(id === undefined ? {} : { id, size }),
+  bytes,
+  lines,
+  ms: 0,
+  reparsedBytes: 0,
+});
 
-describe('the line at the top while a file grows past the cap', () => {
-  it('stays on its line as the total crosses the cap and grows on, before and after the page scrolls', () => {
-    const totals = [60_000, 300_000, 400_000, 400_001, 650_000, 1_126_035];
-    // Scrolled to line 50,000 with 60,000 lines parsed.
-    let s = scrolled(START, scrollTopFor(49_999, totals[0] ?? 0), 0, totals[0] ?? 0);
-    expect(topLine(s, 60_000)).toBe(50_000);
-    for (const total of totals) {
-      // The rows are drawn from the held line even before the page scrolls.
-      expect(topLine(s, total)).toBe(50_000);
-      s = settle(s, total);
-      expect(topLine(s, total)).toBe(50_000);
-      expect(Math.abs(s.top - toScroll(s.virtual, total))).toBeLessThan(1);
+/** Feeds records in order. */
+const feed = (pairs: [bytes: number, lines: number][], size: number, id = 'a'): Lines =>
+  pairs.reduce((had, [b, n]) => follow(had, record(id, size, b, n)).lines, NO_LINES);
+
+/** A file of `total` lines of `perLine` bytes, parsed to `parsed` lines. */
+const uniform = (total: number, perLine: number, steps: number[]): Lines =>
+  feed(
+    steps.map((n) => [n * perLine, n]),
+    total * perLine,
+  );
+
+describe('the scroll range follows bytes (decision 86)', () => {
+  const SIZE_LINES = 1_126_035;
+  const PER = 186;
+  const SIZE = SIZE_LINES * PER;
+
+  it('sets the height once, from the first record past byte 0', () => {
+    const a = uniform(SIZE_LINES, PER, [60_000]);
+    expect(a.heightPx).toBe(heightFor(SIZE, 60_000 * PER, 60_000));
+    expect(a.heightPx).toBe(MAX_SCROLL_PX);
+    // Later records, at another rate, leave it.
+    const b = follow(a, record('a', SIZE, 70_000 * PER, 90_000)).lines;
+    expect(b.heightPx).toBe(a.heightPx);
+    // A small file's height is its lines.
+    expect(uniform(100, 50, [100]).heightPx).toBe(100 * ROW_PX);
+  });
+
+  it('shows the same line at an offset under a mark however far the parse gets', () => {
+    const steps = [60_000, 120_000, 300_000, 400_000, 400_001, 650_000, 900_000, SIZE_LINES];
+    let had = uniform(SIZE_LINES, PER, steps.slice(0, 1));
+    const offsets = [0, 1, 123_456, 400_000];
+    const first = offsets.map((o) => topLine(had, o));
+    for (const n of steps.slice(1)) {
+      had = follow(had, record('a', SIZE, n * PER, n)).lines;
+      expect(offsets.map((o) => topLine(had, o))).toEqual(first);
     }
-    expect(isScaled(1_126_035)).toBe(true);
-    // The page's offset went up as the scale grew; the line didn't move.
-    expect(s.top).toBeLessThan(scrollTopFor(49_999, 60_000));
   });
 
-  it('places the rows where the viewport is before the page scrolls', () => {
-    const s = scrolled(START, scrollTopFor(99_999, 460_000), 0, 460_000);
-    const v = viewFrom(s.virtual, s.top, 1_126_035);
-    // The top line's row is at the viewport's top, whatever the offset.
-    expect(v.topPx + OVERSCAN * ROW_PX).toBeCloseTo(s.top - (s.virtual % ROW_PX), 6);
+  it('goes only down the file, and reaches every line once parsed', () => {
+    // Uneven lines: a stretch of 10 KB lines between short ones.
+    const pairs: [number, number][] = [];
+    let b = 0;
+    let n = 0;
+    for (let step = 0; step < 300; step += 1) {
+      const per = step >= 100 && step < 120 ? 10_000 : 150;
+      b += per * 100;
+      n += 100;
+      pairs.push([b, n]);
+    }
+    const had = feed(pairs, b);
+    const room = roomOf(had);
+    let last = -1;
+    let reached = 0;
+    for (let px = 0; px <= room; px += 1) {
+      const t = topLine(had, px);
+      if (t < last) throw new Error(`went back at ${px}: ${last} to ${t}`);
+      // Each line comes to the top, or into the last screen.
+      if (Math.floor(t) > reached + 1 && reached < n - VIEW_ROWS)
+        throw new Error(`skipped line ${reached + 1} at ${px}`);
+      reached = Math.max(reached, Math.floor(t));
+      last = t;
+    }
+    expect(topLine(had, room)).toBe(n - VIEW_ROWS);
   });
 
-  it('takes the line a user scroll shows, scaled or not', () => {
-    const total = 1_126_035;
-    const s = scrolled(START, 0, 0, total);
-    const down = scrolled(s, 4_000_000, 0, total);
-    expect(down.virtual).toBeCloseTo(toVirtual(4_000_000, total), 6);
-    // An event far from the offset asked for is the user's.
-    const asked: Scroll = { ...down, pending: 100 };
-    expect(scrolled(asked, 5_000_000, 0, total).virtual).toBeCloseTo(
-      toVirtual(5_000_000, total),
-      6,
-    );
-    // Below the cap an offset is its line.
-    expect(scrolled(START, 2_000, 0, 1_000).virtual).toBe(2_000);
+  it('with one mark at the end, is the linear scale', () => {
+    const total = 5_000;
+    const had = uniform(total, 80, [total]);
+    const room = total * ROW_PX - VIEW_PX;
+    for (const px of [0, 20, 12_340, room / 2, room]) {
+      expect(topLine(had, px)).toBeCloseTo((px / room) * (total - VIEW_ROWS), 6);
+    }
   });
 
-  it('asks for no scroll below the cap, or once the page is there', () => {
-    const s = scrolled(START, 12_340, 0, 100_000);
-    expect(correction(s, 100_000)).toBeUndefined();
-    expect(correction(s, 200_000)).toBeUndefined();
+  it('moves a wheel notch a bounded number of lines while the file grows', () => {
+    // As the verifier's probe: line 200,000 at the top, then the parse goes on.
+    const had = uniform(SIZE_LINES, PER, [60_000, 500_000]);
+    const room = roomOf(had);
+    const top = (200_000 / SIZE_LINES) * room;
+    const before = topLine(had, top);
+    const grown = follow(had, record('a', SIZE, 520_000 * PER, 520_000)).lines;
+    // Lines a notch of 120 px moves, at most: the range's lines per pixel, with room to spare.
+    const bound = Math.ceil((120 * SIZE_LINES) / room) + 2;
+    expect(Math.abs(topLine(grown, top + 120) - before)).toBeLessThan(bound);
+    expect(Math.abs(topLine(grown, top - 120) - before)).toBeLessThan(bound);
+    expect(topLine(grown, top + 120) / 1).toBeLessThan(200_100);
   });
 
-  it('takes the line the offset shows for another file', () => {
-    const s: Scroll = { top: 3_000_000, left: 5, virtual: 123 };
-    expect(rebase(s, 1_000_000)).toEqual({
-      top: 3_000_000,
-      left: 5,
-      virtual: toVirtual(3_000_000, 1_000_000),
-    });
+  it('runs on at the rate so far past the last mark, over rows not parsed yet', () => {
+    const had = uniform(SIZE_LINES, PER, [100_000]);
+    const room = roomOf(had);
+    const t = topLine(had, room / 2);
+    expect(t).toBeGreaterThan(100_000);
+    expect(t).toBeCloseTo(SIZE_LINES / 2 - VIEW_ROWS * (100_000 / SIZE_LINES), -2);
   });
 });
 
@@ -385,50 +378,41 @@ describe('createPages', () => {
   });
 });
 
-const progress = (id: string | undefined, lines: number) => ({
-  ...(id === undefined ? {} : { id }),
-  bytes: lines * 100,
-  lines,
-  ms: 0,
-  reparsedBytes: 0,
-});
-
 describe('follow', () => {
   it('changes nothing for a record with no id, or none at all', () => {
-    const had: Lines = { id: 'a', count: 500 };
+    const had = uniform(5_000, 50, [500]);
     expect(follow(had, undefined)).toEqual({ lines: had, drop: false });
-    expect(follow(had, progress(undefined, 0))).toEqual({ lines: had, drop: false });
-    expect(follow(NO_LINES, progress(undefined, 0))).toEqual({ lines: NO_LINES, drop: false });
+    expect(follow(had, record(undefined, 0, 0, 0))).toEqual({ lines: had, drop: false });
+    expect(follow(NO_LINES, record(undefined, 0, 0, 0))).toEqual({ lines: NO_LINES, drop: false });
   });
 
-  it('keeps the pages and never shortens the list while the id stays the same', () => {
-    const had: Lines = { id: 'a', count: 500 };
+  it('keeps its marks and never shortens the list while the id stays the same', () => {
+    const had = uniform(5_000, 50, [500]);
     // A restarted engine resuming from a checkpoint below what it had shown.
-    expect(follow(had, progress('a', 300))).toEqual({ lines: had, drop: false });
-    expect(follow(had, progress('a', 800))).toEqual({
-      lines: { id: 'a', count: 800 },
-      drop: false,
-    });
+    expect(follow(had, record('a', 250_000, 300 * 50, 300))).toEqual({ lines: had, drop: false });
+    const on = follow(had, record('a', 250_000, 800 * 50, 800)).lines;
+    expect(on.count).toBe(800);
+    expect(on.marks.map((m) => [m.bytes, m.lines])).toEqual([
+      [0, 0],
+      [25_000, 500],
+      [40_000, 800],
+    ]);
   });
 
-  it('drops the pages on a new id and takes its count, at or above the last, or 0', () => {
-    const had: Lines = { id: 'a', count: 500 };
-    expect(follow(had, progress('b', 900))).toEqual({ lines: { id: 'b', count: 900 }, drop: true });
-    expect(follow(had, progress('b', 500))).toEqual({ lines: { id: 'b', count: 500 }, drop: true });
-    expect(follow(had, progress('b', 0))).toEqual({ lines: { id: 'b', count: 0 }, drop: true });
-    expect(follow(NO_LINES, progress('a', 10))).toEqual({
-      lines: { id: 'a', count: 10 },
-      drop: true,
-    });
-  });
-
-  it("with a reset, a new file never shows the last one's lines", async () => {
-    const e = fakeEngine(1_000);
-    e.pages.show(0, 10, 1_000);
-    await e.flush();
-    expect(e.pages.line(0)?.text).toBe(text(0));
-    const next = follow({ id: 'a', count: 1_000 }, progress('b', 1_000));
-    if (next.drop) e.pages.reset();
-    expect(e.pages.line(0)).toBeUndefined();
+  it('starts again on a new id, at or above the last count, or empty', () => {
+    const had = uniform(5_000, 50, [500]);
+    for (const [size, bytes, lines] of [
+      [50_000, 50_000, 1_000],
+      [25_000, 25_000, 500],
+      [0, 0, 0],
+    ] as const) {
+      const next = follow(had, record('b', size, bytes, lines));
+      expect(next.drop).toBe(true);
+      expect(next.lines.id).toBe('b');
+      expect(next.lines.count).toBe(lines);
+      expect(next.lines.marks.length).toBe(bytes > 0 ? 2 : 1);
+    }
+    // An empty file has no range.
+    expect(follow(had, record('b', 0, 0, 0)).lines.heightPx).toBeUndefined();
   });
 });

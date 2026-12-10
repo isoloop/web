@@ -201,8 +201,16 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
   let shown: Progress = EMPTY_PROGRESS;
   /** The id of the file open now, which each progress record carries. */
   let openId: string | undefined;
+  /**
+   * The size of the file open now, in bytes, once it's read: the blob's own,
+   * not `file.opened`'s, which a publisher writes (decision 86). Records
+   * carry it next to `id`, so the viewer sizes its scroll range by bytes.
+   */
+  let openSize: number | undefined;
   const withId = (progress: Progress): Progress =>
-    openId === undefined ? progress : { ...progress, id: openId };
+    openId === undefined
+      ? progress
+      : { ...progress, id: openId, ...(openSize === undefined ? {} : { size: openSize }) };
   /** The newest checkpoint read from the bus for each file id. */
   const saved = new Map<string, Checkpoint>();
   /**
@@ -320,6 +328,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     held = [];
     const from = saved.get(file.id);
     openId = file.id;
+    openSize = undefined;
     shown = withId(
       from ? { ...EMPTY_PROGRESS, bytes: from.offset, lines: from.line } : EMPTY_PROGRESS,
     );
@@ -329,6 +338,8 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
       const blob = await readFile(file);
       // Another open or a stop may have come while the file was read.
       if (mine !== generation || stopped) return;
+      openSize = blob.size;
+      shown = withId(shown);
       await engine.open({ id: file.id, name: file.name, blob }, from);
     })
       .then(() => {

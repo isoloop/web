@@ -67,7 +67,10 @@ describe('the editor topics', () => {
     expectTypeOf<OutputOf<typeof query>>().toExtend<QueryPlan>();
     expectTypeOf<QueryPlan>().toExtend<OutputOf<typeof query>>();
     // The bus adds the open file's id (decision 85); the rest is the contract's.
-    expectTypeOf<Omit<OutputOf<typeof parseProgress>, 'id'>>().toEqualTypeOf<ParseProgress>();
+    expectTypeOf<
+      Omit<OutputOf<typeof parseProgress>, 'id' | 'size'>
+    >().toEqualTypeOf<ParseProgress>();
+    expectTypeOf<OutputOf<typeof parseProgress>['size']>().toEqualTypeOf<number | undefined>();
     expectTypeOf<OutputOf<typeof parseProgress>['id']>().toEqualTypeOf<string | undefined>();
     expectTypeOf<OutputOf<typeof parseStats>>().toEqualTypeOf<ParseStats>();
     expectTypeOf<OutputOf<typeof parseErrors>>().toEqualTypeOf<ParseError>();
@@ -120,6 +123,8 @@ describe('the editor topics', () => {
     expect(valid(parseProgress.schema, { ...progress, blocked: 'busy' })).toBe(false);
     expect(valid(parseProgress.schema, { ...progress, id: newFileId() })).toBe(true);
     expect(valid(parseProgress.schema, { ...progress, id: '' })).toBe(false);
+    expect(valid(parseProgress.schema, { ...progress, id: newFileId(), size: 10 })).toBe(true);
+    expect(valid(parseProgress.schema, { ...progress, size: -1 })).toBe(false);
     expect(valid(parseProgress.schema, { ...progress, id: undefined })).toBe(false);
   });
 

@@ -7,7 +7,6 @@
 // panels (A5b) go here.
 import type { Progress } from 'editor-contracts';
 import { InputViewer } from '../viewer/InputViewer.tsx';
-import type { ScrollPort } from '../viewer/InputViewer.tsx';
 import type { RequestPage } from '../viewer/pages.ts';
 
 /** Where the editor runs, from the entry that mounted it. */
@@ -19,14 +18,11 @@ export type EditorProps = {
   useProgress: () => Progress | undefined;
   /** Asks for a `results.page` page; the function must be stable. */
   useRequestPage: () => RequestPage;
-  /** Scrolls the input viewer's viewport to an offset. */
-  useScrollPort: () => ScrollPort;
 };
 
-export function Editor({ where, useProgress, useRequestPage, useScrollPort }: EditorProps) {
+export function Editor({ where, useProgress, useRequestPage }: EditorProps) {
   const progress = useProgress();
   const request = useRequestPage();
-  const scrollPort = useScrollPort();
   return (
     <section class="editor" data-part="editor" data-where={where}>
       <h2>Editor</h2>
@@ -39,7 +35,7 @@ export function Editor({ where, useProgress, useRequestPage, useScrollPort }: Ed
       {progress?.blocked === 'open_elsewhere' && (
         <p role="alert">This file is open in another tab. Close it there to work on it here.</p>
       )}
-      <InputViewer progress={progress} request={request} scrollPort={scrollPort} />
+      <InputViewer progress={progress} request={request} />
     </section>
   );
 }

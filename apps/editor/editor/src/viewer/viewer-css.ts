@@ -2,7 +2,9 @@
 // `ctx.styles` and the main-thread entry adopts it into the document: the
 // app's CSP has no 'unsafe-inline', and both are adopted `CSSStyleSheet`s.
 // Rows are absolutely placed in a block the component moves (`style.top`,
-// which the page sets through the element's style object, so CSP allows it).
+// which the page sets through the element's style object, so CSP allows it),
+// inside content of the scroll range's height that clips them, so the rows
+// never make the range taller.
 // The heights are geometry.ts's.
 import { ROW_PX, VIEW_PX } from './geometry.ts';
 
@@ -22,8 +24,8 @@ export const VIEWER_CSS = `
   line-height: ${ROW_PX}px;
   contain: strict;
 }
+.viewer-content { position: relative; overflow-y: clip; }
 .viewer-rows { position: absolute; left: 0; min-width: 100%; }
-.viewer-mark { position: absolute; width: 1px; height: 1px; pointer-events: none; visibility: hidden; }
 .viewer-row { display: flex; height: ${ROW_PX}px; white-space: pre; }
 .viewer-num {
   flex: none;

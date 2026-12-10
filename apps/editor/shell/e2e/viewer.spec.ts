@@ -8,17 +8,45 @@
 // page has no file controls yet (A6), so the spec publishes the file through
 // the kernel the E2E build exposes. Another file, as long or longer, and an
 // empty one each show their own lines, never the last file's (decision 85).
-// A view left alone keeps its line at the top while the parse takes the
-// file past the height cap (400,000 lines), where offsets are scaled.
+// The scroll range follows bytes and is set once per file (decision 86): a
+// view left alone keeps its line, Home, End and the wheel go where they
+// should while the file grows past the height cap (400,000 lines), and the
+// viewer never scrolls the page itself. A new file starts at its top
+// (decision 87).
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import {
   MAX_REPLY_BYTES,
+  lineAtTop,
   openBigFile,
   openTagged,
+  port,
   scrollTo,
+  setTop,
   total,
   viewer,
 } from './viewer-file.ts';
+
+/** Counts `scrollIntoView` calls on the page, the host's way to scroll for an isolate. */
+const countScrollIntoView = async (page: Page): Promise<void> => {
+  await page.addInitScript(() => {
+    // oxlint-disable-next-line typescript/unbound-method -- applied to its element below
+    const own = Element.prototype.scrollIntoView;
+    Reflect.set(globalThis, 'scrollIntoViewCalls', 0);
+    Element.prototype.scrollIntoView = function (this: Element, ...args) {
+      Reflect.set(
+        globalThis,
+        'scrollIntoViewCalls',
+        Number(Reflect.get(globalThis, 'scrollIntoViewCalls')) + 1,
+      );
+      return own.apply(this, args);
+    };
+  });
+};
+const scrollIntoViewCalls = (page: Page): Promise<number> =>
+  page.evaluate(() => Number(Reflect.get(globalThis, 'scrollIntoViewCalls')));
+const topLineAttr = async (page: Page): Promise<number> =>
+  Number(await viewer(page).getAttribute('data-top-line'));
 
 for (const editor of ['isolate', 'main'] as const) {
   test(`editor=${editor}: scrolls a 200 MB file during its parse, in pages under 256 KiB`, async ({
@@ -48,7 +76,11 @@ for (const editor of ['isolate', 'main'] as const) {
 
     // Once parsed, the last line is there too.
     await expect.poll(() => total(page), { timeout: 180_000 }).toBe(file.lines);
-    await scrollTo(page, file.lines);
+    // The last screen starts 29 lines above the last.
+    await scrollTo(page, file.lines - 29);
+    await expect(
+      viewer(page).locator(`.viewer-row[data-line="${file.lines}"] .viewer-text`),
+    ).toContainText(`{"n":${file.lines},`);
 
     const reads = await viewer(page).evaluate((el) => ({
       replies: Number(el.getAttribute('data-page-replies')),
@@ -98,8 +130,13 @@ for (const editor of ['isolate', 'main'] as const) {
       await expect(viewer(page)).toHaveAttribute('data-file', id);
       // oxlint-disable-next-line no-await-in-loop
       await expect.poll(() => total(page)).toBe(lines);
-      // A new file may start shorter than the view was, which moves the
-      // scroll offset, so the spec scrolls to the line again.
+      // A new viewport, at the new file's top (decision 87).
+      // oxlint-disable-next-line no-await-in-loop
+      await expect(viewer(page)).toHaveAttribute('data-top-line', '1');
+      // oxlint-disable-next-line no-await-in-loop
+      expect(await port(page).evaluate((el) => el.scrollTop)).toBe(0);
+      // oxlint-disable-next-line no-await-in-loop
+      await expect(row(1)).toContainText(`{"n":1,"f":"${tag}"`);
       // oxlint-disable-next-line no-await-in-loop
       await scrollTo(page, 100);
       // oxlint-disable-next-line no-await-in-loop
@@ -116,26 +153,12 @@ for (const editor of ['isolate', 'main'] as const) {
   });
 }
 
-/** The 1-based line whose row is at the top of the viewport, by where the page draws it. */
-async function lineAtTop(page: import('@playwright/test').Page): Promise<number> {
-  return viewer(page)
-    .locator('.viewer-port')
-    .evaluate((port) => {
-      const top = port.getBoundingClientRect().top + port.clientTop;
-      let best = { line: 0, gap: Infinity };
-      for (const row of port.querySelectorAll('.viewer-row')) {
-        const gap = Math.abs(row.getBoundingClientRect().top - top);
-        if (gap < best.gap) best = { line: Number(row.getAttribute('data-line')), gap };
-      }
-      return best.gap < 2 ? best.line : -1;
-    });
-}
-
 for (const editor of ['isolate', 'main'] as const) {
   test(`editor=${editor}: a view left alone keeps its line while the parse passes the height cap`, async ({
     page,
   }) => {
     test.setTimeout(240_000);
+    await countScrollIntoView(page);
     await page.goto(`./?editor=${editor}&engine=isolate`);
     await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
       'data-engine',
@@ -144,19 +167,125 @@ for (const editor of ['isolate', 'main'] as const) {
     const file = await openBigFile(page);
     await expect.poll(() => total(page), { timeout: 60_000 }).toBeGreaterThan(50_100);
     await scrollTo(page, 50_000);
-    const atScroll = await total(page);
     // The parse is still below the cap, so it crosses it while the view waits.
-    expect(atScroll).toBeLessThan(400_000);
+    expect(await total(page)).toBeLessThan(400_000);
+    const offset = await port(page).evaluate((el) => el.scrollTop);
     expect(await lineAtTop(page)).toBe(50_000);
 
     await expect.poll(() => total(page), { timeout: 180_000 }).toBe(file.lines);
-    // The page's own scroll to the held line's new offset has landed.
-    await expect.poll(() => lineAtTop(page)).toBe(50_000);
+    // Nothing moved: not the offset, not the line, and nothing scrolled the page.
+    expect(await port(page).evaluate((el) => el.scrollTop)).toBe(offset);
+    expect(await lineAtTop(page)).toBe(50_000);
     await expect(viewer(page).locator('.viewer-row[data-line="50000"] .viewer-text')).toContainText(
       '{"n":50000,',
     );
+    expect(await scrollIntoViewCalls(page)).toBe(0);
     // And a user scroll still goes where it's asked to.
     await scrollTo(page, 900_000);
     expect(await lineAtTop(page)).toBe(900_000);
+  });
+
+  test(`editor=${editor}: Home, End and the wheel go where they should while the file grows past the cap`, async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await countScrollIntoView(page);
+    await page.goto(`./?editor=${editor}&engine=isolate`);
+    await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
+      'data-engine',
+      'ready',
+    );
+    const file = await openBigFile(page);
+    await expect.poll(() => total(page), { timeout: 60_000 }).toBeGreaterThan(420_000);
+    await port(page).evaluate((el) => el.focus({ preventScroll: true }));
+
+    // End: the range's end, past the lines parsed so far, which show as empty rows.
+    const atEnd = await total(page);
+    await page.keyboard.press('End');
+    // A smooth scroll may take a moment to land.
+    await expect
+      .poll(() => port(page).evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+      .toBeLessThan(1);
+    await expect.poll(() => topLineAttr(page)).toBeGreaterThan(atEnd - 30);
+    await expect(viewer(page).locator('.viewer-row[data-unparsed]').first()).toBeAttached();
+    // Home: the first line.
+    await page.keyboard.press('Home');
+    await expect.poll(() => topLineAttr(page)).toBe(1);
+    expect(await port(page).evaluate((el) => el.scrollTop)).toBe(0);
+
+    // The wheel: each notch moves the view a bounded number of lines, never back.
+    await scrollTo(page, 200_000);
+    const box = await port(page).boundingBox();
+    if (!box) throw new Error('no viewport');
+    await page.mouse.move(box.x + box.width / 2, box.y + 60);
+    let last = await topLineAttr(page);
+    let grew = false;
+    for (let n = 0; n < 12; n += 1) {
+      const down = n % 3 !== 2;
+      // oxlint-disable-next-line no-await-in-loop
+      const before = await total(page);
+      // oxlint-disable-next-line no-await-in-loop
+      await page.mouse.wheel(0, down ? 120 : -120);
+      // oxlint-disable-next-line no-await-in-loop
+      await page.waitForTimeout(200);
+      // oxlint-disable-next-line no-await-in-loop
+      await setTop(page, await port(page).evaluate((el) => el.scrollTop));
+      // oxlint-disable-next-line no-await-in-loop
+      const now = await topLineAttr(page);
+      // oxlint-disable-next-line no-await-in-loop
+      if ((await total(page)) > before) grew = true;
+      expect(Math.abs(now - last)).toBeLessThan(100);
+      if (down) expect(now).toBeGreaterThanOrEqual(last);
+      else expect(now).toBeLessThanOrEqual(last);
+      last = now;
+    }
+    expect(grew || (await total(page)) < file.lines).toBe(true);
+
+    // Once parsed, End shows the last lines.
+    await expect.poll(() => total(page), { timeout: 180_000 }).toBe(file.lines);
+    await port(page).evaluate((el) => el.focus({ preventScroll: true }));
+    await page.keyboard.press('End');
+    await expect.poll(() => topLineAttr(page)).toBe(file.lines - 29);
+    await expect(
+      viewer(page).locator(`.viewer-row[data-line="${file.lines}"] .viewer-text`),
+    ).toContainText(`{"n":${file.lines},`);
+    expect(await scrollIntoViewCalls(page)).toBe(0);
+  });
+
+  test(`editor=${editor}: the page stays where it was scrolled while the file grows`, async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await countScrollIntoView(page);
+    await page.goto(`./?editor=${editor}&engine=isolate`);
+    await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
+      'data-engine',
+      'ready',
+    );
+    const file = await openBigFile(page);
+    await expect.poll(() => total(page), { timeout: 60_000 }).toBeGreaterThan(50_100);
+    await scrollTo(page, 50_000);
+    const y = await page.evaluate(async () => {
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      // The scroll's own event comes a frame later; listen after it.
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const at = window.scrollY;
+      const moves: number[] = [];
+      Reflect.set(globalThis, 'windowMoves', moves);
+      window.addEventListener('scroll', () => moves.push(window.scrollY));
+      return at;
+    });
+    expect(y).toBeGreaterThan(0);
+    await expect.poll(() => total(page), { timeout: 180_000 }).toBe(file.lines);
+    expect(
+      await page.evaluate(() => {
+        const moves: unknown = Reflect.get(globalThis, 'windowMoves');
+        return Array.isArray(moves) ? moves.length : -1;
+      }),
+    ).toBe(0);
+    expect(await page.evaluate(() => window.scrollY)).toBe(y);
+    expect(await scrollIntoViewCalls(page)).toBe(0);
   });
 }

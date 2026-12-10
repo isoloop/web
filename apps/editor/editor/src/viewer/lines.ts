@@ -1,25 +1,68 @@
-// How many lines the viewer's list has, and when its pages are another
-// file's (decision 85). Each `parse.progress` record carries the open file's
-// id. While the id stays the same, as when an engine restarts and resumes,
-// the viewer keeps its pages and never shortens the list, so the view stays
-// where it was. A new id drops the pages and takes the new count, an empty
-// file's 0 included. A record with no id, the one an engine publishes when it
-// starts, changes nothing.
+// What the viewer knows of the open file, and which line a scroll offset
+// shows (decisions 85, 86 and 87).
+//
+// Each `parse.progress` record carries the open file's `id` and `size`, and
+// is an exact pair of bytes and lines at a line boundary. While the id stays
+// the same, as when an engine restarts and resumes, the viewer keeps its
+// pages and never shortens the list. A new id drops the pages and starts
+// again, an empty file's 0 included. A record with no id, the one an engine
+// publishes when it starts, changes nothing.
+//
+// The scroll range follows bytes, not lines: its height is set once per
+// file, from the first record past byte 0, as the lines that file would have
+// at that rate, and never changes. A scroll offset is a place in the file's
+// bytes, and the marks the records leave, `(bytes, lines)`, turn it into a
+// line by linear steps between them. A mark is only ever added past the last
+// one, so an offset under a mark shows the same line however the file grows,
+// and the page's scroll offset never has to move.
 import type { Progress } from 'editor-contracts';
+import { MAX_SCROLL_PX, ROW_PX, VIEW_PX, VIEW_ROWS } from './geometry.ts';
+
+/** A place in the file where the line count is known, and the top line an offset there shows. */
+export interface Mark {
+  bytes: number;
+  lines: number;
+  /**
+   * The line at the viewport's top for this place, fractional: `lines`
+   * less the share of a screen the place is down the file, so the first
+   * mark shows line 0 at the top and the file's end shows its last screen.
+   * Never below the mark before, so the mapping only goes down the file.
+   */
+  top: number;
+}
 
 export interface Lines {
   /** The file the pages are of, once a record has named one. */
   id?: string;
-  /** The list's length. */
+  /** The list's length: lines parsed so far. */
   count: number;
+  /** The file's size in bytes, from the records. */
+  size?: number;
+  /** The scroll range's height in pixels, once a record past byte 0 sets it. */
+  heightPx?: number;
+  /** From `(0, 0)`, in order of bytes. */
+  marks: readonly Mark[];
 }
 
-export const NO_LINES: Lines = { count: 0 };
+const ORIGIN: Mark = { bytes: 0, lines: 0, top: 0 };
+
+export const NO_LINES: Lines = { count: 0, marks: [ORIGIN] };
+
+/** The scroll range's height for a file of `size` bytes, from one record's rate. */
+export function heightFor(size: number, bytes: number, lines: number): number {
+  const estimate = Math.max(lines, Math.round((size * lines) / bytes));
+  return Math.min(estimate * ROW_PX, MAX_SCROLL_PX);
+}
+
+function markAt(size: number, bytes: number, lines: number, before: Mark): Mark {
+  const share = size === 0 ? 1 : Math.min(1, bytes / size);
+  return { bytes, lines, top: Math.max(before.top, lines - share * VIEW_ROWS, 0) };
+}
 
 /**
  * @param lines What the viewer has.
  * @param progress The newest `parse.progress`.
- * @returns What it has now, and whether its pages are to be dropped.
+ * @returns What it has now, and whether its pages are another file's.
  */
 export function follow(
   lines: Lines,
@@ -27,7 +70,70 @@ export function follow(
 ): { lines: Lines; drop: boolean } {
   const id = progress?.id;
   if (progress === undefined || id === undefined) return { lines, drop: false };
-  if (id !== lines.id) return { lines: { id, count: progress.lines }, drop: true };
-  if (progress.lines <= lines.count) return { lines, drop: false };
-  return { lines: { id, count: progress.lines }, drop: false };
+  const fresh = id !== lines.id;
+  const had = fresh ? { ...NO_LINES, id } : lines;
+  const size = progress.size ?? had.size ?? progress.bytes;
+  const last = had.marks.at(-1) ?? ORIGIN;
+  const marks =
+    progress.bytes > last.bytes && progress.lines >= last.lines
+      ? [...had.marks, markAt(size, progress.bytes, progress.lines, last)]
+      : had.marks;
+  const heightPx =
+    had.heightPx ??
+    (progress.bytes > 0 && progress.lines > 0
+      ? heightFor(size, progress.bytes, progress.lines)
+      : undefined);
+  const count = Math.max(had.count, progress.lines);
+  if (
+    !fresh &&
+    marks === had.marks &&
+    count === had.count &&
+    heightPx === had.heightPx &&
+    size === had.size
+  )
+    return { lines, drop: false };
+  return {
+    lines: { id, count, size, marks, ...(heightPx === undefined ? {} : { heightPx }) },
+    drop: fresh,
+  };
+}
+
+/** The whole file is parsed: the last mark is at its end. */
+export const isDone = (lines: Lines): boolean =>
+  lines.size !== undefined && (lines.marks.at(-1)?.bytes ?? 0) >= lines.size;
+
+/** The room the viewport scrolls in. */
+export const roomOf = (lines: Lines): number => Math.max(0, (lines.heightPx ?? 0) - VIEW_PX);
+
+/**
+ * The line at the viewport's top for a scroll offset, fractional (0 is the
+ * first line's top). Past the last mark it carries on at the file's average
+ * rate so far, over lines not parsed yet, which show as empty rows. Once the
+ * file is parsed, the end of the range shows its last screen.
+ */
+export function topLine(lines: Lines, scrollTop: number): number {
+  const room = roomOf(lines);
+  const size = lines.size ?? 0;
+  if (room === 0 || size === 0) return 0;
+  const place = (Math.min(Math.max(0, scrollTop), room) / room) * size;
+  const marks = lines.marks;
+  // The last mark at or before the place: marks are in order of bytes.
+  let lo = 0;
+  let hi = marks.length - 1;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if ((marks[mid]?.bytes ?? 0) <= place) lo = mid;
+    else hi = mid - 1;
+  }
+  const a = marks[lo] ?? ORIGIN;
+  const b = marks[lo + 1];
+  let line: number;
+  if (b) {
+    line = a.top + ((place - a.bytes) / (b.bytes - a.bytes)) * (b.top - a.top);
+  } else {
+    // Past the last mark: on at the average rate so far.
+    line = a.bytes === 0 ? 0 : a.top + (place - a.bytes) * (a.lines / a.bytes);
+  }
+  if (isDone(lines)) line = Math.min(line, Math.max(0, lines.count - VIEW_ROWS));
+  return Math.max(0, line);
 }

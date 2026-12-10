@@ -6,16 +6,9 @@ import type { EditorBus } from 'editor-contracts/bus';
 import { parseProgress, resultsPage, type Progress } from 'editor-contracts';
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import type { ScrollPort } from '../viewer/InputViewer.tsx';
 import { PAGE_TIMEOUT_MS, type RequestPage } from '../viewer/pages.ts';
 import { VIEWER_CSS } from '../viewer/viewer-css.ts';
 import { Editor } from './Editor.tsx';
-
-/** On the main thread the viewer's viewport is scrolled directly. */
-const scrollPort: ScrollPort = ({ port, top }) => {
-  port.scrollTop = top;
-};
-const useScrollPort = (): ScrollPort => scrollPort;
 
 /**
  * Renders the editor into `el`.
@@ -38,15 +31,7 @@ export function mountEditor(el: Element, bus: EditorBus): () => void {
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(VIEWER_CSS);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-  render(
-    <Editor
-      where="main"
-      useProgress={useProgress}
-      useRequestPage={useRequestPage}
-      useScrollPort={useScrollPort}
-    />,
-    el,
-  );
+  render(<Editor where="main" useProgress={useProgress} useRequestPage={useRequestPage} />, el);
   return () => {
     render(null, el);
     document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== sheet);

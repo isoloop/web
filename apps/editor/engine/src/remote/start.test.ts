@@ -309,6 +309,8 @@ describe('startEngine', () => {
     expect(startUp).not.toHaveProperty('id');
     expect(rest.length).toBeGreaterThan(0);
     expect(rest.every((p) => p.id === opened.id)).toBe(true);
+    // And the size of the file as read (decision 86).
+    expect(rest.every((p) => p.size === bytes.length)).toBe(true);
     expect(logs.get(parseCheckpoint.name)?.every((r) => r.key === CURRENT)).toBe(true);
     expect(logs.get(parseStats.name)?.every((r) => r.key === undefined)).toBe(true);
 
@@ -508,6 +510,7 @@ describe('startEngine', () => {
       await vi.waitFor(() =>
         expect(values(parseProgress).at(-1)).toEqual({
           id: opened.id,
+          size: opened.size,
           bytes: 0,
           lines: 0,
           ms: 0,

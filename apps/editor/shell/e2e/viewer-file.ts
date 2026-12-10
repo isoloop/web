@@ -55,28 +55,57 @@ export async function openBigFile(page: Page): Promise<Opened> {
 }
 
 export const viewer = (page: Page): Locator => page.locator('[data-viewer="input"]');
-const port = (page: Page): Locator => viewer(page).locator('.viewer-port');
 export const total = async (page: Page): Promise<number> =>
   Number(await viewer(page).getAttribute('data-total'));
 
-/** Scrolls so `line` (1-based) is at the top, and waits for it to show its own text. */
+export const port = (page: Page): Locator => viewer(page).locator('.viewer-port');
+
+/** Sets the viewport's offset and waits until the viewer has drawn for it. */
+export async function setTop(page: Page, top: number): Promise<number> {
+  const at = await port(page).evaluate((el, want) => {
+    el.scrollTop = want;
+    return el.scrollTop;
+  }, top);
+  await expect(viewer(page)).toHaveAttribute('data-scroll-top', String(at), { timeout: 15_000 });
+  return at;
+}
+
+const topLineNow = async (page: Page): Promise<number> =>
+  Number(await viewer(page).getAttribute('data-top-line'));
+
+/**
+ * Scrolls so `line` (1-based) is at the top, and waits for it to show its
+ * own text. The range follows bytes (decision 86), so the offset is found by
+ * halving: the line an offset shows never changes once that line is parsed.
+ */
 export async function scrollTo(page: Page, line: number): Promise<void> {
-  const lines = await total(page);
-  await port(page).evaluate(
-    (el, at) => {
-      // As geometry.ts's scrollTopFor: 20 px rows, a 600 px view, 8M px at most.
-      const ROW = 20;
-      const VIEW = 600;
-      const full = at.lines * ROW;
-      const room = Math.max(0, Math.min(full, 8_000_000) - VIEW);
-      const fullRoom = Math.max(0, full - VIEW);
-      el.scrollTop =
-        fullRoom === 0 ? 0 : (Math.min((at.line - 1) * ROW, fullRoom) / fullRoom) * room;
-    },
-    { line, lines },
-  );
+  let lo = 0;
+  let hi = await port(page).evaluate((el) => el.scrollHeight - el.clientHeight);
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    // oxlint-disable-next-line no-await-in-loop
+    await setTop(page, mid);
+    // oxlint-disable-next-line no-await-in-loop
+    if ((await topLineNow(page)) < line) lo = mid;
+    else hi = mid;
+  }
+  await setTop(page, hi);
+  if ((await topLineNow(page)) !== line) await setTop(page, lo);
+  expect(await topLineNow(page)).toBe(line);
   const row = viewer(page).locator(`.viewer-row[data-line="${line}"]`);
   await expect(row.locator('.viewer-text')).toContainText(`{"n":${line},`, { timeout: 15_000 });
+}
+
+/** The 1-based line whose row holds the viewport's top edge, by where the page draws it, or -1. */
+export async function lineAtTop(page: Page): Promise<number> {
+  return port(page).evaluate((el) => {
+    const top = el.getBoundingClientRect().top + el.clientTop + 0.5;
+    for (const row of el.querySelectorAll('.viewer-row[data-line]')) {
+      const r = row.getBoundingClientRect();
+      if (r.top <= top && top < r.bottom) return Number(row.getAttribute('data-line'));
+    }
+    return -1;
+  });
 }
 
 /**
