@@ -3,8 +3,16 @@
 // starts it with. Dragging the vertical thumb only ever goes down, the last
 // line shows whole above the horizontal scrollbar, and a view scrolled
 // right stays there while rows wait for their text.
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { openBigFile, openTagged, port, setTop, total, viewer } from './viewer-file.ts';
+
+/** The numbers a scroll listener kept under `name` on the page. */
+const kept = (page: Page, name: string): Promise<number[]> =>
+  page.evaluate((key) => {
+    const seen: unknown = Reflect.get(globalThis, key);
+    return Array.isArray(seen) ? seen.map(Number) : [];
+  }, name);
 
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
@@ -44,7 +52,7 @@ for (const editor of ['isolate', 'main'] as const) {
         await page.waitForTimeout(16);
       }
       await page.mouse.up();
-      const tops = await page.evaluate(() => Reflect.get(globalThis, 'dragTops') as number[]);
+      const tops = await kept(page, 'dragTops');
       const back = tops.filter((top, i) => i > 0 && top < (tops[i - 1] ?? 0));
       expect(tops.at(-1) ?? 0).toBeGreaterThan(0);
       expect(back).toEqual([]);
@@ -66,9 +74,11 @@ for (const editor of ['isolate', 'main'] as const) {
         return bottom - row.getBoundingClientRect().top;
       });
       // The horizontal scrollbar is there and takes room.
-      expect(await port(page).evaluate((el) => el.offsetHeight - el.clientHeight)).toBeGreaterThan(
-        2,
-      );
+      expect(
+        await port(page).evaluate(
+          (el) => el.getBoundingClientRect().height - el.clientTop * 2 - el.clientHeight,
+        ),
+      ).toBeGreaterThan(2);
       expect(room).toBeGreaterThanOrEqual(20);
     });
 
@@ -97,7 +107,7 @@ for (const editor of ['isolate', 'main'] as const) {
       await expect(
         viewer(page).locator(`.viewer-row[data-line="${shown}"] .viewer-text`),
       ).toContainText(`{"n":${shown},`);
-      const lefts = await page.evaluate(() => Reflect.get(globalThis, 'lefts') as number[]);
+      const lefts = await kept(page, 'lefts');
       expect(lefts.filter((l) => l !== 600)).toEqual([]);
       expect(await port(page).evaluate((el) => el.scrollLeft)).toBe(600);
     });
