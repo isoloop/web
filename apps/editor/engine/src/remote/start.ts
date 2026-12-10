@@ -22,6 +22,7 @@ import {
   fileKeep,
   fileOpened,
   keptFileName,
+  partFileName,
   STORED_DIR,
   parseCheckpoint,
   parseErrors,
@@ -80,7 +81,7 @@ export interface StartOptions {
   /** How long to wait, once a file has arrived, for the checkpoint on the bus before opening without it. Default {@link WATCH_WAIT_MS}. */
   watchWaitMs?: number;
   /** Where `file.keep` copies files, or undefined where there is no sync access handle. Default: OPFS's `editor/files/` from a worker. */
-  keepDirectory?: () => Promise<OutputDirectory | undefined>;
+  keepDirectory?: () => Promise<KeepDirectory | undefined>;
   /** The storage left, as `navigator.storage.estimate()` gives it. Default: that. */
   estimate?: () => Promise<{ quota?: number; usage?: number }>;
 }
@@ -117,10 +118,26 @@ async function syncDirectoryAt(
   }
 }
 
+/** Where `file.keep` copies files: an output directory that can also rename a file. */
+export type KeepDirectory = OutputDirectory & {
+  /** Renames `from` to `to` in this directory. */
+  rename(from: string, to: string): Promise<void>;
+};
+
 /** Where `file.keep` copies files: `editor/files/`, through sync access handles, in a worker only. */
-async function keptDirectory(): Promise<OutputDirectory | undefined> {
+async function keptDirectory(): Promise<KeepDirectory | undefined> {
   const dir = await syncDirectoryAt(STORED_DIR);
-  return dir && syncDirectory(dir);
+  if (!dir) return undefined;
+  return {
+    ...syncDirectory(dir),
+    async rename(from, to) {
+      const file = await dir.getFileHandle(from);
+      // `move(directory, name)`: the form all three engines take. Not in the DOM's types.
+      const move: unknown = Reflect.get(file, 'move');
+      if (typeof move !== 'function') throw new Error('this browser cannot rename a stored file');
+      await Reflect.apply(move, file, [dir, to]);
+    },
+  };
 }
 
 async function storageEstimate(): Promise<{ quota?: number; usage?: number }> {
@@ -379,14 +396,16 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     if (primed && opened?.id === checkpoint.id && checkpoint.offset > (at?.offset ?? 0)) open();
   };
 
-  /** Each keep asked for, by file id: running, or done with its path. */
-  const keeps = new Map<string, Promise<KeepReply>>();
+  /** The keep asked for the open file: running, or done with its path. One file's only. */
+  let keeping: { id: string; reply: Promise<KeepReply> } | undefined;
 
   /**
    * Copies `file` into `editor/files/` in pieces of PIECE_BYTES, through a
    * sync access handle opened for the copy only, letting the bus answer
-   * pages between pieces. A write past the quota removes what was copied
-   * and answers `no_space`.
+   * pages between pieces. It writes under the part name (`partFileName`)
+   * and renames the file once whole, so a copy cut short by a crash or a
+   * tab closing never shows as kept; the shell removes the part later. A
+   * write past the quota removes what was copied and answers `no_space`.
    */
   const copy = async (file: Opened & { file: Blob }): Promise<KeepReply> => {
     const dir = await keepDirectory();
@@ -395,7 +414,8 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     if (quota !== undefined && usage !== undefined && quota - usage < file.file.size)
       return { refused: 'no_space' };
     const name = keptFileName(file.id, file.name);
-    const handle = await (await dir.getFileHandle(name, { create: true })).createSyncAccessHandle();
+    const part = partFileName(file.id, name);
+    const handle = await (await dir.getFileHandle(part, { create: true })).createSyncAccessHandle();
     let closed = false;
     try {
       handle.truncate(0);
@@ -413,10 +433,11 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
       handle.flush();
       handle.close();
       closed = true;
+      await dir.rename(part, name);
       return { path: [...STORED_DIR, name].join('/') };
     } catch (e) {
       if (!closed) handle.close();
-      await dir.removeEntry(name).catch(() => {});
+      await dir.removeEntry(part).catch(() => {});
       if (e instanceof DOMException && e.name === 'QuotaExceededError')
         return { refused: 'no_space' };
       throw e;
@@ -424,26 +445,26 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
   };
 
   /**
-   * Answers `file.keep` (decision 84). The same id gets the same answer and
-   * one copy: a request during the copy waits for it, one after gets its
-   * path. A refusal isn't kept, so asking again after clearing space tries
-   * again. A file opened by path is already stored.
+   * Answers `file.keep` (decision 84). An id that isn't the open file is
+   * `not_open`, kept before or not. For the open file, the same id gets the
+   * same answer and one copy: a request during the copy waits for it, one
+   * after gets its path. A refusal isn't kept, so asking again after
+   * clearing space tries again. A file opened by path is already stored.
    */
   const keepFile = (id: string): Promise<KeepReply> => {
-    const known = keeps.get(id);
-    if (known) return known;
     const file = opened;
     if (!file || file.id !== id) return Promise.resolve({ refused: 'not_open' });
+    if (keeping?.id === id) return keeping.reply;
     if ('path' in file) return Promise.resolve({ path: file.path });
-    const kept = copy(file);
-    keeps.set(id, kept);
-    void kept.then(
-      (reply) => {
-        if ('refused' in reply) keeps.delete(id);
-      },
-      () => keeps.delete(id),
-    );
-    return kept;
+    const mine = { id, reply: copy(file) };
+    keeping = mine;
+    const forget = (): void => {
+      if (keeping === mine) keeping = undefined;
+    };
+    void mine.reply.then((reply) => {
+      if ('refused' in reply) forget();
+    }, forget);
+    return mine.reply;
   };
 
   const offs = [

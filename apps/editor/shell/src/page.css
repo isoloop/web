@@ -1,7 +1,8 @@
 /* The editor's page. Colours and spacing come from ui's tokens (ADR 0003). */
 .editor-app {
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  /* The header, the file controls, the editor's surface, the status bar. */
+  grid-template-rows: auto auto 1fr auto;
   min-height: 100vh;
 }
 .editor-header {

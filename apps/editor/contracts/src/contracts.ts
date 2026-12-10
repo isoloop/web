@@ -50,7 +50,12 @@ export const fileOpened = topic('file.opened.v1', {
  */
 export const STORED_DIR = ['editor', 'files'] as const;
 
-const KEPT = /^kept-([^-]+(?:-[^-]+){4})-(.+)$/;
+/** `<prefix>-<uuid>-<rest>`: the open's id, then the rest. */
+const withId = (prefix: string, fileName: string): { id: string; name: string } | undefined => {
+  const match = new RegExp(`^${prefix}-([^-]+(?:-[^-]+){4})-(.+)$`).exec(fileName);
+  const [, id, name] = match ?? [];
+  return id && name ? { id, name } : undefined;
+};
 
 /**
  * The name a kept file gets in {@link STORED_DIR}: the open's id, so two
@@ -60,11 +65,21 @@ const KEPT = /^kept-([^-]+(?:-[^-]+){4})-(.+)$/;
 export const keptFileName = (id: string, name: string): string => `kept-${id}-${name}`;
 
 /** The id and the file's own name of a kept file's name, or undefined for another file. */
-export function keptFileOf(fileName: string): { id: string; name: string } | undefined {
-  const match = KEPT.exec(fileName);
-  const [, id, name] = match ?? [];
-  return id && name ? { id, name } : undefined;
-}
+export const keptFileOf = (fileName: string): { id: string; name: string } | undefined =>
+  withId('kept', fileName);
+
+/**
+ * The name a file in {@link STORED_DIR} is written under until it's whole:
+ * the generator and `file.keep` write here, then rename it to `fileName`, so
+ * a write cut short never shows under the final name. `id` is the open the
+ * write is for, whose lock the shell holds while it runs, so a part whose
+ * lock is free was left by a closed tab and can go ({@link partFileOf}).
+ */
+export const partFileName = (id: string, fileName: string): string => `part-${id}-${fileName}`;
+
+/** The id and the final name of a part file's name, or undefined for another file. */
+export const partFileOf = (fileName: string): { id: string; name: string } | undefined =>
+  withId('part', fileName);
 
 /**
  * "Keep for later" (decision 84): the shell asks, the engine copies the open

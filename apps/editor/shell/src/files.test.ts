@@ -243,4 +243,44 @@ describe('createFiles', () => {
     expect(opens.map((o) => o.stored)).toEqual([false, false]);
     expect(held()).toEqual([openLock('id2')]);
   });
+
+  it('lets go of a kept file’s lock taken after another open, and leaves that open alone', async () => {
+    const kernel = fakeKernel(
+      () => {},
+      async (id) => ({ path: `editor/files/kept-${id}-a.ndjson` }),
+    );
+    const { locks: recording, held } = recordingLocks();
+    // The kept file's lock is granted only when the gate opens.
+    let openGate: () => void = IGNORE;
+    const gated = new Promise<void>((resolve) => {
+      openGate = resolve;
+    });
+    const locks: Locks = {
+      ...recording,
+      async hold(name, mode) {
+        if (name.startsWith('editor-file:')) await gated;
+        return recording.hold(name, mode);
+      },
+    };
+    const opens: Current[] = [];
+    const files = createFiles({
+      kernel: asKernel(kernel),
+      locks,
+      generatorSrc: 'g',
+      newId: ids(),
+      onOpen: (c) => opens.push(c),
+    });
+    await files.openFile(new File(['{}\n'], 'a.ndjson'));
+    const keeping = files.keep();
+    // Let the request answer, so keep waits on the lock.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await files.openFile(new File(['{}\n'], 'b.ndjson'));
+    openGate();
+    expect(await keeping).toEqual({ path: 'editor/files/kept-id1-a.ndjson' });
+    expect(opens.at(-1)).toEqual({ id: 'id2', name: 'b.ndjson', size: 3, stored: false });
+    expect(held()).toEqual([openLock('id2')]);
+    // The next open releases id2 only, and nothing of id1 is left held.
+    await files.openFile(new File(['{}\n'], 'c.ndjson'));
+    expect(held()).toEqual([openLock('id3')]);
+  });
 });

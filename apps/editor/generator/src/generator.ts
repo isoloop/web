@@ -2,7 +2,7 @@
 // (decisions 5 and 28): to OPFS through a sync access handle, so 200 MiB never
 // crosses the main thread, or to memory where OPFS is missing, capped at
 // `MEMORY_MAX_BYTES` (60 MiB, decision 28's "60 MB").
-import { MEMORY_MAX_BYTES, STORED_DIR } from 'editor-contracts';
+import { MEMORY_MAX_BYTES, partFileName, STORED_DIR } from 'editor-contracts';
 import { logChunks } from './logs.ts';
 
 const MIB = 1024 * 1024;
@@ -79,6 +79,40 @@ export function writeTo(handle: SyncWriter, config: GenerateConfig): number {
     handle.close();
   }
   return at;
+}
+
+/** A directory the generator writes a file into under a part name, then renames. */
+export interface StagingDirectory {
+  /** A sync access handle on `name`, made when missing. */
+  open(name: string): Promise<SyncWriter>;
+  /** Whether `name` is there. */
+  has(name: string): Promise<boolean>;
+  remove(name: string): Promise<void>;
+  /** Renames `from` to `to`. */
+  rename(from: string, to: string): Promise<void>;
+}
+
+/**
+ * Writes the file under its part name (`partFileName`), then renames it to
+ * `config.name` once it's whole, so a write cut short, by a crash or a tab
+ * closing, never shows under the final name; the shell removes the part
+ * later. A write that fails removes its part. When another tab finished the
+ * same file meanwhile, that one is kept and the part goes: the same size and
+ * seed give the same bytes, and the other tab may have it open.
+ * @returns The file's size.
+ */
+export async function writeStaged(dir: StagingDirectory, config: GenerateConfig): Promise<number> {
+  const part = partFileName(config.id, config.name);
+  let size: number;
+  try {
+    size = writeTo(await dir.open(part), config);
+  } catch (e) {
+    await dir.remove(part).catch(() => {});
+    throw e;
+  }
+  if (await dir.has(config.name)) await dir.remove(part);
+  else await dir.rename(part, config.name);
+  return size;
 }
 
 /** Makes the file in memory, refused past the memory cap (decision 28). */

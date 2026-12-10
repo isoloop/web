@@ -11,9 +11,10 @@ import {
   FILES_DIR,
   inMemory,
   readConfig,
-  writeTo,
+  writeStaged,
   type Generated,
   type GenerateConfig,
+  type StagingDirectory,
   type SyncWriter,
 } from './generator.ts';
 
@@ -42,16 +43,38 @@ async function filesDirectory(): Promise<FileSystemDirectoryHandle | undefined> 
   }
 }
 
+/** An OPFS directory as a {@link StagingDirectory}. */
+function staging(dir: FileSystemDirectoryHandle): StagingDirectory {
+  return {
+    async open(name) {
+      const file = await dir.getFileHandle(name, { create: true });
+      // `createSyncAccessHandle` is in workers only, and not in the DOM's types.
+      const create: unknown = Reflect.get(file, 'createSyncAccessHandle');
+      if (typeof create !== 'function') throw new Error('no sync access handles here');
+      const handle: unknown = await Reflect.apply(create, file, []);
+      if (!isWriter(handle)) throw new Error('not a sync access handle');
+      return handle;
+    },
+    has: (name) =>
+      dir.getFileHandle(name).then(
+        () => true,
+        () => false,
+      ),
+    remove: (name) => dir.removeEntry(name),
+    async rename(from, to) {
+      const file = await dir.getFileHandle(from);
+      // `move(directory, name)`: the form all three engines take. Not in the DOM's types.
+      const move: unknown = Reflect.get(file, 'move');
+      if (typeof move !== 'function') throw new Error('this browser cannot rename a stored file');
+      await Reflect.apply(move, file, [dir, to]);
+    },
+  };
+}
+
 async function generate(config: GenerateConfig): Promise<Generated> {
   const dir = await filesDirectory();
   if (!dir) return inMemory(config);
-  const file = await dir.getFileHandle(config.name, { create: true });
-  // `createSyncAccessHandle` is in workers only, and not in the DOM's types.
-  const create: unknown = Reflect.get(file, 'createSyncAccessHandle');
-  if (typeof create !== 'function') return inMemory(config);
-  const handle: unknown = await Reflect.apply(create, file, []);
-  if (!isWriter(handle)) throw new Error('not a sync access handle');
-  const size = writeTo(handle, config);
+  const size = await writeStaged(staging(dir), config);
   return { size, path: [...FILES_DIR, config.name].join('/') };
 }
 

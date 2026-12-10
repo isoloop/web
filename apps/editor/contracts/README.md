@@ -22,7 +22,7 @@ Three codes say why the engine can't do what was asked: `blocked: 'open_elsewher
 `file.keep.v1` is "keep for later" (decision 84): the shell asks with the open file's id, and the engine copies the file into OPFS in its worker and answers with its `path`, or with `refused`. A request may come twice: the same id gets the same answer, and one copy. The shell asks the kernel, which needs no grant.
 
 - `newFileId()` mints the id for a `file.opened.v1` record, fresh for each open, so tabs never share an output file.
-- `STORED_DIR` is `editor/files/`, where generated and kept files go; `keptFileName(id, name)` names a kept file `kept-<id>-<name>`, and `keptFileOf` reads the id and the name back, so a reload lists it by the name it was opened with.
+- `STORED_DIR` is `editor/files/`, where generated and kept files go; `keptFileName(id, name)` names a kept file `kept-<id>-<name>`, and `keptFileOf` reads the id and the name back, so a reload lists it by the name it was opened with. `partFileName(id, name)` is the name a file is written under until it's whole, `part-<id>-<name>`, then renamed: a write cut short never shows under the final name, and the shell removes a part whose open no tab holds (`partFileOf`).
 - `MEMORY_MAX_BYTES` is the most the editor keeps in memory, 60 MiB of UTF-8 (decision 28's "60 MB"); the engine's cap, and the generator's without OPFS.
 - `parse.errors.v1` is at least once: an engine that crashes between two batches of errors sends them again, so a reader keeps one entry per line.
 - [`src/grants.ts`](src/grants.ts): what each remote's isolate may publish and read.

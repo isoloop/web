@@ -104,6 +104,11 @@ export function createFiles({ kernel, locks, generatorSrc, newId, onOpen }: File
       // Another open came meanwhile: that file's state is its own.
       if ('path' in reply && now === open) {
         const file = await locks.hold(fileLock(reply.path), 'shared');
+        // Another open came while the lock was taken: that file's state is its own.
+        if (now !== open) {
+          file();
+          return reply;
+        }
         // Added to this open's locks: nothing is released.
         const mine = release;
         release = () => {

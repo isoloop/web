@@ -10,12 +10,12 @@ The engine's conformance fixtures have a generator of their own ([`../engine/src
 
 ## Where it writes
 
-- **With OPFS:** to `editor/files/logs-<size>mib-seed<seed>.ndjson`, through a sync access handle in its worker (decision 9), and `file.opened` carries the `path`. The file stays there for a reload, until "clear stored files".
+- **With OPFS:** to `editor/files/logs-<size>mib-seed<seed>.ndjson`, through a sync access handle in its worker (decision 9), and `file.opened` carries the `path`. It writes under a part name first (`part-<id>-<name>`, `partFileName` in `editor-contracts`) and renames the file once whole (`move(directory, name)`, the form all three engines take), so a write cut short by a crash or a closed tab never shows under the final name. When another tab finished the same file meanwhile, that one stays and the part goes: the same size and seed give the same bytes, and the other tab may have it open. The file stays there for a reload, until "clear stored files".
 - **Without OPFS** (WebKit's temporary sessions, decision 28): in memory, and `file.opened` carries the `File`. Past `MEMORY_MAX_BYTES` from `editor-contracts` (60 MiB, decision 28's "60 MB") it refuses, so the page offers 1, 10 and 60 MiB there, and 200 MiB only with OPFS.
 
 The sizes are 1, 10, 60 and 200 MiB (`SIZES_MIB`). The shell checks `navigator.storage.estimate()` before it spawns the generator for OPFS (decision 29).
 
-A generator that fails throws, so the kernel restarts it and, after its retries, marks it `failed`. The shell shows the message and removes what the generator wrote.
+A generator that fails throws, so the kernel restarts it and, after its retries, marks it `failed`. A write that fails removes its part. The shell shows the message, and removes any part a closed tab left.
 
 ## Scripts
 

@@ -96,6 +96,198 @@ test('offers no "keep for later" with the engine on the main thread', async ({ p
   await expect(files(page).getByRole('button', { name: 'Keep for later' })).toHaveCount(0);
 });
 
+/** The files in `editor/files/`, by name, with their sizes. */
+const storedFiles = (page: Page): Promise<Record<string, number>> =>
+  page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const editor = await root.getDirectoryHandle('editor', { create: true });
+    const dir = await editor.getDirectoryHandle('files', { create: true });
+    const out: Record<string, number> = {};
+    for await (const entry of dir.values())
+      if (entry.kind === 'file') out[entry.name] = (await entry.getFile()).size;
+    return out;
+  });
+
+/** Polls in `page` until a file in `editor/files/` has a name containing `part`, and some bytes. */
+const fileAppears = (page: Page, part: string): Promise<boolean> =>
+  page.evaluate(async (wanted) => {
+    const root = await navigator.storage.getDirectory();
+    const editor = await root.getDirectoryHandle('editor', { create: true });
+    const dir = await editor.getDirectoryHandle('files', { create: true });
+    const started = performance.now();
+    // One look at a time, with a short wait between: the awaits are the point.
+    /* oxlint-disable eslint/no-await-in-loop */
+    while (performance.now() - started < 20_000) {
+      for await (const entry of dir.values())
+        if (
+          entry.kind === 'file' &&
+          entry.name.includes(wanted) &&
+          (await entry.getFile()).size > 0
+        )
+          return true;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    /* oxlint-enable eslint/no-await-in-loop */
+    return false;
+  }, part);
+
+/** When the stored file `name` was last written. */
+const modifiedAt = (page: Page, name: string): Promise<number> =>
+  page.evaluate(async (fileName) => {
+    const root = await navigator.storage.getDirectory();
+    const dir = await (await root.getDirectoryHandle('editor')).getDirectoryHandle('files');
+    return (await (await dir.getFileHandle(fileName)).getFile()).lastModified;
+  }, name);
+
+const MIB = 1024 * 1024;
+
+test('leaves no part-written file when the tab closes mid-generation, and makes it whole again', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await openPage(page);
+  const watcher = await page.context().newPage();
+  await openPage(watcher);
+  await files(page).getByLabel('Size').selectOption('200');
+  await files(page).getByRole('button', { name: 'Generate logs' }).click();
+  const seen = await fileAppears(watcher, 'logs-200mib-seed1');
+  const refused = (await files(page).locator('[data-message]').allTextContents()).join(' ');
+  test.skip(
+    !seen && /Not enough storage/.test(refused ?? ''),
+    'this profile has no room for 200 MiB',
+  );
+  expect(seen).toBe(true);
+  await page.close();
+
+  // The next tab's start removes what the closed one left half-written.
+  const next = await watcher.context().newPage();
+  await openPage(next);
+  const whole = (size: number | undefined) => size === undefined || size > 200 * MIB - 1_000;
+  await expect
+    .poll(async () =>
+      Object.entries(await storedFiles(next))
+        .filter(([name]) => name.includes('200mib'))
+        .every(([name, size]) => name === 'logs-200mib-seed1.ndjson' && whole(size)),
+    )
+    .toBe(true);
+
+  // Asked again, the same size and seed give the whole file.
+  await files(next).getByLabel('Size').selectOption('200');
+  await files(next).getByRole('button', { name: 'Generate logs' }).click();
+  await expect
+    .poll(async () => (await storedFiles(next))['logs-200mib-seed1.ndjson'], { timeout: 60_000 })
+    .toBeGreaterThan(200 * MIB - 1_000);
+});
+
+/** Drops a file of about `mib` MiB, made in the page, and waits for the engine to have it. */
+async function dropBig(page: Page, mib: number): Promise<void> {
+  const drop = await page.evaluateHandle((size) => {
+    const line = `${JSON.stringify({ level: 'info', msg: 'x'.repeat(200) })}\n`;
+    const chunk = line.repeat(Math.floor((1 << 20) / line.length));
+    const data = new DataTransfer();
+    data.items.add(
+      new File(
+        Array.from({ length: size }, () => chunk),
+        'big.ndjson',
+      ),
+    );
+    return data;
+  }, mib);
+  await files(page).dispatchEvent('drop', { dataTransfer: drop });
+  await expect(files(page).locator('[data-current]')).toContainText('Open: big.ndjson');
+}
+
+test('leaves no part-copied file when the tab closes mid-keep', async ({ page }) => {
+  test.setTimeout(90_000);
+  await openPage(page);
+  const watcher = await page.context().newPage();
+  await openPage(watcher);
+  await dropBig(page, 60);
+  await files(page).getByRole('button', { name: 'Keep for later' }).click();
+  const seen = await fileAppears(watcher, 'big.ndjson');
+  const said = (await files(page).locator('[data-message]').allTextContents()).join(' ');
+  test.skip(!seen && /Not enough storage/.test(said ?? ''), 'this profile has no room for 60 MiB');
+  expect(seen).toBe(true);
+  await page.close();
+
+  const next = await watcher.context().newPage();
+  await openPage(next);
+  // Nothing half-copied is left, or listed: only a whole kept file, if the copy finished first.
+  await expect
+    .poll(async () =>
+      Object.entries(await storedFiles(next)).every(
+        ([name, size]) => name.startsWith('kept-') && size > 60 * MIB - 2 * MIB,
+      ),
+    )
+    .toBe(true);
+  const listed = await files(next).getByRole('button', { name: 'big.ndjson' }).count();
+  const kept = Object.keys(await storedFiles(next)).length;
+  expect(listed).toBe(kept);
+});
+
+test('lists no part-copied file after the engine crashes mid-keep', async ({ page }) => {
+  test.setTimeout(90_000);
+  await openPage(page);
+  await dropBig(page, 60);
+  await files(page).getByRole('button', { name: 'Keep for later' }).click();
+  const seen = await fileAppears(page, 'big.ndjson');
+  const said = (await files(page).locator('[data-message]').allTextContents()).join(' ');
+  test.skip(!seen && /Not enough storage/.test(said ?? ''), 'this profile has no room for 60 MiB');
+  expect(seen).toBe(true);
+  await page.evaluate(() => {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
+    const { kernel } = Reflect.get(globalThis, 'editorE2E') as {
+      kernel: { inspect(): { kill(id: string): Promise<void> } };
+    };
+    return kernel.inspect().kill('engine');
+  });
+  // Whatever the crash left, the reload's start removes it, and nothing half-copied shows.
+  await page.reload();
+  await expect(status(page)).toHaveAttribute('data-engine', 'ready');
+  await expect
+    .poll(async () =>
+      Object.entries(await storedFiles(page)).every(
+        ([name, size]) => name.startsWith('kept-') && size > 60 * MIB - 2 * MIB,
+      ),
+    )
+    .toBe(true);
+  await expect(files(page).getByRole('button', { name: 'big.ndjson' })).toHaveCount(
+    Object.keys(await storedFiles(page)).length,
+  );
+});
+
+test('opens the file another tab generated, without writing it again', async ({ page }) => {
+  // This tab's list is from before the other tab made the file.
+  await openPage(page);
+  const first = await page.context().newPage();
+  await openPage(first);
+  await files(first).getByLabel('Size').selectOption('10');
+  await files(first).getByRole('button', { name: 'Generate logs' }).click();
+  await expect(status(first)).toHaveText(/100% parsed$/, { timeout: 60_000 });
+  const before = (await storedFiles(first))['logs-10mib-seed1.ndjson'];
+  const written = await modifiedAt(first, 'logs-10mib-seed1.ndjson');
+
+  await files(page).getByLabel('Size').selectOption('10');
+  await files(page).getByRole('button', { name: 'Generate logs' }).click();
+  await expect(status(page)).toHaveText(/100% parsed$/, { timeout: 60_000 });
+
+  // The first tab still reads its file: it wasn't truncated and written again.
+  const pageOf = await first.evaluate(async () => {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
+    const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
+      kernel: {
+        request(topic: unknown, value: unknown): Promise<{ lines: string[]; total: number }>;
+      };
+      topics: Record<string, unknown>;
+    };
+    return kernel.request(topics['resultsPage'], { of: 'input', from: 0, count: 2 });
+  });
+  expect(pageOf.lines).toHaveLength(2);
+  expect((await storedFiles(first))['logs-10mib-seed1.ndjson']).toBe(before);
+  expect(await modifiedAt(first, 'logs-10mib-seed1.ndjson')).toBe(written);
+  await first.close();
+});
+
 test('clears stored files, keeping the one open', async ({ page }) => {
   await openPage(page);
   const generate = files(page).getByRole('button', { name: 'Generate logs' });

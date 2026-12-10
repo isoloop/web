@@ -1,14 +1,13 @@
 // The shell's page (decision 1): the layout, the file controls, the editor's
 // surface and the status bar. The metrics strip (A7) comes later.
-import type { Kernel, KernelEvents } from '@isoloop/host';
+import type { Kernel } from '@isoloop/host';
 import { parseProgress, type Progress } from 'editor-contracts';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import type { Degraded, Durability } from './durability.ts';
 import { MF_CHANNEL } from './mf-channel.ts';
 import { PARTS } from './parts.ts';
 import type { Modes } from './mode.ts';
 import type { RemoteName } from './remotes.ts';
-
-type DurabilityDegraded = KernelEvents['bus:durability_degraded']['reason'];
 
 const WHERE = { main: 'main thread', isolate: 'isolate' } as const;
 
@@ -26,19 +25,32 @@ export type ShellProps = {
   files?: ReactNode;
   /** The size of the file open now, for the share parsed. */
   openSize?: number | undefined;
+  /** Why the bus keeps its persistent topics in memory, listened to since the kernel was made. */
+  durability: Durability;
 };
 
 /** Why the bus keeps persistent topics in memory, as the status bar says it. */
-export const DEGRADED: Readonly<Record<DurabilityDegraded, string>> = {
+export const DEGRADED: Readonly<Record<Degraded, string>> = {
   another_tab: 'another tab holds the bus’s storage',
   no_sync_access: 'this browser gives the bus no file access',
   open_failed: 'the bus couldn’t open its storage',
 };
 
-export function Shell({ kernel, modes, onSurface, failures, files, openSize }: ShellProps) {
+export function Shell({
+  kernel,
+  modes,
+  onSurface,
+  failures,
+  files,
+  openSize,
+  durability,
+}: ShellProps) {
   const surface = useRef<HTMLDivElement>(null);
   const progress = useProgress(kernel);
-  const degraded = useDegraded(kernel);
+  const degraded = useSyncExternalStore(
+    (fn) => durability.subscribe(fn),
+    () => durability.get(),
+  );
   const mfMessages = useMfMessages();
   useEffect(() => {
     const el = surface.current;
@@ -83,13 +95,6 @@ export function progressText(progress: Progress, size: number | undefined): stri
   const lines = `${progress.lines.toLocaleString('en')} lines`;
   if (!size) return lines;
   return `${lines}, ${Math.min(100, Math.floor((progress.bytes / size) * 100))}% parsed`;
-}
-
-/** Why persistent topics run in memory, from the kernel's `bus:durability_degraded` (decision 30). */
-function useDegraded(kernel: Kernel): DurabilityDegraded | undefined {
-  const [reason, setReason] = useState<DurabilityDegraded>();
-  useEffect(() => kernel.on('bus:durability_degraded', (e) => setReason(e.reason)), [kernel]);
-  return reason;
 }
 
 /** The engine's newest progress, watched on the kernel (decision 10). */

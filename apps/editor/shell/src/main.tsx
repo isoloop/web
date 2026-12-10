@@ -5,12 +5,13 @@ import './page.css';
 import { newFileId } from 'editor-contracts';
 import { useCallback, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { watchDurability } from './durability.ts';
 import { createFiles, type Current } from './files.ts';
 import generatorSrc from './generator.ts?isolate';
 import { createEditorKernel } from './kernel.ts';
 import { webLocks } from './locks.ts';
 import { OpenFiles } from './OpenFiles.tsx';
-import { opfsRoot, sweepOutputs } from './storage.ts';
+import { opfsRoot, sweepLeftovers } from './storage.ts';
 import type { MainThreadRemotes } from './main-thread.ts';
 import { modesFrom } from './mode.ts';
 import { startParts } from './parts.ts';
@@ -26,13 +27,15 @@ const entries = entriesOf(
 );
 const modes = modesFrom(new URLSearchParams(location.search));
 const kernel = createEditorKernel(entries);
+// Before anything else, so the one-time event is never missed.
+const durability = watchDurability(kernel);
 const locks = webLocks();
-// OPFS, where the page has it (decision 28). Output left by tabs that have
-// closed or crashed goes at once (decision 77).
+// OPFS, where the page has it (decision 28). Output and part-written files
+// left by tabs that have closed or crashed go at once (decision 77).
 const opfs = await opfsRoot();
 if (opfs)
-  void sweepOutputs(opfs, locks).catch((e: unknown) =>
-    console.warn('Output left by closed tabs was not removed:', e),
+  void sweepLeftovers(opfs, locks).catch((e: unknown) =>
+    console.warn('Files left by closed tabs were not removed:', e),
   );
 
 // E2E builds only (VITE_EDITOR_E2E=1, set by playwright.config.ts): the specs
@@ -78,6 +81,7 @@ function App() {
       onSurface={onSurface}
       failures={failures}
       openSize={current?.size}
+      durability={durability}
       files={
         <OpenFiles
           files={files}

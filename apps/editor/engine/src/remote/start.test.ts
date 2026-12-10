@@ -25,9 +25,9 @@ import type { Expected } from '../contract/fixtures/expected.ts';
 import expectedJson from '../contract/fixtures/expected.json';
 import { FIXTURES, generate, sha256 } from '../contract/fixtures/generate.ts';
 import { PLANS } from '../contract/fixtures/plans.ts';
-import { createMemoryOutput, type OutputDirectory, type SyncHandle } from '../ts/output.ts';
+import { createMemoryOutput, type SyncHandle } from '../ts/output.ts';
 import { createTsEngine } from '../ts/ts-engine.ts';
-import { startEngine } from './start.ts';
+import { startEngine, type KeepDirectory } from './start.ts';
 
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- our own file, written by write-expected.ts
 const want = (expectedJson as Expected)['10mb'] ?? expect.fail('no 10mb in expected.json');
@@ -855,7 +855,13 @@ function keepDirectory(failWrite?: DOMException) {
     files.set(name, next);
     return next;
   };
-  const dir: OutputDirectory = {
+  const dir: KeepDirectory = {
+    async rename(from, to) {
+      const moved = files.get(from);
+      if (!moved) throw new DOMException(from, 'NotFoundError');
+      files.set(to, moved);
+      files.delete(from);
+    },
     async getFileHandle(name) {
       if (!files.has(name)) files.set(name, new Uint8Array(0));
       return {
@@ -903,7 +909,7 @@ describe('file.keep (decision 84)', () => {
   const bigOpened = { id: 'k1', name: 'logs.ndjson', size: big.length, file: new Blob([big]) };
 
   /** Starts the engine with `bigOpened` open and a keep directory. */
-  async function withFile(dir: OutputDirectory | undefined, estimate = async () => ({})) {
+  async function withFile(dir: KeepDirectory | undefined, estimate = async () => ({})) {
     const fake = memoryBus();
     stops.push(
       startEngine(fake.bus, {
@@ -930,8 +936,11 @@ describe('file.keep (decision 84)', () => {
     });
     await fake.request({ of: 'input', from: 0, count: 1 });
     expect(copied).toBe(false);
+    // Mid-copy, the file is only under its part name: nothing shows as kept.
+    expect([...kept.files.keys()]).toEqual(['part-k1-kept-k1-logs.ndjson']);
     expect(await copying).toEqual({ path: 'editor/files/kept-k1-logs.ndjson' });
     expect(kept.files.get('kept-k1-logs.ndjson')).toEqual(big);
+    expect([...kept.files.keys()]).toEqual(['kept-k1-logs.ndjson']);
     expect(kept.calls.writes).toBe(4);
     // The handle is open for the copy only.
     expect(kept.open).toBe(0);
@@ -958,6 +967,22 @@ describe('file.keep (decision 84)', () => {
     expect(await open.ask<Kept>(fileKeep, { id: 'other' })).toEqual({ refused: 'not_open' });
   });
 
+  it('refuses a file kept before once another is open, and holds only the open one’s keep', async () => {
+    const kept = keepDirectory();
+    const fake = await withFile(kept.dir);
+    expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual({
+      path: 'editor/files/kept-k1-logs.ndjson',
+    });
+    await fake.bus.publish(fileOpened, { ...bigOpened, id: 'k2' });
+    await vi.waitFor(async () =>
+      expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual({ refused: 'not_open' }),
+    );
+    expect(await fake.ask<Kept>(fileKeep, { id: 'k2' })).toEqual({
+      path: 'editor/files/kept-k2-logs.ndjson',
+    });
+    expect(kept.calls.handles).toBe(2);
+  });
+
   it('refuses with no_opfs where there is no sync access handle', async () => {
     const fake = await withFile(undefined);
     expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual({ refused: 'no_opfs' });
@@ -974,7 +999,8 @@ describe('file.keep (decision 84)', () => {
     const kept = keepDirectory(new DOMException('full', 'QuotaExceededError'));
     const fake = await withFile(kept.dir);
     expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual({ refused: 'no_space' });
-    expect(kept.calls.removed).toEqual(['kept-k1-logs.ndjson']);
+    expect(kept.calls.removed).toEqual(['part-k1-kept-k1-logs.ndjson']);
+    expect(kept.files.size).toBe(0);
     expect(kept.open).toBe(0);
     // A refusal isn't kept: asking again copies again.
     expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual({ refused: 'no_space' });

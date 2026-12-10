@@ -7,7 +7,14 @@ import { bytesOf, generatedName, SIZES_MIB } from 'editor-generator';
 import { useCallback, useEffect, useState, type DragEvent } from 'react';
 import type { Current, Files } from './files.ts';
 import type { Locks } from './locks.ts';
-import { checkSpace, clearStored, listStored, type Directory, type Stored } from './storage.ts';
+import {
+  checkSpace,
+  clearStored,
+  listStored,
+  sweepParts,
+  type Directory,
+  type Stored,
+} from './storage.ts';
 
 export type OpenFilesProps = {
   files: Files;
@@ -72,7 +79,8 @@ export function OpenFiles({ files, root, locks, current, canKeep }: OpenFilesPro
   };
 
   const open = (file: File | undefined) => {
-    if (file) void act(`Opening ${file.name}`, () => files.openFile(file).then(() => undefined));
+    if (file && busy === undefined)
+      void act(`Opening ${file.name}`, () => files.openFile(file).then(() => undefined));
   };
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
@@ -84,8 +92,10 @@ export function OpenFiles({ files, root, locks, current, canKeep }: OpenFilesPro
   const generate = () =>
     void act(`Generating ${mib} MiB`, async () => {
       const name = generatedName(mib, seed);
-      // The same size and seed give the same bytes: a stored one is opened as it is.
-      const have = stored.find((s) => s.path.endsWith(`/${name}`));
+      // The same size and seed give the same bytes: a stored one is opened as
+      // it is. Read from OPFS now, not the list on the page: another tab may
+      // have made it since, and may have it open.
+      const have = root && (await listStored(root)).find((s) => s.path.endsWith(`/${name}`));
       if (have) {
         await files.openStored(have);
         return undefined;
@@ -97,12 +107,9 @@ export function OpenFiles({ files, root, locks, current, canKeep }: OpenFilesPro
       try {
         await files.generate(mib, seed);
       } catch (e) {
-        // What a failed generator wrote is cut short: it goes.
-        await root
-          ?.getDirectoryHandle('editor')
-          .then((d) => d.getDirectoryHandle('files'))
-          .then((d) => d.removeEntry(name))
-          .catch(() => {});
+        // A failed generator never wrote the final name; its part goes, now
+        // its open's lock is free.
+        if (root) await sweepParts(root, locks).catch(() => {});
         throw new Error(`The generator didn't finish: ${why(e)}`, { cause: e });
       }
       return undefined;

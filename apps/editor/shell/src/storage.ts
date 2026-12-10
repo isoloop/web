@@ -8,7 +8,7 @@
 // has a file open and the browser lets go of when the tab closes or crashes
 // (src/locks.ts). Sync access handles can't tell: the engine opens one only
 // while it reads or writes (decision 30).
-import { keptFileOf } from 'editor-contracts';
+import { keptFileOf, partFileOf } from 'editor-contracts';
 import { FILES_DIR } from 'editor-generator';
 import { fileLock, openLock, type Locks } from './locks.ts';
 
@@ -76,7 +76,8 @@ async function dirAt(root: Directory, path: readonly string[]): Promise<Director
 /** The files in `editor/files/`, by name. */
 export async function listStored(root: Directory): Promise<Stored[]> {
   const dir = await dirAt(root, FILES_DIR);
-  const names = await dir.fileNames();
+  // A part is a file still being written, or one a closed tab left: never listed.
+  const names = (await dir.fileNames()).filter((name) => partFileOf(name) === undefined);
   const files = await Promise.all(
     names.map(async (name) => {
       try {
@@ -142,6 +143,29 @@ export async function sweepOutputs(root: Directory, locks: Locks): Promise<numbe
   return removed;
 }
 
+/**
+ * Removes the files in `editor/files/` left part-written by tabs that have
+ * closed or crashed mid-write (`partFileName`): those whose open no tab holds.
+ * A part a tab is still writing stays.
+ * @returns How many files it removed.
+ */
+export async function sweepParts(root: Directory, locks: Locks): Promise<number> {
+  const dir = await dirAt(root, FILES_DIR);
+  let removed = 0;
+  for (const name of await dir.fileNames()) {
+    const part = partFileOf(name);
+    if (part === undefined) continue;
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one lock at a time
+    if (await removeIfFree(locks, openLock(part.id), dir, name)) removed += 1;
+  }
+  return removed;
+}
+
+/** At a tab's start: removes what closed or crashed tabs left, output and part-written files. */
+export async function sweepLeftovers(root: Directory, locks: Locks): Promise<number> {
+  return (await sweepOutputs(root, locks)) + (await sweepParts(root, locks));
+}
+
 /** What "clear stored files" left: files a tab still has open. */
 export type Cleared = { removed: number; inUse: string[] };
 
@@ -155,12 +179,14 @@ export async function clearStored(root: Directory, locks: Locks): Promise<Cleare
   let removed = 0;
   const inUse: string[] = [];
   for (const name of await dir.fileNames()) {
+    // Parts go by their open's lock, below.
+    if (partFileOf(name) !== undefined) continue;
     const path = [...FILES_DIR, name].join('/');
     // oxlint-disable-next-line eslint/no-await-in-loop -- one lock at a time
     if (await removeIfFree(locks, fileLock(path), dir, name)) removed += 1;
-    else inUse.push(name);
+    else inUse.push(keptFileOf(name)?.name ?? name);
   }
-  removed += await sweepOutputs(root, locks);
+  removed += await sweepLeftovers(root, locks);
   return { removed, inUse };
 }
 

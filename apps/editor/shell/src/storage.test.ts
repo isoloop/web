@@ -4,6 +4,7 @@ import {
   clearStored,
   listStored,
   outputId,
+  sweepParts,
   spaceMessage,
   sweepOutputs,
   type Directory,
@@ -83,7 +84,39 @@ describe('sweepOutputs', () => {
   });
 });
 
+const ID1 = '0b7c1f9e-2d4a-4c55-9e0f-3a1b2c3d4e5f';
+const ID2 = '1c8d2a0f-3e5b-4d66-8f10-4b2c3d4e5f60';
+
+describe('sweepParts', () => {
+  it('removes part-written files whose open no tab holds, and keeps one being written', async () => {
+    const { root, dir } = fakeRoot();
+    const files = dir('editor', 'files');
+    files.files.set(`part-${ID1}-logs-200mib-seed1.ndjson`, 8_400_000);
+    files.files.set(`part-${ID2}-kept-${ID2}-a.ndjson`, 9_400_000);
+    files.files.set('logs-1mib-seed1.ndjson', 1);
+    expect(await sweepParts(root, fakeLocks([openLock(ID2)]))).toBe(1);
+    expect([...files.files.keys()].toSorted()).toEqual([
+      'logs-1mib-seed1.ndjson',
+      `part-${ID2}-kept-${ID2}-a.ndjson`,
+    ]);
+  });
+});
+
 describe('clearStored', () => {
+  it('names a kept file it keeps by the name it was opened with, and leaves a part being written', async () => {
+    const { root, dir } = fakeRoot();
+    const files = dir('editor', 'files');
+    const kept = `kept-${ID1}-mine.ndjson`;
+    files.files.set(kept, 3);
+    files.files.set(`part-${ID2}-logs-1mib-seed1.ndjson`, 3);
+    const cleared = await clearStored(
+      root,
+      fakeLocks([fileLock(`editor/files/${kept}`), openLock(ID2)]),
+    );
+    expect(cleared).toEqual({ removed: 0, inUse: ['mine.ndjson'] });
+    expect(files.files.size).toBe(2);
+  });
+
   it('empties editor/files/ and the unused output, and keeps the files a tab has open', async () => {
     const { root, dir } = fakeRoot();
     const files = dir('editor', 'files');
@@ -103,8 +136,9 @@ describe('clearStored', () => {
 });
 
 describe('listStored', () => {
-  it('lists editor/files/ with paths and sizes, a kept file by its own name', async () => {
+  it('lists editor/files/ with paths and sizes, a kept file by its own name, and no part', async () => {
     const { root, dir } = fakeRoot();
+    dir('editor', 'files').files.set(`part-${ID2}-logs-200mib-seed1.ndjson`, 4);
     dir('editor', 'files').files.set('b.ndjson', 7);
     dir('editor', 'files').files.set('a.ndjson', 5);
     const id = '0b7c1f9e-2d4a-4c55-9e0f-3a1b2c3d4e5f';

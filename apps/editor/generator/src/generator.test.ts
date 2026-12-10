@@ -7,7 +7,9 @@ import {
   inMemory,
   readConfig,
   SIZES_MIB,
+  writeStaged,
   writeTo,
+  type StagingDirectory,
   type SyncWriter,
 } from './generator.ts';
 import { logChunks } from './logs.ts';
@@ -156,5 +158,70 @@ describe('inMemory', () => {
     expect(() => inMemory({ id: 'a', name: 'f', seed: 1, bytes: MEMORY_MAX_BYTES + 1 })).toThrow(
       RangeError,
     );
+  });
+});
+
+/** A staging directory in memory; `failAt` makes the write of that many bytes throw. */
+function fakeStaging(failAt?: number) {
+  const files = new Map<string, number>();
+  const log: string[] = [];
+  const dir: StagingDirectory = {
+    async open(name) {
+      files.set(name, 0);
+      log.push(`open ${name}`);
+      return {
+        write(buffer, { at }) {
+          if (failAt !== undefined && at + buffer.length > failAt)
+            throw new DOMException('full', 'QuotaExceededError');
+          files.set(name, at + buffer.length);
+          return buffer.length;
+        },
+        truncate: (size) => void files.set(name, size),
+        flush: () => {},
+        close: () => {},
+      };
+    },
+    has: async (name) => files.has(name),
+    async remove(name) {
+      log.push(`remove ${name}`);
+      files.delete(name);
+    },
+    async rename(from, to) {
+      log.push(`rename ${from} ${to}`);
+      files.set(to, files.get(from) ?? 0);
+      files.delete(from);
+    },
+  };
+  return { dir, files, log };
+}
+
+describe('writeStaged', () => {
+  const config = { id: 'abc', name: 'logs-1mib-seed1.ndjson', seed: 1, bytes: 2_000_000 };
+
+  it('writes under the part name, and renames it once whole', async () => {
+    const { dir, files, log } = fakeStaging();
+    const size = await writeStaged(dir, config);
+    expect(log).toEqual([
+      'open part-abc-logs-1mib-seed1.ndjson',
+      'rename part-abc-logs-1mib-seed1.ndjson logs-1mib-seed1.ndjson',
+    ]);
+    expect([...files]).toEqual([['logs-1mib-seed1.ndjson', size]]);
+  });
+
+  it('never makes the final name when the write fails, and removes its part', async () => {
+    const { dir, files, log } = fakeStaging(1_500_000);
+    await expect(writeStaged(dir, config)).rejects.toThrow('full');
+    expect(files.size).toBe(0);
+    expect(log.at(-1)).toBe('remove part-abc-logs-1mib-seed1.ndjson');
+  });
+
+  it('keeps a file another tab finished meanwhile, and drops its own part', async () => {
+    const { dir, files, log } = fakeStaging();
+    const other = { ...config, id: 'def' };
+    await writeStaged(dir, other);
+    await writeStaged(dir, config);
+    expect([...files.keys()]).toEqual(['logs-1mib-seed1.ndjson']);
+    expect(log.at(-1)).toBe('remove part-abc-logs-1mib-seed1.ndjson');
+    expect(log.filter((l) => l.startsWith('rename'))).toHaveLength(1);
   });
 });

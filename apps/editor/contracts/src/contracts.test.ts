@@ -14,6 +14,8 @@ import type { QueryPlan } from '../../engine/src/contract/plan.ts';
 import list, {
   keptFileName,
   keptFileOf,
+  partFileName,
+  partFileOf,
   fileKeep,
   fileOpened,
   newFileId,
@@ -112,6 +114,15 @@ describe('the editor topics', () => {
     expect(keptFileOf(name)).toEqual({ id, name: 'my-logs - 2026.ndjson' });
     expect(keptFileOf('logs-1mib-seed1.ndjson')).toBeUndefined();
     expect(keptFileOf(`kept-${id}-`)).toBeUndefined();
+  });
+
+  it('name a file being written by its open’s id and its final name, and read both back', () => {
+    const id = newFileId();
+    const name = partFileName(id, 'logs-1mib-seed1.ndjson');
+    expect(name).toBe(`part-${id}-logs-1mib-seed1.ndjson`);
+    expect(partFileOf(name)).toEqual({ id, name: 'logs-1mib-seed1.ndjson' });
+    expect(partFileOf(keptFileName(id, 'a'))).toBeUndefined();
+    expect(keptFileOf(name)).toBeUndefined();
   });
 
   it('keep the last file only, in memory', () => {

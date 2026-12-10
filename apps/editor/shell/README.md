@@ -32,20 +32,22 @@ The shell spawns the isolates before `startParts` returns, and its stop never st
 The page opens a file three ways, and each publishes it on `file.opened` with a fresh id (`newFileId`):
 
 - **Drop or pick one.** Its `File` goes on the bus as a handle, never its bytes (decision 9); the engine reads it where it is. A reload loses it, as memory topics don't survive one (decision 27), and the page says so.
-- **Generate one,** 1 to 200 MiB from a seed, in the generator isolate ([`../generator`](../generator/)), which writes it to OPFS, or to memory where OPFS is missing. Before it writes to OPFS, the page checks `navigator.storage.estimate()` and refuses with the space needed and the space left (decision 29). The same size and seed give the same file, so one already stored is opened, not made again.
+- **Generate one,** 1 to 200 MiB from a seed, in the generator isolate ([`../generator`](../generator/)), which writes it to OPFS, or to memory where OPFS is missing. Before it writes to OPFS, the page checks `navigator.storage.estimate()` and refuses with the space needed and the space left (decision 29). The same size and seed give the same file, so one already stored is opened, not made again: the page reads `editor/files/` again just before, since another tab may have made it since and have it open.
 - **Reopen a stored one** from `editor/files/`, after a reload too, with a fresh id. `file.opened` carries its `path`.
 
 **"Keep for later"** (decision 84) asks the engine on `file.keep` to copy a dropped file, or one generated to memory, into `editor/files/`. The engine does it in its worker, and the file is then listed by the name it was opened with, and opens again after a reload. The page says why when it can't: no space, no storage, or the file is no longer open. It's offered only with OPFS and the engine in an isolate: under `?engine=main` nothing answers `file.keep`, and the main thread has no sync access handle (as decisions 28 and 80 keep output in memory there).
 
-"Clear stored files" empties `editor/files/` and the engine's output in `editor/output/`, except what a tab has open: its stored file and its output stay, and the page names them.
+"Clear stored files" empties `editor/files/` and the engine's output in `editor/output/`, except what a tab has open: its stored file and its output stay, and the page names them (a kept file by the name it was opened with).
 
-Which files are in use is told by Web Locks ([`src/locks.ts`](src/locks.ts)). A tab holds `editor-open:<id>` for the file it has open, and shares `editor-file:<path>` for a stored one, until it opens the next. The browser lets go of both when the tab closes or crashes. At start, each tab removes the output files in `editor/output/` whose id no tab holds (decision 77), so output left by closed or crashed tabs goes. An engine that restarts keeps its tab's locks, and resumes on its output. Sync access handles can't tell this: the engine opens one only while it reads or writes (decision 30).
+The generator and "keep for later" write a file under a part name, `part-<id>-<name>`, and rename it once whole, so the page never lists a file cut short. A part is never listed.
+
+Which files are in use is told by Web Locks ([`src/locks.ts`](src/locks.ts)). A tab holds `editor-open:<id>` for the file it has open, and shares `editor-file:<path>` for a stored one, until it opens the next. The browser lets go of both when the tab closes or crashes. At start, each tab removes the output files in `editor/output/` and the part files in `editor/files/` whose id no tab holds (decision 77), so what closed or crashed tabs left goes; so does "clear stored files", and a failed generation removes its part. An engine that restarts keeps its tab's locks, and resumes on its output. Sync access handles can't tell this: the engine opens one only while it reads or writes (decision 30).
 
 Without OPFS (decision 28) the stored files, their controls and "keep for later" are hidden, and the generator offers only the sizes that fit in memory: 1, 10 and 60 MiB.
 
 ## The status bar
 
-Where each part runs; the engine's lines parsed and the share of the open file, from `kernel.watch` on `parse.progress`; why the bus keeps its persistent topics in memory, from the kernel's `bus:durability_degraded`, when it does; the count of `mf:` messages; and why a part didn't start.
+Where each part runs; the engine's lines parsed and the share of the open file, from `kernel.watch` on `parse.progress`; why the bus keeps its persistent topics in memory, from the kernel's `bus:durability_degraded`, when it does (listened to from the task the kernel is made in, so the one-time event is never missed); the count of `mf:` messages; and why a part didn't start.
 
 ## Shared Preact
 
