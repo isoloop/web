@@ -29,7 +29,7 @@ export type ShellProps = {
 };
 
 /** Why the bus keeps persistent topics in memory, as the status bar says it. */
-const DEGRADED: Readonly<Record<DurabilityDegraded, string>> = {
+export const DEGRADED: Readonly<Record<DurabilityDegraded, string>> = {
   another_tab: 'another tab holds the bus’s storage',
   no_sync_access: 'this browser gives the bus no file access',
   open_failed: 'the bus couldn’t open its storage',
