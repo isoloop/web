@@ -652,6 +652,25 @@ importers:
         specifier: 'catalog:'
         version: 5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(jiti@2.4.2)(yaml@2.9.1))
 
+  apps/editor/generator:
+    dependencies:
+      '@isoloop/runtime':
+        specifier: catalog:isoloop
+        version: 0.3.0-next.2(vitest@5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(jiti@2.4.2)(yaml@2.9.1)))
+      editor-contracts:
+        specifier: workspace:*
+        version: link:../contracts
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.5(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)(jiti@2.4.2)(yaml@2.9.1))
+
   apps/editor/shell:
     dependencies:
       '@isoloop/bus':
@@ -672,6 +691,9 @@ importers:
       editor-contracts:
         specifier: workspace:*
         version: link:../contracts
+      editor-generator:
+        specifier: workspace:*
+        version: link:../generator
       preact:
         specifier: catalog:preact
         version: 11.2.0(preact-render-to-string@6.8.3)

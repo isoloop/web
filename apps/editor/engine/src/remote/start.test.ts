@@ -2,6 +2,7 @@
 // through a bus held in memory that keeps records as the editor's topics do.
 import {
   CURRENT,
+  fileKeep,
   fileOpened,
   parseCheckpoint,
   parseErrors,
@@ -24,9 +25,9 @@ import type { Expected } from '../contract/fixtures/expected.ts';
 import expectedJson from '../contract/fixtures/expected.json';
 import { FIXTURES, generate, sha256 } from '../contract/fixtures/generate.ts';
 import { PLANS } from '../contract/fixtures/plans.ts';
-import { createMemoryOutput } from '../ts/output.ts';
+import { createMemoryOutput, type SyncHandle } from '../ts/output.ts';
 import { createTsEngine } from '../ts/ts-engine.ts';
-import { startEngine } from './start.ts';
+import { startEngine, type KeepDirectory } from './start.ts';
 
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- our own file, written by write-expected.ts
 const want = (expectedJson as Expected)['10mb'] ?? expect.fail('no 10mb in expected.json');
@@ -162,6 +163,15 @@ function memoryBus(
     return (await respond(value, { id: 'r', from: 'editor', signal })) as Page;
   };
 
+  /** Asks the responder on `topic`, as a request would. */
+  const ask = async <T>(topic: { name: string }, value: unknown): Promise<T> => {
+    const respond = responders.get(topic.name);
+    if (!respond) throw new Error(`no responder on ${topic.name}`);
+    const signal = new AbortController().signal;
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the responder's reply
+    return (await respond(value, { id: 'k', from: 'host', signal })) as T;
+  };
+
   /** Calls `fn` with each record as it's published. */
   const onPublish = (fn: (name: string, value: unknown) => void): void => {
     watchers.push(fn);
@@ -172,6 +182,7 @@ function memoryBus(
     logs,
     values,
     request,
+    ask,
     onPublish,
     get maxWaiting() {
       return maxWaiting;
@@ -843,5 +854,294 @@ describe('startEngine', () => {
     const count = values(parseCheckpoint).length;
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(values(parseCheckpoint).length).toBe(count);
+  });
+});
+
+/**
+ * A directory of in-memory files reached through sync access handles, as
+ * `file.keep` copies into. `failWrite` makes a write throw that error.
+ */
+function keepDirectory({
+  failHandle,
+  failWrite,
+  onWrite,
+  held = 0,
+}: {
+  /** Each write throws this. */
+  failWrite?: DOMException;
+  /** Hears each write, with how many there have been. */
+  onWrite?: (writes: number) => void;
+  /** How many tries at a sync access handle fail as held by another first. */
+  held?: number;
+  /** Each try at a sync access handle throws this. */
+  failHandle?: DOMException;
+} = {}) {
+  const files = new Map<string, Uint8Array>();
+  const calls = { handles: 0, held: 0, writes: 0, removed: [] as string[] };
+  let open = 0;
+  const grow = (name: string, size: number): Uint8Array => {
+    const now = files.get(name) ?? new Uint8Array(0);
+    if (now.length >= size) return now;
+    const next = new Uint8Array(size);
+    next.set(now);
+    files.set(name, next);
+    return next;
+  };
+  const dir: KeepDirectory = {
+    async rename(from, to) {
+      const moved = files.get(from);
+      if (!moved) throw new DOMException(from, 'NotFoundError');
+      files.set(to, moved);
+      files.delete(from);
+    },
+    async getFileHandle(name, options) {
+      // As Chromium refuses a backslash in a name.
+      if (name.includes('\\')) throw new TypeError(`Name is not allowed: ${name}`);
+      if (!files.has(name)) {
+        if (!options.create) throw new DOMException(name, 'NotFoundError');
+        files.set(name, new Uint8Array(0));
+      }
+      return {
+        async createSyncAccessHandle(): Promise<SyncHandle> {
+          if (failHandle) throw failHandle;
+          if (calls.held < held) {
+            calls.held += 1;
+            throw new DOMException('held', 'NoModificationAllowedError');
+          }
+          calls.handles += 1;
+          open += 1;
+          return {
+            read: () => 0,
+            write(buffer, { at }) {
+              if (failWrite) throw failWrite;
+              calls.writes += 1;
+              grow(name, at + buffer.length).set(buffer, at);
+              onWrite?.(calls.writes);
+              return buffer.length;
+            },
+            truncate: (size) =>
+              void files.set(name, (files.get(name) ?? new Uint8Array(0)).slice(0, size)),
+            flush: () => {},
+            close: () => {
+              open -= 1;
+            },
+          };
+        },
+      };
+    },
+    async removeEntry(name) {
+      calls.removed.push(name);
+      files.delete(name);
+    },
+  };
+  return {
+    dir,
+    files,
+    calls,
+    get open() {
+      return open;
+    },
+  };
+}
+
+type Kept = { path: string } | { refused: string };
+
+const NOTHING = (): void => {};
+
+describe('file.keep (decision 84)', () => {
+  /** A file of a few MiB, so the copy takes several pieces. */
+  const big = new Uint8Array(3 * 1024 * 1024 + 17).map((_, i) => i % 251);
+  const bigOpened = { id: 'k1', name: 'logs.ndjson', size: big.length, file: new Blob([big]) };
+
+  /** Starts the engine with `bigOpened` open and a keep directory. */
+  async function withFile(dir: KeepDirectory | undefined, estimate = async () => ({})) {
+    const fake = memoryBus();
+    const stop = startEngine(fake.bus, {
+      createEngine: () => createTsEngine({ openOutput: async () => createMemoryOutput() }),
+      keepDirectory: async () => dir,
+      estimate,
+    });
+    stops.push(stop);
+    await fake.bus.publish(fileOpened, bigOpened);
+    await vi.waitFor(async () =>
+      expect((await fake.request({ of: 'input', from: 0, count: 1 })).total).toBeGreaterThan(0),
+    );
+    return Object.assign(fake, { stop });
+  }
+
+  it('gives timers a turn between pieces', async () => {
+    const kept = keepDirectory();
+    const fake = await withFile(kept.dir);
+    let writesWhenTimerRan = -1;
+    const copying = fake.ask<Kept>(fileKeep, { id: 'k1' });
+    setTimeout(() => {
+      writesWhenTimerRan = kept.calls.writes;
+    }, 0);
+    await copying;
+    expect(kept.calls.writes).toBe(4);
+    expect(writesWhenTimerRan).toBeGreaterThanOrEqual(0);
+    expect(writesWhenTimerRan).toBeLessThan(4);
+  });
+
+  it('stops copying when the engine stops, renaming nothing and removing the part', async () => {
+    let stop = NOTHING;
+    const kept = keepDirectory({ onWrite: (writes) => writes === 1 && stop() });
+    const fake = await withFile(kept.dir);
+    ({ stop } = fake);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual({ refused: 'failed' });
+    errors.mockRestore();
+    expect(kept.calls.removed).toEqual(['part-k1-logs.ndjson']);
+    expect(kept.calls.writes).toBe(1);
+    expect(kept.files.size).toBe(0);
+    expect(kept.open).toBe(0);
+  });
+
+  it('answers failed at once for a name the browser refuses, and tries again when asked again', async () => {
+    const kept = keepDirectory();
+    const fake = memoryBus();
+    stops.push(
+      startEngine(fake.bus, {
+        createEngine: () => createTsEngine({ openOutput: async () => createMemoryOutput() }),
+        keepDirectory: async () => kept.dir,
+      }),
+    );
+    await fake.bus.publish(fileOpened, { ...bigOpened, name: 'a\\b.ndjson' });
+    await vi.waitFor(async () =>
+      expect((await fake.request({ of: 'input', from: 0, count: 1 })).total).toBeGreaterThan(0),
+    );
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual({ refused: 'failed' });
+    expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual({ refused: 'failed' });
+    expect(errors).toHaveBeenCalledTimes(2);
+    errors.mockRestore();
+    expect(kept.files.size).toBe(0);
+  });
+
+  it('removes the part when no handle can be had on it, and answers failed', async () => {
+    const kept = keepDirectory({ failHandle: new DOMException('no', 'NotReadableError') });
+    const fake = await withFile(kept.dir);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual({ refused: 'failed' });
+    errors.mockRestore();
+    expect(kept.calls.removed).toEqual(['part-k1-logs.ndjson']);
+    expect(kept.files.size).toBe(0);
+  });
+
+  it('copies again when the kept file is gone, as after "clear stored files"', async () => {
+    const kept = keepDirectory();
+    const fake = await withFile(kept.dir);
+    const path = { path: 'editor/files/kept-k1-logs.ndjson' };
+    expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual(path);
+    kept.files.delete('kept-k1-logs.ndjson');
+    expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual(path);
+    expect(kept.files.get('kept-k1-logs.ndjson')).toEqual(big);
+    expect(kept.calls.handles).toBe(2);
+  });
+
+  it('waits for a handle another still holds, as after the engine restarted mid-copy', async () => {
+    const kept = keepDirectory({ held: 2 });
+    const fake = await withFile(kept.dir);
+    expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual({
+      path: 'editor/files/kept-k1-logs.ndjson',
+    });
+    expect(kept.calls.held).toBe(2);
+  });
+
+  it('copies the open file in pieces and answers with its path, answering pages meanwhile', async () => {
+    const kept = keepDirectory();
+    const fake = await withFile(kept.dir);
+    const copying = fake.ask<Kept>(fileKeep, { id: 'k1' });
+    // A page asked during the copy is answered before the copy ends.
+    let copied = false;
+    void copying.then(() => {
+      copied = true;
+    });
+    await fake.request({ of: 'input', from: 0, count: 1 });
+    expect(copied).toBe(false);
+    // Mid-copy, the file is only under its part name: nothing shows as kept.
+    expect([...kept.files.keys()]).toEqual(['part-k1-logs.ndjson']);
+    expect(await copying).toEqual({ path: 'editor/files/kept-k1-logs.ndjson' });
+    expect(kept.files.get('kept-k1-logs.ndjson')).toEqual(big);
+    expect([...kept.files.keys()]).toEqual(['kept-k1-logs.ndjson']);
+    expect(kept.calls.writes).toBe(4);
+    // The handle is open for the copy only.
+    expect(kept.open).toBe(0);
+  });
+
+  it('makes one copy for the same request twice, and gives the same path after it', async () => {
+    const kept = keepDirectory();
+    const fake = await withFile(kept.dir);
+    const [a, b] = await Promise.all([
+      fake.ask<Kept>(fileKeep, { id: 'k1' }),
+      fake.ask<Kept>(fileKeep, { id: 'k1' }),
+    ]);
+    expect(a).toEqual({ path: 'editor/files/kept-k1-logs.ndjson' });
+    expect(b).toEqual(a);
+    expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual(a);
+    expect(kept.calls.handles).toBe(1);
+  });
+
+  it('refuses a file that isn’t the one open with not_open', async () => {
+    const fake = memoryBus();
+    stops.push(startEngine(fake.bus, { keepDirectory: async () => keepDirectory().dir }));
+    expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual({ refused: 'not_open' });
+    const open = await withFile(keepDirectory().dir);
+    expect(await open.ask<Kept>(fileKeep, { id: 'other' })).toEqual({ refused: 'not_open' });
+  });
+
+  it('refuses a file kept before once another is open, and holds only the open one’s keep', async () => {
+    const kept = keepDirectory();
+    const fake = await withFile(kept.dir);
+    expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual({
+      path: 'editor/files/kept-k1-logs.ndjson',
+    });
+    await fake.bus.publish(fileOpened, { ...bigOpened, id: 'k2' });
+    await vi.waitFor(async () =>
+      expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual({ refused: 'not_open' }),
+    );
+    expect(await fake.ask<Kept>(fileKeep, { id: 'k2' })).toEqual({
+      path: 'editor/files/kept-k2-logs.ndjson',
+    });
+    expect(kept.calls.handles).toBe(2);
+  });
+
+  it('refuses with no_opfs where there is no sync access handle', async () => {
+    const fake = await withFile(undefined);
+    expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual({ refused: 'no_opfs' });
+  });
+
+  it('refuses with no_space when the estimate leaves too little, without writing', async () => {
+    const kept = keepDirectory();
+    const fake = await withFile(kept.dir, async () => ({ quota: 1_000, usage: 10 }));
+    expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual({ refused: 'no_space' });
+    expect(kept.calls.handles).toBe(0);
+  });
+
+  it('refuses with no_space on a quota error mid-copy, removes what it wrote, and tries again when asked again', async () => {
+    const kept = keepDirectory({ failWrite: new DOMException('full', 'QuotaExceededError') });
+    const fake = await withFile(kept.dir);
+    expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual({ refused: 'no_space' });
+    expect(kept.calls.removed).toEqual(['part-k1-logs.ndjson']);
+    expect(kept.files.size).toBe(0);
+    expect(kept.open).toBe(0);
+    // A refusal isn't kept: asking again copies again.
+    expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual({ refused: 'no_space' });
+    expect(kept.calls.handles).toBe(2);
+  });
+
+  it('answers a file opened from its path with that path, copying nothing', async () => {
+    const kept = keepDirectory();
+    const fake = memoryBus();
+    stops.push(
+      startEngine(fake.bus, {
+        keepDirectory: async () => kept.dir,
+        readFile: async () => new Blob(['{"a":1}\n']),
+        createEngine: () => createTsEngine({ openOutput: async () => createMemoryOutput() }),
+      }),
+    );
+    await fake.bus.publish(fileOpened, { id: 'p1', name: 'a', size: 8, path: 'editor/files/a' });
+    expect(await fake.ask<Kept>(fileKeep, { id: 'p1' })).toEqual({ path: 'editor/files/a' });
+    expect(kept.calls.handles).toBe(0);
   });
 });

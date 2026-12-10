@@ -285,9 +285,19 @@ test('tells the editor when another tab holds the file the engine writes', async
 
 test('opens the next file while another tab holds the last one’s output', async ({ page }) => {
   const editor = await openEditor(page);
-  const first = await newId(page);
-  await openText(page, first, '{"a":1}\n{"a":2}\n');
+  // Opened from the page, so this tab holds the file's id and the second
+  // tab's sweep of closed tabs' output leaves it alone (decision 77).
+  await page
+    .getByRole('region', { name: 'Files' })
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'first.ndjson',
+      mimeType: 'application/x-ndjson',
+      buffer: Buffer.from('{"a":1}\n{"a":2}\n'),
+    });
   await expect(editor.locator('output')).toHaveText('ready, 2 lines parsed');
+  const first = await page.locator('[data-current]').getAttribute('data-current');
+  if (!first) throw new Error('no file open');
   const other = await holdOutputInAnotherTab(page, first);
   await openText(page, await newId(page), '{"b":1}\n{"b":2}\n{"b":3}\n');
   await expect(editor.locator('output')).toHaveText('ready, 3 lines parsed');
