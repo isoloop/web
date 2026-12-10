@@ -30,6 +30,11 @@ export type OpenFilesProps = {
    * thread, which has no sync access handle either (decisions 80, 84).
    */
   canKeep: boolean;
+  /**
+   * Whether the engine is listening for `file.keep` now (src/engine-ready.ts):
+   * Keep waits while it starts or restarts, since a request sent then is lost.
+   */
+  engineReady: boolean;
 };
 
 const REFUSED: Readonly<Record<Extract<KeepReply, { refused: string }>['refused'], string>> = {
@@ -51,7 +56,7 @@ const sizeText = (bytes: number): string =>
   bytes < MIB ? `${Math.ceil(bytes / 1024)} KiB` : `${(bytes / MIB).toFixed(1)} MiB`;
 const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-export function OpenFiles({ files, root, locks, current, canKeep }: OpenFilesProps) {
+export function OpenFiles({ files, root, locks, current, canKeep, engineReady }: OpenFilesProps) {
   const [stored, setStored] = useState<Stored[]>([]);
   const [busy, setBusy] = useState<string>();
   const [message, setMessage] = useState<string>();
@@ -223,7 +228,7 @@ export function OpenFiles({ files, root, locks, current, canKeep }: OpenFilesPro
             <button
               type="button"
               className="ui-button"
-              disabled={busy !== undefined}
+              disabled={busy !== undefined || !engineReady}
               onClick={() =>
                 void act(`Keeping ${current.name}`, async () => {
                   try {

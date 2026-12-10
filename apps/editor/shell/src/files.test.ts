@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   createFiles,
   GENERATOR_GRANTS,
+  GONE,
   keepTimeoutMs,
+  NO_ANSWER,
   type Current,
   type FilesKernel,
 } from './files.ts';
@@ -260,10 +262,13 @@ describe('createFiles', () => {
     });
     await files.openFile(new File(['{}\n'], 'a.ndjson'));
     const refused = files.keep();
+    // The kept file's lock comes first, then the request.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     answer({ refused: 'no_space' });
     expect(await refused).toEqual({ refused: 'no_space' });
     // Kept, but another file opened meanwhile: that one isn't marked stored.
     const late = files.keep();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     await files.openFile(new File(['{}\n'], 'b.ndjson'));
     answer({ path: 'editor/files/kept-id1-a.ndjson' });
     await late;
@@ -356,5 +361,110 @@ describe('createFiles', () => {
     expect(opens.map((o) => o.stored)).toEqual([false]);
     expect(held()).toEqual([openLock('id1')]);
     expect(kernel.listening()).toBe(0);
+  });
+  it('holds the kept file’s lock from before it asks, so a clear in another tab meanwhile skips it', async () => {
+    const { locks, held } = recordingLocks();
+    const kept = fileLock('editor/files/kept-id1-a.ndjson');
+    // What another tab's "clear stored files" finds while the engine copies and renames.
+    let clearFound: string[] = [];
+    const kernel = fakeKernel(
+      () => {},
+      async (id) => {
+        clearFound = held();
+        return { path: `editor/files/kept-${id}-a.ndjson` };
+      },
+    );
+    const files = createFiles({ kernel: asKernel(kernel), locks, generatorSrc: 'g', newId: ids() });
+    await files.openFile(new File(['{}\n'], 'a.ndjson'));
+    await files.keep();
+    expect(clearFound).toContain(kept);
+    expect(await locks.ifFree(kept, async () => 'removed')).toBe(false);
+    expect(held()).toEqual([kept, openLock('id1')]);
+  });
+
+  it('lets go of the kept file’s lock on a refusal, a failure, or an answer for another path', async () => {
+    const answers: Array<() => Promise<unknown>> = [
+      async () => ({ refused: 'failed' }),
+      async () => {
+        throw Object.assign(new Error('No reply on file.keep.v1 within 30000 ms'), {
+          code: 'timeout',
+        });
+      },
+      async () => {
+        throw Object.assign(new Error('no isolate can answer'), { code: 'no_responder' });
+      },
+      async () => ({ path: 'editor/files/elsewhere.ndjson' }),
+    ];
+    const kernel = fakeKernel(
+      () => {},
+      async () => (answers.shift() ?? (async () => ({ refused: 'failed' })))(),
+    );
+    const { locks, held } = recordingLocks();
+    const files = createFiles({ kernel: asKernel(kernel), locks, generatorSrc: 'g', newId: ids() });
+    await files.openFile(new File(['{}\n'], 'a.ndjson'));
+    expect(await files.keep()).toEqual({ refused: 'failed' });
+    expect(held()).toEqual([openLock('id1')]);
+    // The engine never answered: readable, and nothing held.
+    await expect(files.keep()).rejects.toThrow(NO_ANSWER);
+    expect(held()).toEqual([openLock('id1')]);
+    await expect(files.keep()).rejects.toThrow(NO_ANSWER);
+    expect(held()).toEqual([openLock('id1')]);
+    // Kept under another path: that one is held instead.
+    expect(await files.keep()).toEqual({ path: 'editor/files/elsewhere.ndjson' });
+    expect(held()).toEqual([fileLock('editor/files/elsewhere.ndjson'), openLock('id1')]);
+  });
+
+  it('holds a generated file’s lock from before the generator runs, so a clear meanwhile skips it', async () => {
+    const { locks, held } = recordingLocks();
+    const path = 'editor/files/logs-1mib-seed1.ndjson';
+    let clearFound: string[] = [];
+    const kernel = fakeKernel((m, k) => {
+      clearFound = held();
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the generator's config
+      const config = m.config as { id: string; name: string };
+      void k.publish(
+        { name: 'file.opened.v1' },
+        { id: config.id, name: config.name, size: 1, path },
+      );
+    });
+    const files = createFiles({ kernel: asKernel(kernel), locks, generatorSrc: 'g', newId: ids() });
+    await files.generate(1, 1);
+    expect(clearFound).toContain(fileLock(path));
+    expect(held()).toEqual([fileLock(path), openLock('id1')]);
+    // A failed generator lets go of it.
+    const failing = fakeKernel((m, k) => k.fail(m.id, 'broke'));
+    const other = recordingLocks();
+    const again = createFiles({
+      kernel: asKernel(failing),
+      locks: other.locks,
+      generatorSrc: 'g',
+      newId: ids(),
+    });
+    await expect(again.generate(1, 1)).rejects.toThrow('broke');
+    expect(other.held()).toEqual([]);
+  });
+
+  it('refuses to open a stored file gone before its lock was taken, holding nothing', async () => {
+    const kernel = fakeKernel(() => {});
+    const { locks, held } = recordingLocks();
+    const asked: string[] = [];
+    const files = createFiles({
+      kernel: asKernel(kernel),
+      locks,
+      generatorSrc: 'g',
+      newId: ids(),
+      isStored: async (path) => {
+        asked.push(path);
+        // Asked with the lock already held.
+        expect(held()).toContain(fileLock(path));
+        return false;
+      },
+    });
+    await expect(
+      files.openStored({ name: 'x.ndjson', path: 'editor/files/x.ndjson', size: 3 }),
+    ).rejects.toThrow(GONE);
+    expect(asked).toEqual(['editor/files/x.ndjson']);
+    expect(kernel.published).toEqual([]);
+    expect(held()).toEqual([]);
   });
 });

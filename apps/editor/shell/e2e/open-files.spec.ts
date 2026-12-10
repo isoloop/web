@@ -81,15 +81,16 @@ test('keeps a dropped file for later, and reopens it after a reload', async ({ p
   await expect(files(page).locator('[data-current]')).toContainText('Open: mine.ndjson');
 });
 
-/** Drops a small file named `name`, made in the page, and waits for the engine to have it. */
-async function dropNamed(page: Page, name: string): Promise<void> {
+/** Drops a small file named `name`, made in the page, and waits for the engine to have it, unless `parsed` is false. */
+async function dropNamed(page: Page, name: string, parsed = true): Promise<void> {
   const drop = await page.evaluateHandle((fileName) => {
     const data = new DataTransfer();
     data.items.add(new File(['{"level":"info"}\n'.repeat(10)], fileName));
     return data;
   }, name);
   await files(page).dispatchEvent('drop', { dataTransfer: drop });
-  await expect(status(page)).toHaveText('10 lines, 100% parsed');
+  if (parsed) await expect(status(page)).toHaveText('10 lines, 100% parsed');
+  else await expect(files(page).locator('[data-current]')).toContainText(`Open: ${name}`);
 }
 
 test('answers at once when the browser refuses the name to keep a file under', async ({
@@ -104,9 +105,10 @@ test('answers at once when the browser refuses the name to keep a file under', a
   await dropNamed(page, name);
   const asked = Date.now();
   await files(page).getByRole('button', { name: 'Keep for later' }).click();
-  await expect(files(page).locator('[data-message]')).toHaveText(/^The file couldn't be kept/, {
-    timeout: 10_000,
-  });
+  await expect(files(page).locator('[data-message]')).toHaveText(
+    "The file couldn't be kept. If its name is very long or has unusual characters, rename it and try again.",
+    { timeout: 10_000 },
+  );
   expect(Date.now() - asked).toBeLessThan(10_000);
   // Nothing is left of the copy, and Keep is offered again.
   expect(Object.keys(await storedFiles(page))).toEqual([]);
@@ -356,6 +358,63 @@ test('lists no part-copied file after the engine crashes mid-keep', async ({ pag
   await expect(files(page).getByRole('button', { name: 'big.ndjson' })).toHaveCount(
     Object.keys(await storedFiles(page)).length,
   );
+});
+
+/** Kills the engine isolate through the E2E hook (src/main.tsx). */
+const killEngine = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
+    const { kernel } = Reflect.get(globalThis, 'editorE2E') as {
+      kernel: { inspect(): { kill(id: string): Promise<void> } };
+    };
+    return kernel.inspect().kill('engine');
+  });
+
+test('waits for the engine to start before it keeps a file, then keeps it', async ({ page }) => {
+  // The engine's remote is slow to load, so the file is open before the engine listens.
+  await page.route(`http://localhost:4801/**`, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    await route.continue();
+  });
+  await page.goto('./');
+  await expect(status(page)).toHaveText('Engine starting');
+  await dropNamed(page, 'early.ndjson', false);
+  const keep = files(page).getByRole('button', { name: 'Keep for later' });
+  await expect(keep).toBeDisabled();
+  // Enabled once the engine listens; a click before then would be lost.
+  await keep.click({ timeout: 30_000 });
+  await expect(files(page).locator('[data-message]')).toHaveText(/^Kept/, { timeout: 10_000 });
+  expect(Object.keys(await storedFiles(page))).toEqual([
+    expect.stringMatching(/^kept-.+-early\.ndjson$/),
+  ]);
+});
+
+test('keeps a file when asked again right after the engine crashed mid-keep', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openPage(page);
+  await dropBig(page, 100);
+  const keep = files(page).getByRole('button', { name: 'Keep for later' });
+  await keep.click();
+  const seen = await fileAppears(page, 'big.ndjson');
+  const said = (await files(page).locator('[data-message]').allTextContents()).join(' ');
+  test.skip(!seen && /Not enough storage/.test(said), 'this profile has no room for 100 MiB');
+  expect(seen).toBe(true);
+  await killEngine(page);
+  await expect(files(page).locator('[data-message]')).toHaveText(
+    /The engine stopped while it kept the file|Kept/,
+    { timeout: 10_000 },
+  );
+  test.skip(
+    /^Kept/.test((await files(page).locator('[data-message]').textContent()) ?? ''),
+    'the copy finished before the kill',
+  );
+  // At once: the click waits until the restarted engine listens.
+  await keep.click({ timeout: 30_000 });
+  await expect(files(page).locator('[data-message]')).toHaveText(/^Kept/, { timeout: 30_000 });
+  const stored = Object.entries(await storedFiles(page));
+  expect(stored).toHaveLength(1);
+  expect(stored[0]?.[0]).toMatch(/^kept-.+-big\.ndjson$/);
+  expect(stored[0]?.[1]).toBeGreaterThan(100 * MIB - 2 * MIB);
 });
 
 test('opens the file another tab generated, without writing it again', async ({ page }) => {

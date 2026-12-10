@@ -127,13 +127,63 @@ export async function writeStaged(dir: StagingDirectory, config: GenerateConfig)
   return size;
 }
 
-/** Makes the file in memory, refused past the memory cap (decision 28). */
-export function inMemory(config: GenerateConfig): Generated {
+/**
+ * Makes the file in memory, refused past the memory cap (decision 28), a
+ * chunk at a time with a turn for the event loop after each, as
+ * {@link writeTo} does: 60 MiB in one pass misses the heartbeat on a slow CPU.
+ */
+export async function inMemory(config: GenerateConfig): Promise<Generated> {
   if (!fitsInMemory(config.bytes))
     throw new RangeError(
       `${config.bytes} bytes is past the ${MEMORY_MAX_BYTES} bytes the editor keeps in memory without OPFS`,
     );
-  const chunks = [...logChunks(config.seed, config.bytes)];
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  for (const chunk of logChunks(config.seed, config.bytes)) {
+    chunks.push(chunk);
+    // oxlint-disable-next-line no-await-in-loop -- one chunk at a time, on purpose
+    await nextTask();
+  }
   const file = new File(chunks, config.name, { type: 'application/x-ndjson' });
   return { size: file.size, file };
+}
+
+/** How {@link openHeld} retries. */
+export type HeldRetry = {
+  /** Most tries in all. Default 20. */
+  tries?: number;
+  /** The wait between two tries. Default 250 ms, so about 5 s in all. */
+  waitMs?: number;
+};
+
+/**
+ * Whether opening a sync access handle failed because another one holds the
+ * file: `NoModificationAllowedError` on Chromium and Firefox,
+ * `InvalidStateError` on WebKit.
+ */
+export const isHeld = (e: unknown): boolean =>
+  e instanceof DOMException &&
+  (e.name === 'NoModificationAllowedError' || e.name === 'InvalidStateError');
+
+/**
+ * Opens a sync access handle with `open`, trying again while another one
+ * holds the file: a worker the kernel killed mid-write lets its handle go
+ * when the browser tears the worker down, which can lag the restart. Any
+ * other error, or the last try's, is thrown.
+ */
+export async function openHeld<T>(
+  open: () => Promise<T>,
+  { tries = 20, waitMs = 250 }: HeldRetry = {},
+): Promise<T> {
+  for (let n = 1; ; n++) {
+    try {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one try at a time
+      return await open();
+    } catch (e) {
+      if (!isHeld(e) || n >= tries) throw e;
+    }
+    // oxlint-disable-next-line eslint/no-await-in-loop -- waits between tries
+    await new Promise((resolve) => {
+      setTimeout(resolve, waitMs);
+    });
+  }
 }

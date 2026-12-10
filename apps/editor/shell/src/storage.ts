@@ -96,6 +96,22 @@ export async function listStored(root: Directory): Promise<Stored[]> {
   return files.filter((f) => f !== undefined);
 }
 
+/** Whether the file at `path` (`editor/files/<name>`) is in OPFS now. */
+export async function isStoredAt(root: Directory, path: string): Promise<boolean> {
+  const parts = path.split('/');
+  const name = parts.pop();
+  if (!name) return false;
+  try {
+    let dir = root;
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one level at a time
+    for (const part of parts) dir = await dir.getDirectoryHandle(part);
+    await dir.getFileHandle(name);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The `file.opened` id an output file belongs to, or undefined for a name the engine doesn't write. */
 export function outputId(name: string): string | undefined {
   if (!name.endsWith('.ndjson')) return undefined;

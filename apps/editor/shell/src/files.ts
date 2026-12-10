@@ -3,9 +3,9 @@
 // `file.opened` id, and the tab holds that id's lock (src/locks.ts) until the
 // next open, so a sweep in any tab knows which output is still in use.
 import type { IsolateManifest, KernelEvents } from '@isoloop/host';
-import { fileKeep, fileOpened, type KeepReply } from 'editor-contracts';
+import { fileKeep, fileOpened, keptFileName, STORED_DIR, type KeepReply } from 'editor-contracts';
 import type { KernelBus } from 'editor-contracts/bus';
-import { bytesOf, generatedName, type GenerateConfig } from 'editor-generator';
+import { bytesOf, FILES_DIR, generatedName, type GenerateConfig } from 'editor-generator';
 import { fileLock, openLock, type Locks } from './locks.ts';
 
 /** What `file.opened` gets from the shell: the file's handle, or its path in OPFS. */
@@ -54,7 +54,23 @@ export interface FilesOptions {
   onOpen?: (current: Current) => void;
   /** The engine isolate's id, whose crash ends a keep. Default `'engine'` (src/parts.ts). */
   engineId?: string;
+  /**
+   * Whether the stored file at `path` is still there. Asked once its lock is
+   * held, so "clear stored files" in another tab can't remove it after the
+   * answer. Default: always there.
+   */
+  isStored?: (path: string) => Promise<boolean>;
 }
+
+/** What the page says when a stored file went before it could be opened. */
+export const GONE = 'That file is no longer stored. Another tab may have cleared it.';
+
+/** What the page says when the engine never answered a keep. */
+export const NO_ANSWER = "The engine didn't answer, so the file wasn't kept. Try again.";
+
+/** Whether `e` is a `BusError` with one of `codes`. */
+const busCode = (e: unknown, codes: readonly string[]): boolean =>
+  e instanceof Error && codes.includes(String(Reflect.get(e, 'code')));
 
 export interface Files {
   /** Opens a dropped or picked file: its handle goes on `file.opened`, never its bytes. */
@@ -84,6 +100,7 @@ export function createFiles({
   newId,
   onOpen,
   engineId = 'engine',
+  isStored = async () => true,
 }: FilesOptions): Files {
   /** Lets go of the open file's locks. */
   let release: () => void = NOTHING;
@@ -96,9 +113,15 @@ export function createFiles({
       locks.hold(openLock(id), 'exclusive'),
       ...(path === undefined ? [] : [locks.hold(fileLock(path), 'shared')]),
     ]);
-    return () => {
-      for (const off of held) off();
+    const off = (): void => {
+      for (const one of held) one();
     };
+    // Held now, so no other tab's clear removes it from here on; it may have gone before.
+    if (path !== undefined && !(await isStored(path).catch(() => false))) {
+      off();
+      throw new Error(GONE);
+    }
+    return off;
   };
 
   /** The new open is on the bus: the last one's locks go. */
@@ -126,44 +149,57 @@ export function createFiles({
     async keep() {
       const open = now;
       if (!open) return undefined;
+      // The kept file's name is known before the copy: its lock is held from
+      // now on, so "clear stored files" in another tab can't remove it
+      // between the engine's rename and this tab hearing of it.
+      const expected = [...STORED_DIR, keptFileName(open.id, open.name)].join('/');
+      let file = await locks.hold(fileLock(expected), 'shared');
+      let kept = false;
       const crashed = new AbortController();
       const offs = (['isolate:crash', 'isolate:failed'] as const).map((event) =>
         kernel.on(event, (e) => {
           if (e.id === engineId) crashed.abort();
         }),
       );
-      let reply: KeepReply;
       try {
-        reply = await kernel.request(
-          fileKeep,
-          { id: open.id },
-          { timeoutMs: keepTimeoutMs(open.size), signal: crashed.signal },
-        );
-      } catch (e) {
-        if (crashed.signal.aborted)
-          throw new Error('The engine stopped while it kept the file. Try again.', { cause: e });
-        throw e;
-      } finally {
-        for (const off of offs) off();
-      }
-      // Another open came meanwhile: that file's state is its own.
-      if ('path' in reply && now === open) {
-        const file = await locks.hold(fileLock(reply.path), 'shared');
-        // Another open came while the lock was taken: that file's state is its own.
-        if (now !== open) {
+        let reply: KeepReply;
+        try {
+          reply = await kernel.request(
+            fileKeep,
+            { id: open.id },
+            { timeoutMs: keepTimeoutMs(open.size), signal: crashed.signal },
+          );
+        } catch (e) {
+          if (crashed.signal.aborted)
+            throw new Error('The engine stopped while it kept the file. Try again.', { cause: e });
+          if (busCode(e, ['timeout', 'no_responder'])) throw new Error(NO_ANSWER, { cause: e });
+          throw e;
+        } finally {
+          for (const off of offs) off();
+        }
+        // Another open came meanwhile: that file's state is its own.
+        if (!('path' in reply) || now !== open) return reply;
+        if (reply.path !== expected) {
+          const other = await locks.hold(fileLock(reply.path), 'shared');
           file();
-          return reply;
+          file = other;
+          // Another open came while the lock was taken: that file's state is its own.
+          if (now !== open) return reply;
         }
         // Added to this open's locks: nothing is released.
         const mine = release;
+        const held = file;
         release = () => {
-          file();
+          held();
           mine();
         };
+        kept = true;
         now = { ...open, stored: true };
         onOpen?.(now);
+        return reply;
+      } finally {
+        if (!kept) file();
       }
-      return reply;
     },
     openFile: (file) => publish({ id: newId(), name: file.name, size: file.size, file }),
     openStored: ({ name, path, size }) => publish({ id: newId(), name, size, path }),
@@ -171,11 +207,15 @@ export function createFiles({
       const id = newId();
       const name = generatedName(mib, seed);
       const config: GenerateConfig = { id, name, seed, bytes: bytesOf(mib) };
-      // The id is held from before the generator publishes it.
-      const mine = await take(id);
+      // The id is held from before the generator publishes it, and so is the
+      // file it will write, so "clear stored files" in another tab can't
+      // remove the file between the generator's rename and this tab's open.
+      const expected = [...FILES_DIR, name].join('/');
+      const [mine, file] = await Promise.all([take(id), locks.hold(fileLock(expected), 'shared')]);
       generators += 1;
       const isolate = `generator-${generators}`;
       let off: Array<() => void> = [];
+      let kept = false;
       try {
         const record = await new Promise<OpenedFile>((resolve, reject) => {
           off = [
@@ -204,18 +244,21 @@ export function createFiles({
         });
         // The engine reads a stored file from its path: this tab holds it too.
         const path = 'path' in record ? record.path : undefined;
-        const both =
-          path === undefined
-            ? mine
-            : await locks.hold(fileLock(path), 'shared').then((file) => () => {
-                file();
-                mine();
-              });
+        let both = mine;
+        if (path !== undefined) {
+          const stored = path === expected ? file : await locks.hold(fileLock(path), 'shared');
+          kept = path === expected;
+          both = () => {
+            stored();
+            mine();
+          };
+        }
         opened({ id, name: record.name, size: record.size, stored: path !== undefined }, both);
       } catch (e) {
         mine();
         throw e;
       } finally {
+        if (!kept) file();
         for (const stop of off) stop();
       }
     },

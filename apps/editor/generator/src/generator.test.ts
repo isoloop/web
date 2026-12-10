@@ -5,6 +5,8 @@ import {
   fitsInMemory,
   generatedName,
   inMemory,
+  isHeld,
+  openHeld,
   readConfig,
   SIZES_MIB,
   writeStaged,
@@ -167,7 +169,7 @@ describe('writeTo', () => {
 
 describe('inMemory', () => {
   it('makes a File of the same bytes', async () => {
-    const made = inMemory({ id: 'a', name: 'f.ndjson', seed: 4, bytes: 100_000 });
+    const made = await inMemory({ id: 'a', name: 'f.ndjson', seed: 4, bytes: 100_000 });
     if (!('file' in made)) throw new Error('expected a file');
     expect(new Uint8Array(await made.file.arrayBuffer())).toEqual(
       concat([...logChunks(4, 100_000)]),
@@ -175,12 +177,78 @@ describe('inMemory', () => {
     expect(made.size).toBe(made.file.size);
   });
 
-  it('keeps a 60 MiB file within the cap, and refuses one past it', () => {
-    const made = inMemory({ id: 'a', name: 'f', seed: 1, bytes: bytesOf(60) });
+  it('keeps a 60 MiB file within the cap, and refuses one past it', async () => {
+    const made = await inMemory({ id: 'a', name: 'f', seed: 1, bytes: bytesOf(60) });
     expect(made.size).toBeLessThanOrEqual(MEMORY_MAX_BYTES);
-    expect(() => inMemory({ id: 'a', name: 'f', seed: 1, bytes: MEMORY_MAX_BYTES + 1 })).toThrow(
-      RangeError,
-    );
+    await expect(
+      inMemory({ id: 'a', name: 'f', seed: 1, bytes: MEMORY_MAX_BYTES + 1 }),
+    ).rejects.toThrow(RangeError);
+  });
+
+  it('gives timers a turn between chunks, so the heartbeat keeps going', async () => {
+    let building = true;
+    let ticks = 0;
+    const tick = (): void => {
+      if (!building) return;
+      ticks += 1;
+      setTimeout(tick, 0);
+    };
+    setTimeout(tick, 0);
+    await inMemory({ id: 'a', name: 'f', seed: 2, bytes: 5 * 1024 * 1024 });
+    building = false;
+    // Five chunks of 1 MiB: a turn after each.
+    expect(ticks).toBeGreaterThanOrEqual(4);
+  });
+});
+
+/** An open that fails as held `held` times with `name`, then gives `'handle'`. */
+const heldFor = (held: number, name = 'NoModificationAllowedError') => {
+  let calls = 0;
+  const open = async (): Promise<string> => {
+    calls += 1;
+    if (calls <= held) throw new DOMException('held', name);
+    return 'handle';
+  };
+  return { open, calls: () => calls };
+};
+
+describe('openHeld', () => {
+  it('tries again while another handle holds the file', async () => {
+    const { open, calls } = heldFor(3);
+    expect(await openHeld(open, { waitMs: 0 })).toBe('handle');
+    expect(calls()).toBe(4);
+  });
+
+  it('counts WebKit’s InvalidStateError as held', async () => {
+    const { open, calls } = heldFor(2, 'InvalidStateError');
+    expect(await openHeld(open, { waitMs: 0 })).toBe('handle');
+    expect(calls()).toBe(3);
+    expect(isHeld(new DOMException('x', 'InvalidStateError'))).toBe(true);
+    expect(isHeld(new DOMException('x', 'NotFoundError'))).toBe(false);
+    expect(isHeld(new Error('NoModificationAllowedError'))).toBe(false);
+  });
+
+  it('tries 20 times, about 5 s at 250 ms apart, then throws the last error', async () => {
+    const { open, calls } = heldFor(20);
+    await expect(openHeld(open, { waitMs: 0 })).rejects.toThrow('held');
+    expect(calls()).toBe(20);
+    // The 20th try is the last: one more held try would have opened it.
+    const after = heldFor(19);
+    expect(await openHeld(after.open, { waitMs: 0 })).toBe('handle');
+    expect(after.calls()).toBe(20);
+  });
+
+  it('waits 250 ms between tries by default', async () => {
+    const { open } = heldFor(1);
+    const started = performance.now();
+    await openHeld(open);
+    expect(performance.now() - started).toBeGreaterThanOrEqual(240);
+  });
+
+  it('throws any other error at once', async () => {
+    const { open, calls } = heldFor(5, 'NotFoundError');
+    await expect(openHeld(open, { waitMs: 0 })).rejects.toThrow('held');
+    expect(calls()).toBe(1);
   });
 });
 

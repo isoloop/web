@@ -50,9 +50,12 @@ export const fileOpened = topic('file.opened.v1', {
  */
 export const STORED_DIR = ['editor', 'files'] as const;
 
-/** `<prefix>-<uuid>-<rest>`: the open's id, then the rest. */
+/**
+ * `<prefix>-<uuid>-<rest>`: the open's id, then the rest. `s`, so a name with
+ * a line break in it, which a dropped file can have, matches too.
+ */
 const withId = (prefix: string, fileName: string): { id: string; name: string } | undefined => {
-  const match = new RegExp(`^${prefix}-([^-]+(?:-[^-]+){4})-(.+)$`).exec(fileName);
+  const match = new RegExp(`^${prefix}-([^-]+(?:-[^-]+){4})-(.+)$`, 's').exec(fileName);
   const [, id, name] = match ?? [];
   return id && name ? { id, name } : undefined;
 };

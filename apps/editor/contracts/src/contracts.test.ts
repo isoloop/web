@@ -125,6 +125,13 @@ describe('the editor topics', () => {
     expect(keptFileOf(name)).toBeUndefined();
   });
 
+  it('read back a name with line breaks in it, so its part is swept and it’s listed by its own name', () => {
+    const id = newFileId();
+    const own = 'a\nb\r\n.ndjson';
+    expect(keptFileOf(keptFileName(id, own))).toEqual({ id, name: own });
+    expect(partFileOf(partFileName(id, own))).toEqual({ id, name: own });
+  });
+
   it('keep the last file only, in memory', () => {
     expect(fileOpened.retention).toEqual({ kind: 'last-n', n: 1 });
     expect(list.topics.every((t) => t.durability === undefined)).toBe(true);

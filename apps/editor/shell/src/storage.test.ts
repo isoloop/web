@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fileLock, openLock, type Locks } from './locks.ts';
 import {
   clearStored,
+  isStoredAt,
   listStored,
   outputId,
   removeKeepPart,
@@ -62,6 +63,17 @@ function fakeLocks(heldElsewhere: string[]): Locks {
     },
   };
 }
+
+describe('isStoredAt', () => {
+  it('says whether a stored file is there now', async () => {
+    const { root, dir } = fakeRoot();
+    dir('editor', 'files').files.set('a.ndjson', 3);
+    expect(await isStoredAt(root, 'editor/files/a.ndjson')).toBe(true);
+    expect(await isStoredAt(root, 'editor/files/b.ndjson')).toBe(false);
+    expect(await isStoredAt(root, 'editor/gone/a.ndjson')).toBe(false);
+    expect(await isStoredAt(root, '')).toBe(false);
+  });
+});
 
 describe('outputId', () => {
   it('reads the id an output file is named by', () => {
