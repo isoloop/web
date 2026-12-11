@@ -1,7 +1,7 @@
 // What a remote's code needs of the bus, so the same code runs on the main
 // thread and in an isolate (decision 7). An isolate's `ctx.bus` and the
-// shell's kernel both have `publish`, `subscribe` and `watch`, with these
-// signatures. `respond` answers a requestable topic (decision 71): in an
+// shell's kernel both have `publish`, `subscribe`, `watch` and `request`, with
+// these signatures. `respond` answers a requestable topic (decision 71): in an
 // isolate it is built on `ctx.bus` subscribe and reply (`fromIsolateBus`); on
 // the main thread it waits for the kernel's own `kernel.respond`, and until
 // then answers nothing (`fromKernel`).
@@ -45,6 +45,17 @@ export interface EditorBus {
     fn: (r: TypedRecord<Out>) => void | Promise<void>,
     opts?: { from?: StartPosition },
   ): () => void;
+  /**
+   * Asks a requestable topic and waits for the first reply: `ctx.bus.request`
+   * or `kernel.request`. Rejects with a `BusError`, `timeout` after
+   * `timeoutMs` (default 30 s) among others.
+   * @experimental
+   */
+  request<In, ROut>(
+    topic: TopicRef<In, any, any, ROut>,
+    value: In,
+    opts?: { timeoutMs?: number },
+  ): Promise<ROut>;
   /** Reads a topic's current value per key: `ctx.bus.watch` or `kernel.watch`. @experimental */
   watch<Out>(
     topic: TopicRef<any, Out, any, any>,
@@ -83,6 +94,7 @@ export function fromIsolateBus(bus: IsolateBus, signal: AbortSignal): EditorBus 
   return {
     publish: (topic, value, opts) => bus.publish(topic, value, opts),
     subscribe: (topic, fn, opts) => bus.subscribe(topic, fn, opts),
+    request: (topic, value, opts) => bus.request(topic, value, opts),
     watch: (topic, onView, opts) => bus.watch(topic, onView, opts),
     respond(topic, handler) {
       return bus.subscribe(topic, (record) => {
@@ -120,6 +132,7 @@ export function fromKernel(kernel: KernelBus): EditorBus {
   return {
     publish: (topic, value, opts) => kernel.publish(topic, value, opts),
     subscribe: (topic, fn, opts) => kernel.subscribe(topic, fn, opts),
+    request: (topic, value, opts) => kernel.request(topic, value, opts),
     watch: (topic, onView, opts) => kernel.watch(topic, onView, opts),
     respond: () => () => {},
   };

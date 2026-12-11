@@ -123,9 +123,19 @@ export const plan = z.object({
 /** The current plan, from the query box, under {@link CURRENT}: compaction keeps only the newest. */
 export const query = topic('query.v1', { schema: plan, retention: { kind: 'compacted' } });
 
-/** The engine's `ParseProgress`, keyless, the last one only. Watched: readers want the newest, not every step. */
+/**
+ * The engine's `ParseProgress`, keyless, the last one only. Watched: readers
+ * want the newest, not every step. `id` is the open file's, from
+ * `file.opened` (decision 85): a reader keeps what it has while the id stays
+ * the same, as after a restart that resumes, and starts again when it
+ * changes. `size` is the file's size in bytes, as the engine reads it
+ * (decision 86): the viewer sizes its scroll range by it. The record an
+ * engine publishes at start, before any file, has neither.
+ */
 export const parseProgress = topic('parse.progress.v1', {
   schema: z.object({
+    id: fileId.exactOptional(),
+    size: count.exactOptional(),
     bytes: count,
     lines: count,
     ms: z.number().nonnegative(),
@@ -221,6 +231,9 @@ export const resultsPage = topic('results.page.v1', {
   }),
   retention: { kind: 'last-n', n: 64 },
 });
+
+/** A `results.page` reply, as the asker gets it: the engine's `Page`. */
+export type PageReply = ReplyOutputOf<typeof resultsPage>;
 
 export default contracts(
   fileOpened,

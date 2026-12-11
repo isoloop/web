@@ -72,7 +72,12 @@ describe('the editor topics', () => {
   it('carry the engine contract’s shapes', () => {
     expectTypeOf<OutputOf<typeof query>>().toExtend<QueryPlan>();
     expectTypeOf<QueryPlan>().toExtend<OutputOf<typeof query>>();
-    expectTypeOf<OutputOf<typeof parseProgress>>().toEqualTypeOf<ParseProgress>();
+    // The bus adds the open file's id (decision 85); the rest is the contract's.
+    expectTypeOf<
+      Omit<OutputOf<typeof parseProgress>, 'id' | 'size'>
+    >().toEqualTypeOf<ParseProgress>();
+    expectTypeOf<OutputOf<typeof parseProgress>['size']>().toEqualTypeOf<number | undefined>();
+    expectTypeOf<OutputOf<typeof parseProgress>['id']>().toEqualTypeOf<string | undefined>();
     expectTypeOf<OutputOf<typeof parseStats>>().toEqualTypeOf<ParseStats>();
     expectTypeOf<OutputOf<typeof parseErrors>>().toEqualTypeOf<ParseError>();
     expectTypeOf<OutputOf<typeof parseCheckpoint>>().toEqualTypeOf<Checkpoint>();
@@ -163,6 +168,11 @@ describe('the editor topics', () => {
     for (const blocked of ['open_elsewhere', 'no_space', 'failed'])
       expect(valid(parseProgress.schema, { ...progress, blocked })).toBe(true);
     expect(valid(parseProgress.schema, { ...progress, blocked: 'busy' })).toBe(false);
+    expect(valid(parseProgress.schema, { ...progress, id: newFileId() })).toBe(true);
+    expect(valid(parseProgress.schema, { ...progress, id: '' })).toBe(false);
+    expect(valid(parseProgress.schema, { ...progress, id: newFileId(), size: 10 })).toBe(true);
+    expect(valid(parseProgress.schema, { ...progress, size: -1 })).toBe(false);
+    expect(valid(parseProgress.schema, { ...progress, id: undefined })).toBe(false);
   });
 
   it('give each open a fresh file id', () => {

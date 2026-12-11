@@ -50,6 +50,7 @@ const hostLikeKernel = (opts: { failOnSpawn?: Failed; throwOnSpawn?: Error } = {
     },
     publish: vi.fn(() => Promise.resolve()),
     subscribe: () => () => {},
+    request: () => Promise.reject(new Error('nothing answers in this test')),
     watch: () => () => {},
   };
   return { kernel, live, spawned, stopped, stopCalls, listeners, emit };
