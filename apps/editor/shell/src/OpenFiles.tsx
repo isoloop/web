@@ -51,6 +51,12 @@ export const keptText = (reply: KeepReply): string =>
     ? 'Kept: it’s in the stored files, and opens again after a reload.'
     : REFUSED[reply.refused];
 
+/**
+ * How the sweep after a failed generation tries a part the killed worker
+ * still holds: 20 tries 250 ms apart, about 5 s, as `removeKeepPart` does.
+ */
+export const AFTER_FAILURE = { tries: 20, retryMs: 250 } as const;
+
 const MIB = 1024 * 1024;
 const sizeText = (bytes: number): string =>
   bytes < MIB ? `${Math.ceil(bytes / 1024)} KiB` : `${(bytes / MIB).toFixed(1)} MiB`;
@@ -116,8 +122,9 @@ export function OpenFiles({ files, root, locks, current, canKeep, engineReady }:
         await files.generate(mib, seed);
       } catch (e) {
         // A failed generator never wrote the final name; its part goes, now
-        // its open's lock is free.
-        if (root) await sweepParts(root, locks).catch(() => {});
+        // its open's lock is free, once the killed worker lets go of it. The
+        // page says what failed meanwhile.
+        if (root) void sweepParts(root, locks, AFTER_FAILURE).catch(() => {});
         throw new Error(`The generator didn't finish: ${why(e)}`, { cause: e });
       }
       return undefined;
