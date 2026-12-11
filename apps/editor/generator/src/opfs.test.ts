@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { writeStaged, type SyncWriter } from './generator.ts';
-import { opfsStaging, type Exclusive, type OpfsDirectory } from './opfs.ts';
+import {
+  generateIn,
+  opfsStaging,
+  webLocksExclusive,
+  type Exclusive,
+  type LockRequest,
+  type OpfsDirectory,
+} from './opfs.ts';
 
 const writer = (): SyncWriter => ({
   write: (buffer) => buffer.length,
@@ -13,7 +20,11 @@ const writer = (): SyncWriter => ({
  * An OPFS directory in memory whose files refuse a sync access handle
  * `heldFor` times, as one a killed worker still holds, with `error`.
  */
-function fakeOpfs(heldFor: number, error = 'NoModificationAllowedError') {
+function fakeOpfs(
+  heldFor: number,
+  error = 'NoModificationAllowedError',
+  onMove: () => Promise<void> = async () => {},
+) {
   const names = new Set<string>();
   const log: string[] = [];
   let refusals = heldFor;
@@ -35,6 +46,7 @@ function fakeOpfs(heldFor: number, error = 'NoModificationAllowedError') {
         async move(to: OpfsDirectory, next: string) {
           expect(to).toBe(dir);
           log.push(`move ${name} ${next}`);
+          await onMove();
           names.delete(name);
           names.add(next);
         },
@@ -89,5 +101,65 @@ describe('opfsStaging', () => {
       config,
     );
     expect(held).toEqual(['editor-generate:logs-1mib-seed1.ndjson']);
+  });
+});
+
+/** Waits a moment, so another caller would run now if nothing held it back. */
+const aMoment = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));
+
+describe('webLocksExclusive', () => {
+  it('asks the lock manager for the name in exclusive mode, and gives back what fn gives', async () => {
+    const asked: Array<{ name: string; mode: unknown }> = [];
+    const locks: LockRequest = {
+      async request(name, options, fn) {
+        asked.push({ name, mode: options.mode });
+        return fn();
+      },
+    };
+    expect(await webLocksExclusive(locks)('editor-generate:a', async () => 7)).toBe(7);
+    expect(asked).toEqual([{ name: 'editor-generate:a', mode: 'exclusive' }]);
+  });
+
+  it('runs two callers of one name one after the other, on navigator.locks', async () => {
+    const alone = webLocksExclusive();
+    const steps: string[] = [];
+    const caller = (who: string) =>
+      alone('editor-generate:same', async () => {
+        steps.push(`${who} in`);
+        await aMoment();
+        steps.push(`${who} out`);
+      });
+    await Promise.all([caller('a'), caller('b')]);
+    expect(steps).toEqual(['a in', 'a out', 'b in', 'b out']);
+  });
+});
+
+describe('generateIn', () => {
+  it('renames the part holding the finish lock on navigator.locks, exclusive', async () => {
+    let heldAtMove: LockInfo[] = [];
+    const { dir, names } = fakeOpfs(0, undefined, async () => {
+      heldAtMove = (await navigator.locks.query()).held ?? [];
+    });
+    const made = await generateIn(dir, config);
+    expect('path' in made && made.path).toBe('editor/files/logs-1mib-seed1.ndjson');
+    expect(made.size).toBeGreaterThan(0);
+    expect([...names]).toEqual(['logs-1mib-seed1.ndjson']);
+    expect(heldAtMove).toContainEqual(
+      expect.objectContaining({
+        name: 'editor-generate:logs-1mib-seed1.ndjson',
+        mode: 'exclusive',
+      }),
+    );
+  });
+
+  it('opens its part through openHeld', async () => {
+    const { dir, names } = fakeOpfs(2);
+    await generateIn(dir, config, { retry: { waitMs: 1 } });
+    expect([...names]).toEqual(['logs-1mib-seed1.ndjson']);
+  });
+
+  it('makes the file in memory without an OPFS directory', async () => {
+    const made = await generateIn(undefined, config);
+    expect('file' in made && made.file.size).toBe(made.size);
   });
 });

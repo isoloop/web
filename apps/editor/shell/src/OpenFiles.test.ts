@@ -57,6 +57,38 @@ describe('generateLogs', () => {
     await vi.waitFor(() => expect([...files]).toEqual([]), { timeout: 2_000 });
   });
 
+  it('says the generator failed before the sweep of a part still held ends', async () => {
+    const part = 'part-0b7c1f9e-2d4a-4c55-9e0f-3a1b2c3d4e5f-logs-1mib-seed1.ndjson';
+    // Never let go of.
+    const { dir, files } = fakeFiles([part], [part]);
+    let sweeping: 'not yet' | 'started' | 'ended' = 'not yet';
+    const locks: Locks = {
+      hold: async () => () => {},
+      async ifFree(_name, fn) {
+        sweeping = 'started';
+        const out = await fn();
+        sweeping = 'ended';
+        return out;
+      },
+    };
+    const failing: Files = {
+      openFile: async () => {},
+      openStored: async () => {},
+      keep: async () => undefined,
+      generate: async () => {
+        throw new Error('isolate generator-1 failed');
+      },
+    };
+    await expect(
+      generateLogs({ files: failing, root: dir, locks }, 1, 1, { tries: 5, retryMs: 50 }),
+    ).rejects.toThrow("The generator didn't finish");
+    // The sweep tries for 200 ms, so it is still going once it has begun.
+    await vi.waitFor(() => expect(sweeping).not.toBe('not yet'), { interval: 5 });
+    expect(sweeping).toBe('started');
+    await vi.waitFor(() => expect(sweeping).toBe('ended'));
+    expect([...files]).toEqual([part]);
+  });
+
   it('tries a held part for about 5 s', () => {
     expect(AFTER_FAILURE.tries * AFTER_FAILURE.retryMs).toBe(5_000);
   });

@@ -7,18 +7,8 @@
 // `failed`, which the shell shows.
 import { defineIsolate } from '@isoloop/runtime';
 import { fileOpened } from 'editor-contracts';
-import {
-  FILES_DIR,
-  inMemory,
-  readConfig,
-  writeStaged,
-  type Generated,
-  type GenerateConfig,
-} from './generator.ts';
-import { opfsStaging, type Exclusive } from './opfs.ts';
-
-/** An exclusive Web Lock, held while `fn` runs. */
-const exclusive: Exclusive = (name, fn) => navigator.locks.request(name, { mode: 'exclusive' }, fn);
+import { FILES_DIR, readConfig } from './generator.ts';
+import { generateIn } from './opfs.ts';
 
 /** The OPFS directory for files, or undefined where a sync access handle can't be had. */
 async function filesDirectory(): Promise<FileSystemDirectoryHandle | undefined> {
@@ -38,17 +28,10 @@ async function filesDirectory(): Promise<FileSystemDirectoryHandle | undefined> 
   }
 }
 
-async function generate(config: GenerateConfig): Promise<Generated> {
-  const dir = await filesDirectory();
-  if (!dir) return inMemory(config);
-  const size = await writeStaged(opfsStaging(dir, { exclusive }), config);
-  return { size, path: [...FILES_DIR, config.name].join('/') };
-}
-
 export default defineIsolate({
   async start(ctx) {
     const config = readConfig(ctx.config);
-    const made = await generate(config);
+    const made = await generateIn(await filesDirectory(), config);
     const where = 'path' in made ? { path: made.path } : { file: made.file };
     await ctx.bus.publish(fileOpened, {
       id: config.id,
