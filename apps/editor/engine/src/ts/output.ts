@@ -89,6 +89,21 @@ export interface SyncHandle {
   close(): void;
 }
 
+/**
+ * Writes all of `bytes` at `at`, or throws `QuotaExceededError`. Chromium
+ * and WebKit throw when storage runs out; Firefox writes what fits and
+ * returns the shorter count, 0 once full, so a short write is the same
+ * error here (decision 78).
+ */
+export function writeAll(handle: SyncHandle, bytes: Uint8Array, at: number): void {
+  const wrote = handle.write(bytes, { at });
+  if (wrote < bytes.length)
+    throw new DOMException(
+      `wrote ${wrote} of ${bytes.length} bytes: storage is full`,
+      'QuotaExceededError',
+    );
+}
+
 /** The part of `FileSystemFileHandle` the store uses: a sync access handle, in a worker only. */
 export interface SyncFile {
   createSyncAccessHandle(): Promise<SyncHandle>;
@@ -142,7 +157,7 @@ export async function createOpfsOutput(dir: OutputDirectory, name: string): Prom
       }
       // The index takes the lines only once they're written.
       await withHandle((handle) => {
-        handle.write(bytes, { at: size });
+        writeAll(handle, bytes, size);
         handle.flush();
       });
       for (const end of ends) index.push(end);

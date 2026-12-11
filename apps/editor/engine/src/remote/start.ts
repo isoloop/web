@@ -9,7 +9,10 @@
 //   they arrive before the file. Before it opens a file, the engine reads
 //   the checkpoint on the bus with a `watch` (under the subscribe grant), so
 //   its first publish is never below it. A checkpoint that comes later
-//   anyway, ahead of the parse, opens the file again from it.
+//   anyway, ahead of the parse, opens the file again from it, unless the
+//   parse stopped on an error (decision 78).
+// - A parse that stops on an error says why on `parse.progress` and stays
+//   stopped until the next file: a plan that comes meanwhile waits for it.
 // - The parse runs in slices of at most 10 ms, one engine call at a time,
 //   so a `results.page` request waits at most a slice (decision 26).
 // - Errors, progress, stats and the checkpoint go out together, at most
@@ -49,6 +52,7 @@ import {
   createOpfsOutput,
   type OutputDirectory,
   type SyncHandle,
+  writeAll,
 } from '../ts/output.ts';
 import { createTsEngine, PIECE_BYTES } from '../ts/ts-engine.ts';
 
@@ -265,6 +269,12 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
    * retried and the code stays on the page.
    */
   let halted = false;
+  /**
+   * A plan that came while the parse was stopped. It isn't applied then,
+   * since applying it empties the output and no parse would rebuild it, so
+   * pages would show an empty or wrong result. The next open applies it.
+   */
+  let heldPlan: QueryPlan | undefined;
   /** Bumped on each open: a parse loop of an older one stops. */
   let generation = 0;
   let parsing = false;
@@ -329,8 +339,9 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
    * stop is silent (decision 78): `open_elsewhere` when another tab holds a
    * file, where the page offers what to do (decision 30); `no_space` when
    * storage is full; `failed` for any other error. Pages stay answered
-   * after `no_space` and `failed`, from what the engine has; another tab's
-   * hold keeps the engine from answering them.
+   * after `no_space` and `failed`, from what the engine has (input pages
+   * only while the file can be read); after another tab's hold they're
+   * empty.
    */
   const stoppedBy = (e: unknown, mine: number): void => {
     // A stop or a newer open since makes the error moot.
@@ -387,6 +398,13 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     if (ready && !halted && !stopped) void loop(generation);
   }
 
+  /** Sets `plan` on the engine, then parses again to rebuild the output. */
+  const applyPlan = (plan: QueryPlan): void => {
+    void run(() => engine.query(plan))
+      .then(parseAgain)
+      .catch((e: unknown) => console.error('The engine refused a plan:', e));
+  };
+
   /** Opens the current file, from its saved checkpoint when there is one. */
   const open = (): void => {
     const file = opened;
@@ -395,6 +413,11 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     const mine = generation;
     ready = false;
     halted = false;
+    if (heldPlan) {
+      // Queued ahead of the open below, so the file opens under it.
+      applyPlan(heldPlan);
+      heldPlan = undefined;
+    }
     parsing = false;
     again = false;
     held = [];
@@ -478,7 +501,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
         const piece = new Uint8Array(
           await file.file.slice(offset, offset + PIECE_BYTES).arrayBuffer(),
         );
-        handle.write(piece, { at: offset });
+        writeAll(handle, piece, offset);
         if (stopped) throw new Error('the engine stopped while it kept a file');
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
@@ -577,9 +600,11 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
       query,
       (record) => {
         const plan: QueryPlan = record.value;
-        void run(() => engine.query(plan))
-          .then(parseAgain)
-          .catch((e: unknown) => console.error('The engine refused a plan:', e));
+        if (halted) {
+          heldPlan = plan;
+          return;
+        }
+        applyPlan(plan);
       },
       { from: 'earliest' },
     ),

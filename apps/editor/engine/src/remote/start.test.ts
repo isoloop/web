@@ -645,13 +645,39 @@ describe('startEngine', () => {
       await bus.publish(fileOpened, opened);
       await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('no_space'));
       const count = values(parseProgress).length;
-      await bus.publish(query, PLANS['errors'] ?? {}, { key: CURRENT });
+      const before = await request({ of: 'output', from: 0, count: 5 });
+      expect(before.total).toBeGreaterThan(0);
+      await bus.publish(query, PLANS['count-by-service'] ?? {}, { key: CURRENT });
       await new Promise((resolve) => setTimeout(resolve, 100));
       expect(values(parseProgress).length).toBe(count);
       expect(values(parseProgress).at(-1)?.blocked).toBe('no_space');
       const page = await request({ of: 'input', from: 0, count: 2 });
       expect(page.lines.length).toBe(2);
       expect(page.total).toBeGreaterThan(0);
+      // The new plan waits for the next open: the output is still the one made before the stop.
+      expect(await request({ of: 'output', from: 0, count: 5 })).toEqual(before);
+      error.mockRestore();
+    });
+
+    it('applies a plan that came during the stop when the next file opens', async () => {
+      const { bus, values, request } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      stops.push(
+        startEngine(bus, {
+          publishEveryMs: 0,
+          createEngine: failingAppends(() => new DOMException('full', 'QuotaExceededError')),
+        }),
+      );
+      await bus.publish(fileOpened, opened);
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('no_space'));
+      await bus.publish(query, PLANS['count-by-service'] ?? {}, { key: CURRENT });
+      // An aggregate's groups stay in the engine's memory, so this parse appends nothing.
+      await bus.publish(fileOpened, { ...opened, id: 'f2' });
+      await parsed(() => values(parseCheckpoint));
+      expect(values(parseProgress).at(-1)).not.toHaveProperty('blocked');
+      const out = await request({ of: 'output', from: 0, count: 10 });
+      expect(out.lines.length).toBeGreaterThan(0);
+      for (const line of out.lines) expect(line).toMatch(/^\{"service":.*"count":\d+\}$/);
       error.mockRestore();
     });
 
@@ -971,7 +997,10 @@ function keepDirectory({
   failWrite,
   onWrite,
   held = 0,
+  room = Infinity,
 }: {
+  /** Bytes a file may hold: past them a write writes what fits and returns the shorter count, as Firefox does. */
+  room?: number;
   /** Each write throws this. */
   failWrite?: DOMException;
   /** Hears each write, with how many there have been. */
@@ -1020,9 +1049,10 @@ function keepDirectory({
             write(buffer, { at }) {
               if (failWrite) throw failWrite;
               calls.writes += 1;
-              grow(name, at + buffer.length).set(buffer, at);
+              const fits = buffer.subarray(0, Math.max(0, Math.min(buffer.length, room - at)));
+              grow(name, at + fits.length).set(fits, at);
               onWrite?.(calls.writes);
-              return buffer.length;
+              return fits.length;
             },
             truncate: (size) =>
               void files.set(name, (files.get(name) ?? new Uint8Array(0)).slice(0, size)),
@@ -1233,6 +1263,15 @@ describe('file.keep (decision 84)', () => {
     // A refusal isn't kept: asking again copies again.
     expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual({ refused: 'no_space' });
     expect(kept.calls.handles).toBe(2);
+  });
+
+  it('refuses with no_space when a write comes back short, as Firefox does at the quota, keeping nothing', async () => {
+    const kept = keepDirectory({ room: 10 });
+    const fake = await withFile(kept.dir);
+    expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual({ refused: 'no_space' });
+    expect(kept.calls.removed).toEqual(['part-k1-logs.ndjson']);
+    expect(kept.files.size).toBe(0);
+    expect(kept.open).toBe(0);
   });
 
   it('answers a file opened from its path with that path, copying nothing', async () => {

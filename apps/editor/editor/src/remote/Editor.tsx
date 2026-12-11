@@ -10,7 +10,8 @@ import type { Progress } from 'editor-contracts';
 /** What the page says for each code a stopped parse publishes on `parse.progress` (decision 78). */
 export const BLOCKED_TEXT: Readonly<Record<NonNullable<Progress['blocked']>, string>> = {
   open_elsewhere: 'This file is open in another tab. Close it there to work on it here.',
-  no_space: 'Storage is full, so the parse stopped. Clear stored files, then open the file again.',
+  no_space:
+    'Storage is full, so the parse stopped. Clearing stored files may free enough: then open the file again.',
   failed: 'The parse stopped on an error. Open the file again to start over.',
 };
 

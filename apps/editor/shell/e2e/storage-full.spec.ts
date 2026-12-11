@@ -1,37 +1,40 @@
 // A parse that stops because storage ran out says so (decision 78,
 // isoloop/web#423): the engine publishes `blocked: 'no_space'` with the
 // progress it had, the editor shows the message, and the input still pages.
-// Only Chromium lets a test set an origin's quota (the DevTools protocol's
-// `Storage.overrideQuotaForOrigin`); Firefox and WebKit have no such switch,
-// and filling their real quota would take gigabytes, so they skip. The
-// engine's unit tests cover the code itself in every engine.
+// Chromium sets the origin's quota through the DevTools protocol
+// (`Storage.overrideQuotaForOrigin`), and a write past it throws. Firefox
+// takes a fixed storage limit as a preference at launch, and its sync access
+// handle writes what fits and returns a shorter count, which the engine
+// turns into the same error. WebKit has no way for a test to set its quota,
+// and filling the real one would take gigabytes, so it skips; the engine's
+// unit tests cover the code itself, short writes included.
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 
 /** Lines in the file: about 14 MB, every record copied to the output in OPFS. */
 const LINES = 100_000;
-/** The quota left above what the origin uses when the file opens: far less than the output. */
+/** Chromium: the quota left above what the origin uses when the file opens, far less than the output. */
 const ROOM = 2 * 1024 * 1024;
+/** Firefox: the whole temporary storage limit, in KiB, far less than the output. */
+const FIREFOX_LIMIT_KIB = 4096;
 
-test('says storage is full when the output runs out of quota, and still pages the input', async ({
-  page,
-  browserName,
-  baseURL,
-}) => {
-  test.skip(browserName !== 'chromium', 'only Chromium lets a test set the quota');
+/** Opens the editor and waits for the engine. */
+async function openEditor(page: Page) {
   await page.goto('./');
   await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
     'data-engine',
     'ready',
   );
+  return page.locator('[data-surface="editor"] [data-part="editor"]');
+}
+
+/**
+ * Opens a 14 MB file held in memory, so only the engine's output counts
+ * against the quota, and checks the editor says storage is full and the
+ * input still pages, short of the file's end.
+ */
+async function expectStorageFull(page: Page): Promise<void> {
   const editor = page.locator('[data-surface="editor"] [data-part="editor"]');
-
-  const usage = await page.evaluate(async () => (await navigator.storage.estimate()).usage ?? 0);
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Storage.overrideQuotaForOrigin', {
-    origin: new URL(baseURL ?? page.url()).origin,
-    quotaSize: usage + ROOM,
-  });
-
   await page.evaluate((lines) => {
     type Kernel = { publish(topic: unknown, value: unknown): Promise<void> };
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
@@ -42,7 +45,6 @@ test('says storage is full when the output runs out of quota, and still pages th
     const parts: string[] = [];
     for (let i = 1; i <= lines; i += 1)
       parts.push(JSON.stringify({ i, level: 'info', msg: `line ${i} ${'x'.repeat(100)}` }));
-    // In memory, so only the engine's output counts against the quota.
     const file = new File([`${parts.join('\n')}\n`], 'full.ndjson');
     void kernel.publish(topics['fileOpened'], {
       id: topics.newFileId(),
@@ -56,7 +58,7 @@ test('says storage is full when the output runs out of quota, and still pages th
     timeout: 30_000,
   });
   await expect(editor.getByRole('alert')).toHaveText(
-    'Storage is full, so the parse stopped. Clear stored files, then open the file again.',
+    'Storage is full, so the parse stopped. Clearing stored files may free enough: then open the file again.',
   );
 
   const input = await page.evaluate(async () => {
@@ -76,8 +78,37 @@ test('says storage is full when the output runs out of quota, and still pages th
   ]);
   expect(input.total).toBeGreaterThan(11);
   expect(input.total).toBeLessThan(LINES);
+}
 
-  await cdp.send('Storage.overrideQuotaForOrigin', {
-    origin: new URL(baseURL ?? page.url()).origin,
+test('says storage is full when the output runs out of quota, and still pages the input', async ({
+  page,
+  browserName,
+  baseURL,
+  playwright,
+}) => {
+  test.skip(
+    browserName === 'webkit',
+    'WebKit has no way for a test to set its quota, and filling the real one would take gigabytes',
+  );
+  if (browserName === 'chromium') {
+    await openEditor(page);
+    const origin = new URL(baseURL ?? page.url()).origin;
+    const usage = await page.evaluate(async () => (await navigator.storage.estimate()).usage ?? 0);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: usage + ROOM });
+    await expectStorageFull(page);
+    await cdp.send('Storage.overrideQuotaForOrigin', { origin });
+    return;
+  }
+  // The limit is a launch preference, so this test launches its own Firefox.
+  const firefox = await playwright.firefox.launch({
+    firefoxUserPrefs: { 'dom.quotaManager.temporaryStorage.fixedLimit': FIREFOX_LIMIT_KIB },
   });
+  try {
+    const limited = await (await firefox.newContext(baseURL ? { baseURL } : {})).newPage();
+    await openEditor(limited);
+    await expectStorageFull(limited);
+  } finally {
+    await firefox.close();
+  }
 });
