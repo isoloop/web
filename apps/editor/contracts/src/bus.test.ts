@@ -13,6 +13,7 @@ function fakeIsolateBus() {
   let unsubscribed = 0;
   const bus: IsolateBus = {
     publish: async () => {},
+    request: () => Promise.reject(new Error('the fake answers no request')),
     watch: () => () => {},
     subscribe: (topic, fn, opts) => {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fake delivers whatever a test hands it
@@ -132,12 +133,22 @@ describe('fromIsolateBus', () => {
 });
 
 describe('fromKernel', () => {
-  it('passes the kernel calls through and answers no request yet', () => {
+  it('passes the kernel calls through and answers no request yet', async () => {
     const subscribe = vi.fn(() => () => {});
-    const bus = fromKernel({ publish: async () => {}, watch: () => () => {}, subscribe });
+    const request = vi.fn(() => Promise.resolve(page(5)));
+    const bus = fromKernel({
+      publish: async () => {},
+      watch: () => () => {},
+      subscribe,
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fake answers every topic with a page
+      request: request as never,
+    });
     bus.subscribe(resultsPage, () => {}, { from: 'earliest' });
     expect(subscribe).toHaveBeenCalledOnce();
     expect(subscribe.mock.calls[0]).toContainEqual({ from: 'earliest' });
+    const asked = { of: 'input' as const, from: 5, count: 10 };
+    await expect(bus.request(resultsPage, asked, { timeoutMs: 1_000 })).resolves.toEqual(page(5));
+    expect(request).toHaveBeenCalledWith(resultsPage, asked, { timeoutMs: 1_000 });
     const off = bus.respond(resultsPage, () => page(0));
     expect(subscribe).toHaveBeenCalledOnce();
     expect(() => off()).not.toThrow();

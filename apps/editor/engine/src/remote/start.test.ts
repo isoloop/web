@@ -101,6 +101,7 @@ function memoryBus(
       await new Promise((resolve) => setTimeout(resolve, 0));
       waiting -= 1;
     },
+    request: () => Promise.reject(new Error('the engine asks nothing')),
     subscribe(topic, fn, opts) {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the records are the topic's
       const sub: Sub = { fn: fn as Sub['fn'], late: lateFor[topic.name] ?? 0 };
@@ -314,6 +315,13 @@ describe('startEngine', () => {
     expect(lastOf(values(parseStats))).toEqual(want.stats);
     expect(values(parseErrors)).toEqual(want.errors);
     expect(lastOf(values(parseProgress))).toMatchObject({ bytes: want.bytes, lines: want.lines });
+    // Every record after the start-up one carries the open file's id (decision 85).
+    const [startUp, ...rest] = values(parseProgress);
+    expect(startUp).not.toHaveProperty('id');
+    expect(rest.length).toBeGreaterThan(0);
+    expect(rest.every((p) => p.id === opened.id)).toBe(true);
+    // And the size of the file as read (decision 86).
+    expect(rest.every((p) => p.size === bytes.length)).toBe(true);
     expect(logs.get(parseCheckpoint.name)?.every((r) => r.key === CURRENT)).toBe(true);
     expect(logs.get(parseStats.name)?.every((r) => r.key === undefined)).toBe(true);
 
@@ -451,6 +459,13 @@ describe('startEngine', () => {
     stops.push(startEngine(second.bus));
     await parsed(() => second.values(parseCheckpoint));
     expect(lastOf(second.values(parseStats))).toEqual(want.stats);
+    // The resumed parse's progress carries the same file's id (decision 85).
+    expect(
+      second
+        .values(parseProgress)
+        .slice(1)
+        .every((p) => p.id === opened.id),
+    ).toBe(true);
     // The checkpoint on the bus never goes back, and no error comes twice.
     expectRising(second.values(parseCheckpoint));
     expect([...errorsBefore, ...second.values(parseErrors)]).toEqual(want.errors);
@@ -505,6 +520,8 @@ describe('startEngine', () => {
       await bus.publish(fileOpened, opened);
       await vi.waitFor(() =>
         expect(values(parseProgress).at(-1)).toEqual({
+          id: opened.id,
+          size: opened.size,
           bytes: 0,
           lines: 0,
           ms: 0,
@@ -577,6 +594,7 @@ describe('startEngine', () => {
       await bus.publish(fileOpened, { ...opened, id: 'f2' });
       await parsed(() => values(parseCheckpoint));
       expect(values(parseProgress).at(-1)).not.toHaveProperty('blocked');
+      expect(values(parseProgress).at(-1)?.id).toBe('f2');
       error.mockRestore();
     });
   });
