@@ -1,0 +1,246 @@
+// The viewer's pages (decision 11): the lines it shows, asked of the engine
+// with `request` on `results.page` as the view moves, in blocks of
+// BLOCK_LINES lines, never the whole file. A few blocks are kept around the
+// view; the rest are dropped as it moves on.
+//
+// A reply can hold fewer lines than asked: the engine cuts a page short at
+// its character cap (a page stays under 256 KiB), and during a parse, or
+// while it reads again after a restart, it has only the lines parsed so far.
+// The rest of the block is asked for again: at once for a page cut short,
+// after RETRY_MS for lines not there yet. A request that fails, a timeout
+// included, is tried again after RETRY_MS, then twice as long after each
+// failure in a row, up to MAX_RETRY_MS, and after RETRY_MS again once a
+// reply comes.
+import type { PageReply } from 'editor-contracts';
+import { busSize } from './size.ts';
+
+export type { PageReply };
+/** What the viewer asks for: the input's or the output's lines from `from`. */
+export type PageAsk = { of: PageReply['of']; from: number; count: number };
+/** Asks the engine for a page; rejects when no reply comes. */
+export type RequestPage = (ask: PageAsk) => Promise<PageReply>;
+
+/** Lines in a block, the most one request asks for. */
+export const BLOCK_LINES = 200;
+/** Blocks kept: the view's, and the nearest others. */
+export const KEEP_BLOCKS = 64;
+/** Requests waiting for a reply at once, at most. */
+export const IN_FLIGHT = 2;
+/** How long a request waits for its reply. */
+export const PAGE_TIMEOUT_MS = 5_000;
+/** How long a block waits before it asks again for lines that weren't there, or after a first failed request. */
+export const RETRY_MS = 250;
+/** The longest wait after failed requests in a row. */
+export const MAX_RETRY_MS = 8_000;
+
+/** A line as the viewer shows it. */
+export interface ShownLine {
+  text: string;
+  /** The engine cut the line to its page's character cap. */
+  cut: boolean;
+}
+
+/** What the viewer's requests have been like, for the E2E and the metrics. */
+export interface PageReads {
+  /** Replies received. */
+  replies: number;
+  /** Requests that failed, a timeout included. */
+  failed: number;
+  /** The largest reply, as the bus counts it. */
+  maxBytes: number;
+  /** The most lines one request asked for. */
+  maxCount: number;
+}
+
+interface Block {
+  lines: string[];
+  cut: Set<number>;
+  /** Not asked again before this time (`now()`), after lines that weren't there or a failure. */
+  notBefore: number;
+}
+
+export interface Pages {
+  /**
+   * Says which lines the view needs, `[first, end)` of `total`, and asks for
+   * the ones missing. Call it again when the view or the total moves.
+   */
+  show(first: number, end: number, total: number): void;
+  /** A line, if its page has come. */
+  line(index: number): ShownLine | undefined;
+  /**
+   * Drops every page and the view, for a file that may have changed; replies
+   * on the way are ignored. Nothing is asked until the next `show`.
+   */
+  reset(): void;
+  /** Stops asking; replies on the way are ignored. */
+  stop(): void;
+  readonly reads: Readonly<PageReads>;
+  /** The last request failed and no reply has come since: the engine isn't answering. */
+  readonly unanswered: boolean;
+}
+
+export interface PagesOptions {
+  of: PageAsk['of'];
+  request: RequestPage;
+  /** Called after new lines came in, so the view draws them. */
+  onChange: () => void;
+  /** The clock, for tests. */
+  now?: () => number;
+  /** Runs `fn` after `ms`, for tests. */
+  later?: (fn: () => void, ms: number) => void;
+}
+
+const blockOf = (index: number): number => Math.floor(index / BLOCK_LINES);
+
+export function createPages(options: PagesOptions): Pages {
+  const { of, request, onChange } = options;
+  const now = options.now ?? (() => performance.now());
+  const later = options.later ?? ((fn, ms) => void setTimeout(fn, ms));
+  const blocks = new Map<number, Block>();
+  /** Blocks with a request on the way. */
+  const asking = new Set<number>();
+  const reads: PageReads = { replies: 0, failed: 0, maxBytes: 0, maxCount: 0 };
+  let view = { first: 0, end: 0, total: 0 };
+  /** Bumped by `reset`, so replies to an earlier generation are dropped. */
+  let generation = 0;
+  let stopped = false;
+  /** When the soonest wake-up already set fires (`now()` time), or Infinity for none. */
+  let wakeAt = Infinity;
+  /** Requests on the way, of any generation: a reset doesn't free their slots. */
+  let outstanding = 0;
+  /** Failed requests since the last reply. */
+  let failures = 0;
+
+  /** The next request the view needs, nearest its top first, or none. */
+  const nextAsk = (): { block: number; ask: PageAsk } | { wait: number } | undefined => {
+    if (view.end <= view.first) return undefined;
+    let wait: number | undefined;
+    for (let b = blockOf(view.first); b <= blockOf(view.end - 1); b += 1) {
+      if (asking.has(b)) continue;
+      const start = b * BLOCK_LINES;
+      const stop = Math.min(start + BLOCK_LINES, view.total);
+      const have = blocks.get(b);
+      const from = start + (have?.lines.length ?? 0);
+      if (from >= stop) continue;
+      const due = have?.notBefore ?? 0;
+      if (due > now()) {
+        wait = Math.min(wait ?? Infinity, due - now());
+        continue;
+      }
+      return { block: b, ask: { of, from, count: stop - from } };
+    }
+    return wait === undefined ? undefined : { wait };
+  };
+
+  /** Keeps the blocks nearest the view, dropping the farthest past KEEP_BLOCKS. */
+  const trim = (): void => {
+    if (blocks.size <= KEEP_BLOCKS) return;
+    const mid = blockOf(Math.floor((view.first + view.end) / 2));
+    const far = [...blocks.keys()].toSorted((a, b) => Math.abs(b - mid) - Math.abs(a - mid));
+    for (const b of far.slice(0, blocks.size - KEEP_BLOCKS)) blocks.delete(b);
+  };
+
+  const received = (b: number, ask: PageAsk, reply: PageReply): void => {
+    reads.replies += 1;
+    reads.maxBytes = Math.max(reads.maxBytes, busSize(reply));
+    const block = blocks.get(b) ?? { lines: [], cut: new Set<number>(), notBefore: 0 };
+    // Only lines that carry on from what the block has: a reply for an
+    // earlier ask of the same block may arrive late.
+    if (reply.from === b * BLOCK_LINES + block.lines.length && reply.lines.length > 0) {
+      const base = block.lines.length;
+      block.lines.push(...reply.lines.slice(0, BLOCK_LINES - base));
+      for (const i of reply.cut) block.cut.add(base + i);
+      blocks.set(b, block);
+      trim();
+      onChange();
+    }
+    // Fewer lines than asked with none cut for size: the rest aren't parsed
+    // yet, or the output isn't there (`unavailable`). Ask again later.
+    if (reply.lines.length < ask.count && reply.from + reply.lines.length >= reply.total) {
+      block.notBefore = now() + RETRY_MS;
+      blocks.set(b, block);
+    }
+  };
+
+  const pump = (): void => {
+    if (stopped) return;
+    while (outstanding < IN_FLIGHT) {
+      const next = nextAsk();
+      if (!next) return;
+      if ('wait' in next) {
+        // A wake-up sooner than the one set gets its own timer: a long
+        // back-off never holds up a block that waits less.
+        const at = now() + next.wait;
+        if (at < wakeAt) {
+          wakeAt = at;
+          later(() => {
+            if (wakeAt === at) wakeAt = Infinity;
+            pump();
+          }, next.wait);
+        }
+        return;
+      }
+      const { block, ask } = next;
+      const asked = generation;
+      asking.add(block);
+      outstanding += 1;
+      reads.maxCount = Math.max(reads.maxCount, ask.count);
+      request(ask).then(
+        (reply) => {
+          outstanding -= 1;
+          if (stopped) return;
+          if (asked !== generation) return pump();
+          asking.delete(block);
+          const wasFailing = failures > 0;
+          failures = 0;
+          received(block, ask, reply);
+          if (wasFailing) onChange();
+          pump();
+        },
+        () => {
+          outstanding -= 1;
+          if (stopped) return;
+          if (asked !== generation) return pump();
+          asking.delete(block);
+          reads.failed += 1;
+          failures += 1;
+          const have = blocks.get(block) ?? { lines: [], cut: new Set<number>(), notBefore: 0 };
+          have.notBefore = now() + Math.min(RETRY_MS * 2 ** (failures - 1), MAX_RETRY_MS);
+          blocks.set(block, have);
+          if (failures === 1) onChange();
+          pump();
+        },
+      );
+    }
+  };
+
+  return {
+    show(first, end, total) {
+      view = { first: Math.max(0, first), end: Math.min(end, total), total };
+      pump();
+    },
+    line(index) {
+      const block = blocks.get(blockOf(index));
+      const text = block?.lines[index % BLOCK_LINES];
+      return text === undefined
+        ? undefined
+        : { text, cut: block?.cut.has(index % BLOCK_LINES) === true };
+    },
+    reset() {
+      generation += 1;
+      failures = 0;
+      blocks.clear();
+      asking.clear();
+      // The old view is another file's: nothing is asked until `show` gives the new one.
+      view = { first: 0, end: 0, total: 0 };
+    },
+    stop() {
+      stopped = true;
+      generation += 1;
+    },
+    reads,
+    get unanswered() {
+      return failures > 0;
+    },
+  };
+}
