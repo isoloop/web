@@ -5,6 +5,7 @@
 // tab holds the file it writes. The page has no file or crash controls yet
 // (A6, A7), so the specs use the kernel the E2E build exposes.
 import type { Page } from '@playwright/test';
+import { LOCAL_BASES } from '../src/remotes.ts';
 import { expect, test } from './fixtures.ts';
 
 /** Lines in the generated file; every 1,000th isn't JSON. */
@@ -204,30 +205,102 @@ test('never moves the checkpoint back after two crashes in a row', async ({ page
   expect(run.progress.at(-1)?.reparsedBytes).toBeGreaterThan(0);
 });
 
+/** The BroadcastChannel the held-handle shim and the page talk on. */
+const HELD_CHANNEL = 'editor-e2e-held-output';
+/** Kills while the engine holds its output handle: the most the kernel restarts in a minute. */
+const HELD_KILLS = 3;
+
+/**
+ * Prepended to the engine remote's entry, test only, which the engine's
+ * worker loads before its code. On every third sync
+ * access handle the engine opens on an output file (`<id>.ndjson`), it takes
+ * the handle, says so on HELD_CHANNEL, and waits for the page's answer
+ * before giving it to the engine: `kill` never comes back, so the worker
+ * dies holding the handle; `go` lets the engine carry on. So each kill lands
+ * while the browser's handle is open, whatever the browser's timing.
+ */
+const HELD_SHIM = `(() => {
+  const proto = globalThis.FileSystemFileHandle && globalThis.FileSystemFileHandle.prototype;
+  if (!proto || !proto.createSyncAccessHandle || globalThis.heldShim) return;
+  globalThis.heldShim = true;
+  const create = proto && proto.createSyncAccessHandle;
+  if (!create) return;
+  const channel = new BroadcastChannel(${JSON.stringify(HELD_CHANNEL)});
+  let opens = 0;
+  proto.createSyncAccessHandle = async function (...args) {
+    const handle = await create.apply(this, args);
+    if (!/^[^.]+\\.ndjson$/.test(this.name) || (opens += 1) % 3 !== 0) return handle;
+    const answer = await new Promise((resolve) => {
+      channel.onmessage = (e) => resolve(e.data);
+      channel.postMessage('held');
+    });
+    if (answer === 'kill') await new Promise(() => {});
+    return handle;
+  };
+})();
+`;
+
 test('never reports its own output file as open elsewhere after a crash mid-write', async ({
   page,
 }) => {
-  // Each kill comes as a checkpoint arrives, while the engine goes on to its
-  // next slice and writes its output through a sync access handle. The
-  // restarted engine opens that file again at once; if the killed worker
-  // still held it, the open would fail as another tab's hold does
-  // (isoloop/web#424, item 5), and the parse would stop as `open_elsewhere`.
-  // Three kills, the most the kernel restarts in a minute.
-  await openAndParse(page, [2, 4, 6]);
-  // A stopped parse fails here at once, naming its code, not on a timeout.
-  await expect
-    .poll(
-      async () => {
-        const run = await runOf(page);
-        const blocked = run.progress.find((p) => p.blocked !== undefined)?.blocked;
-        if (blocked) return blocked;
-        return run.checkpoints.at(-1) === run.size ? 'parsed' : 'parsing';
-      },
-      { timeout: 60_000 },
-    )
-    .toBe('parsed');
-  const run = await expectParsed(page);
-  expect(run.crashes).toBe(3);
+  // The engine is killed while it holds a sync access handle on its output
+  // file, three times. The restarted engine opens that file again at once;
+  // if the killed worker still held it, the open would fail as another
+  // tab's hold does (isoloop/web#424, item 5), and the parse would stop as
+  // `open_elsewhere`. The shim holds the handle; the page kills.
+  await page.context().route(`${LOCAL_BASES.engine}remoteEntry.js`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: HELD_SHIM + (await response.text()) });
+  });
+  await page.addInitScript(
+    ({ channel, kills }) => {
+      type Kernel = {
+        inspect(): { kill(id: string): Promise<void> };
+        on(event: 'isolate:ready', fn: (e: { id: string }) => void): () => void;
+      };
+      const held = { asked: 0, killed: 0, restarted: 0 };
+      Reflect.set(globalThis, 'held', held);
+      const talk = new BroadcastChannel(channel);
+      talk.addEventListener('message', (e: MessageEvent) => {
+        if (e.data !== 'held') return;
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
+        const { kernel } = Reflect.get(globalThis, 'editorE2E') as { kernel: Kernel };
+        held.asked += 1;
+        if (held.killed >= kills) {
+          talk.postMessage('go');
+          return;
+        }
+        if (held.killed === 0)
+          kernel.on('isolate:ready', (ready) => {
+            if (ready.id === 'engine') held.restarted += 1;
+          });
+        held.killed += 1;
+        void kernel.inspect().kill('engine');
+      });
+    },
+    { channel: HELD_CHANNEL, kills: HELD_KILLS },
+  );
+  await openAndParse(page, []);
+  // Fails as soon as a record carries a code, naming it, rather than on a timeout.
+  const outcome = async () => {
+    const run = await runOf(page);
+    const blocked = run.progress.find((p) => p.blocked !== undefined)?.blocked;
+    if (blocked) return blocked;
+    return run.checkpoints.at(-1) === run.size ? 'parsed' : 'parsing';
+  };
+  await expect.poll(outcome, { timeout: 60_000 }).not.toBe('parsing');
+  expect(await outcome()).toBe('parsed');
+  await expectParsed(page);
+  const heldOf = () =>
+    page.evaluate(
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the init script above
+      () => Reflect.get(globalThis, 'held') as { asked: number; killed: number; restarted: number },
+    );
+  // Each kill restarted the engine, and the last engine went on past a held handle.
+  await expect.poll(async () => (await heldOf()).restarted).toBe(HELD_KILLS);
+  const held = await heldOf();
+  expect(held.killed).toBe(HELD_KILLS);
+  expect(held.asked).toBeGreaterThan(HELD_KILLS);
 });
 
 test('reports no error twice when the engine crashes just after reporting one', async ({
