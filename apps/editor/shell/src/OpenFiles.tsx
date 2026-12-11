@@ -14,6 +14,7 @@ import {
   removeKeepPart,
   sweepParts,
   type Directory,
+  type HeldTries,
   type Stored,
 } from './storage.ts';
 
@@ -62,6 +63,43 @@ const sizeText = (bytes: number): string =>
   bytes < MIB ? `${Math.ceil(bytes / 1024)} KiB` : `${(bytes / MIB).toFixed(1)} MiB`;
 const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+/**
+ * "Generate logs": opens the stored file of that size and seed when there is
+ * one, otherwise checks the space and has the generator make it.
+ * @returns What the page says instead, when it refused; rejects when the
+ * generator failed.
+ */
+export async function generateLogs(
+  { files, root, locks }: Pick<OpenFilesProps, 'files' | 'root' | 'locks'>,
+  mib: number,
+  seed: number,
+  retry: HeldTries = AFTER_FAILURE,
+): Promise<string | undefined> {
+  const name = generatedName(mib, seed);
+  // The same size and seed give the same bytes: a stored one is opened as
+  // it is. Read from OPFS now, not the list on the page: another tab may
+  // have made it since, and may have it open.
+  const have = root && (await listStored(root)).find((s) => s.path.endsWith(`/${name}`));
+  if (have) {
+    await files.openStored(have);
+    return undefined;
+  }
+  if (root) {
+    const refused = await checkSpace(bytesOf(mib));
+    if (refused) return refused;
+  }
+  try {
+    await files.generate(mib, seed);
+  } catch (e) {
+    // A failed generator never wrote the final name; its part goes, now
+    // its open's lock is free, once the killed worker lets go of it. The
+    // page says what failed meanwhile.
+    if (root) void sweepParts(root, locks, retry).catch(() => {});
+    throw new Error(`The generator didn't finish: ${why(e)}`, { cause: e });
+  }
+  return undefined;
+}
+
 export function OpenFiles({ files, root, locks, current, canKeep, engineReady }: OpenFilesProps) {
   const [stored, setStored] = useState<Stored[]>([]);
   const [busy, setBusy] = useState<string>();
@@ -104,31 +142,7 @@ export function OpenFiles({ files, root, locks, current, canKeep, engineReady }:
 
   const sizes = root ? SIZES_MIB : SIZES_MIB.filter((s) => bytesOf(s) <= MEMORY_MAX_BYTES);
   const generate = () =>
-    void act(`Generating ${mib} MiB`, async () => {
-      const name = generatedName(mib, seed);
-      // The same size and seed give the same bytes: a stored one is opened as
-      // it is. Read from OPFS now, not the list on the page: another tab may
-      // have made it since, and may have it open.
-      const have = root && (await listStored(root)).find((s) => s.path.endsWith(`/${name}`));
-      if (have) {
-        await files.openStored(have);
-        return undefined;
-      }
-      if (root) {
-        const refused = await checkSpace(bytesOf(mib));
-        if (refused) return refused;
-      }
-      try {
-        await files.generate(mib, seed);
-      } catch (e) {
-        // A failed generator never wrote the final name; its part goes, now
-        // its open's lock is free, once the killed worker lets go of it. The
-        // page says what failed meanwhile.
-        if (root) void sweepParts(root, locks, AFTER_FAILURE).catch(() => {});
-        throw new Error(`The generator didn't finish: ${why(e)}`, { cause: e });
-      }
-      return undefined;
-    });
+    void act(`Generating ${mib} MiB`, () => generateLogs({ files, root, locks }, mib, seed));
   const clear = () =>
     void act('Clearing stored files', async () => {
       if (!root) return undefined;

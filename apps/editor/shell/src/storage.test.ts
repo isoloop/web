@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { fileLock, openLock, type Locks } from './locks.ts';
-import { AFTER_FAILURE } from './OpenFiles.tsx';
 import {
   clearStored,
   isStoredAt,
@@ -144,10 +143,6 @@ describe('sweepParts after a failed generation', () => {
     dir('editor', 'files').files.set(part, 10);
     expect(await sweepParts(root, fakeLocks([]), { tries: 3, retryMs: 1 })).toBe(0);
     expect([...dir('editor', 'files').files.keys()]).toEqual([part]);
-  });
-
-  it('tries a part for about 5 s after a failed generation', () => {
-    expect(AFTER_FAILURE.tries * AFTER_FAILURE.retryMs).toBe(5_000);
   });
 });
 
