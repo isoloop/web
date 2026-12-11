@@ -14,7 +14,7 @@ const BAD_EVERY = 1_000;
 type Run = {
   size: number;
   checkpoints: number[];
-  progress: { bytes: number; lines: number; reparsedBytes: number }[];
+  progress: { bytes: number; lines: number; reparsedBytes: number; blocked?: string }[];
   stats?: { records: number; errors: number; blank: number };
   errors: number[];
   crashes: number;
@@ -202,6 +202,32 @@ test('never moves the checkpoint back after two crashes in a row', async ({ page
   const run = await expectParsed(page);
   expect(run.crashes).toBe(2);
   expect(run.progress.at(-1)?.reparsedBytes).toBeGreaterThan(0);
+});
+
+test('never reports its own output file as open elsewhere after a crash mid-write', async ({
+  page,
+}) => {
+  // Each kill comes as a checkpoint arrives, while the engine goes on to its
+  // next slice and writes its output through a sync access handle. The
+  // restarted engine opens that file again at once; if the killed worker
+  // still held it, the open would fail as another tab's hold does
+  // (isoloop/web#424, item 5), and the parse would stop as `open_elsewhere`.
+  // Three kills, the most the kernel restarts in a minute.
+  await openAndParse(page, [2, 4, 6]);
+  // A stopped parse fails here at once, naming its code, not on a timeout.
+  await expect
+    .poll(
+      async () => {
+        const run = await runOf(page);
+        const blocked = run.progress.find((p) => p.blocked !== undefined)?.blocked;
+        if (blocked) return blocked;
+        return run.checkpoints.at(-1) === run.size ? 'parsed' : 'parsing';
+      },
+      { timeout: 60_000 },
+    )
+    .toBe('parsed');
+  const run = await expectParsed(page);
+  expect(run.crashes).toBe(3);
 });
 
 test('reports no error twice when the engine crashes just after reporting one', async ({
