@@ -58,41 +58,54 @@ export async function openBigFile(page: Page): Promise<Opened> {
 export const HUGE_LINE_BYTES = 4 * 1024 * 1024;
 
 /**
- * Publishes a file of 3 lines of 4 MiB, then 300,000 lines of 100 bytes, so
- * the first record's rate says the file is a few lines long.
+ * Publishes a file of 3 lines of 4 MiB and 300,000 lines of 100 bytes, the
+ * huge ones first (the first record's rate says the file is a few lines
+ * long) or last (it says the file is all short lines).
  */
-export async function openHugeFirst(page: Page): Promise<Opened> {
-  return page.evaluate(async (huge) => {
-    type Kernel = { publish(topic: unknown, value: unknown): Promise<void> };
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
-    const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
-      kernel: Kernel;
-      topics: Record<string, unknown> & { newFileId: () => string };
-    };
-    // Line n as `{"n":n,"p":"x…"}` of `bytes` bytes, its newline included.
-    // oxlint-disable-next-line unicorn/consistent-function-scoping -- runs in the page, which has only this scope
-    const line = (n: number, bytes: number) => {
-      const head = `{"n":${n},"p":"`;
-      return `${head}${'x'.repeat(bytes - head.length - 3)}"}\n`;
-    };
-    const parts: string[] = [];
-    let n = 0;
-    for (; n < 3;) parts.push(line((n += 1), huge));
-    for (let piece = 0; piece < 30; piece += 1) {
-      const chunk: string[] = [];
-      for (let i = 0; i < 10_000; i += 1) chunk.push(line((n += 1), 100));
-      parts.push(chunk.join(''));
-    }
-    const file = new File(parts, 'huge-first.ndjson');
-    await kernel.publish(topics['fileOpened'], {
-      id: topics.newFileId(),
-      name: file.name,
-      size: file.size,
-      file,
-    });
-    return { size: file.size, lines: n };
-  }, HUGE_LINE_BYTES);
+async function openHuge(page: Page, first: boolean): Promise<Opened> {
+  return page.evaluate(
+    async ({ huge, hugeFirst }) => {
+      type Kernel = { publish(topic: unknown, value: unknown): Promise<void> };
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
+      const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
+        kernel: Kernel;
+        topics: Record<string, unknown> & { newFileId: () => string };
+      };
+      // Line n as `{"n":n,"p":"x…"}` of `bytes` bytes, its newline included.
+      // oxlint-disable-next-line unicorn/consistent-function-scoping -- runs in the page, which has only this scope
+      const line = (n: number, bytes: number) => {
+        const head = `{"n":${n},"p":"`;
+        return `${head}${'x'.repeat(bytes - head.length - 3)}"}\n`;
+      };
+      const parts: string[] = [];
+      let n = 0;
+      const huges = () => {
+        for (let i = 0; i < 3; i += 1) parts.push(line((n += 1), huge));
+      };
+      if (hugeFirst) huges();
+      for (let piece = 0; piece < 30; piece += 1) {
+        const chunk: string[] = [];
+        for (let i = 0; i < 10_000; i += 1) chunk.push(line((n += 1), 100));
+        parts.push(chunk.join(''));
+      }
+      if (!hugeFirst) huges();
+      const file = new File(parts, hugeFirst ? 'huge-first.ndjson' : 'huge-last.ndjson');
+      await kernel.publish(topics['fileOpened'], {
+        id: topics.newFileId(),
+        name: file.name,
+        size: file.size,
+        file,
+      });
+      return { size: file.size, lines: n };
+    },
+    { huge: HUGE_LINE_BYTES, hugeFirst: first },
+  );
 }
+
+/** A file of 3 lines of 4 MiB, then 300,000 lines of 100 bytes. */
+export const openHugeFirst = (page: Page): Promise<Opened> => openHuge(page, true);
+/** The reverse: 300,000 lines of 100 bytes, then 3 lines of 4 MiB. */
+export const openHugeLast = (page: Page): Promise<Opened> => openHuge(page, false);
 
 export const viewer = (page: Page): Locator => page.locator('[data-viewer="input"]');
 export const total = async (page: Page): Promise<number> =>
@@ -106,6 +119,29 @@ export async function setTop(page: Page, top: number): Promise<number> {
     el.scrollTop = want;
     return el.scrollTop;
   }, top);
+  await expect(viewer(page)).toHaveAttribute('data-scroll-top', String(at), { timeout: 15_000 });
+  return at;
+}
+
+/**
+ * Waits until the viewport's offset has stopped moving (a smooth scroll can
+ * run on after the key or the wheel), then until the viewer has drawn for
+ * it. Only reads the offset; nothing here sets it.
+ * @returns The offset it settled at.
+ */
+export async function settled(page: Page): Promise<number> {
+  const at = await port(page).evaluate(async (el) => {
+    let last = el.scrollTop;
+    let still = 0;
+    // Six frames in a row at the same offset, within 5 s.
+    for (let frame = 0; frame < 300 && still < 6; frame += 1) {
+      // oxlint-disable-next-line no-await-in-loop
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      still = el.scrollTop === last ? still + 1 : 0;
+      last = el.scrollTop;
+    }
+    return last;
+  });
   await expect(viewer(page)).toHaveAttribute('data-scroll-top', String(at), { timeout: 15_000 });
   return at;
 }

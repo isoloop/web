@@ -8,11 +8,14 @@
 // page has no file controls yet (A6), so the spec publishes the file through
 // the kernel the E2E build exposes. Another file, as long or longer, and an
 // empty one each show their own lines, never the last file's (decision 85).
-// The scroll range follows bytes and is set once per file (decision 86): a
-// view left alone keeps its line, Home, End and the wheel go where they
-// should while the file grows past the height cap (400,000 lines), and the
-// viewer never scrolls the page itself. A new file starts at its top
-// (decision 87).
+// The scroll range follows bytes and is set once per file (decision 86): in
+// a file past the height cap (400,000 lines), a view left alone keeps its
+// line while the parse runs on, Home, End and the wheel go where they should
+// during the parse, and the viewer never scrolls the page itself. Those specs
+// start early in the parse and take one offset, not a search, so the parse's
+// speed leaves them room. A file of a few huge lines then many short ones,
+// and the reverse, reach their last line with End. A new file starts at its
+// top (decision 87).
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import {
@@ -22,8 +25,10 @@ import {
   openHugeFirst,
   openTagged,
   port,
+  openHugeLast,
   scrollTo,
   setTop,
+  settled,
   total,
   viewer,
 } from './viewer-file.ts';
@@ -155,7 +160,7 @@ for (const editor of ['isolate', 'main'] as const) {
 }
 
 for (const editor of ['isolate', 'main'] as const) {
-  test(`editor=${editor}: a view left alone keeps its line while the parse passes the height cap`, async ({
+  test(`editor=${editor}: a view left alone keeps its line while the parse runs on to the end`, async ({
     page,
   }) => {
     test.setTimeout(240_000);
@@ -167,19 +172,25 @@ for (const editor of ['isolate', 'main'] as const) {
     );
     const file = await openBigFile(page);
     await expect.poll(() => total(page), { timeout: 60_000 }).toBeGreaterThan(50_100);
-    await scrollTo(page, 50_000);
-    // The parse is still below the cap, so it crosses it while the view waits.
-    expect(await total(page)).toBeLessThan(400_000);
-    const offset = await port(page).evaluate((el) => el.scrollTop);
-    expect(await lineAtTop(page)).toBe(50_000);
+    // One offset, halfway down the part parsed so far, whatever the parse's
+    // speed: a search for a given line could let the parse reach the end first.
+    const parsedPx = Number(await viewer(page).getAttribute('data-parsed-px'));
+    const offset = await setTop(page, Math.floor(parsedPx / 2));
+    const line = await topLineAttr(page);
+    await expect(
+      viewer(page).locator(`.viewer-row[data-line="${line}"] .viewer-text`),
+    ).toContainText(`{"n":${line},`, { timeout: 15_000 });
+    expect(await lineAtTop(page)).toBe(line);
+    // The parse has most of the file still to go while the view waits.
+    expect(await total(page)).toBeLessThan(file.lines / 2);
 
     await expect.poll(() => total(page), { timeout: 180_000 }).toBe(file.lines);
     // Nothing moved: not the offset, not the line, and nothing scrolled the page.
     expect(await port(page).evaluate((el) => el.scrollTop)).toBe(offset);
-    expect(await lineAtTop(page)).toBe(50_000);
-    await expect(viewer(page).locator('.viewer-row[data-line="50000"] .viewer-text')).toContainText(
-      '{"n":50000,',
-    );
+    expect(await lineAtTop(page)).toBe(line);
+    await expect(
+      viewer(page).locator(`.viewer-row[data-line="${line}"] .viewer-text`),
+    ).toContainText(`{"n":${line},`);
     expect(await scrollIntoViewCalls(page)).toBe(0);
     // And a user scroll still goes where it's asked to.
     await scrollTo(page, 900_000);
@@ -197,50 +208,51 @@ for (const editor of ['isolate', 'main'] as const) {
       'ready',
     );
     const file = await openBigFile(page);
-    await expect.poll(() => total(page), { timeout: 60_000 }).toBeGreaterThan(420_000);
+    // The file is past the cap (over a million lines); the keys and the wheel
+    // start early in its parse, so the parse's speed leaves them room.
+    await expect.poll(() => total(page), { timeout: 60_000 }).toBeGreaterThan(50_100);
     await port(page).evaluate((el) => el.focus({ preventScroll: true }));
 
     // End: the range's end, past the lines parsed so far, which show as empty rows.
     const atEnd = await total(page);
+    expect(atEnd).toBeLessThan(file.lines);
     await page.keyboard.press('End');
     // A smooth scroll may take a moment to land.
-    await expect
-      .poll(() => port(page).evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
-      .toBeLessThan(1);
-    await expect.poll(() => topLineAttr(page)).toBeGreaterThan(atEnd - 30);
+    await settled(page);
+    expect(
+      await port(page).evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop),
+    ).toBeLessThan(1);
+    expect(await topLineAttr(page)).toBeGreaterThan(atEnd - 30);
     await expect(viewer(page).locator('.viewer-row[data-unparsed]').first()).toBeAttached();
     // Home: the first line.
     await page.keyboard.press('Home');
-    await expect.poll(() => topLineAttr(page)).toBe(1);
-    expect(await port(page).evaluate((el) => el.scrollTop)).toBe(0);
+    expect(await settled(page)).toBe(0);
+    expect(await topLineAttr(page)).toBe(1);
 
-    // The wheel: each notch moves the view a bounded number of lines, never back.
-    await scrollTo(page, 200_000);
+    // The wheel: each notch moves the view a bounded number of lines, never
+    // back, from halfway down the part parsed so far.
+    const parsedPx = Number(await viewer(page).getAttribute('data-parsed-px'));
+    await setTop(page, Math.floor(parsedPx / 2));
     const box = await port(page).boundingBox();
     if (!box) throw new Error('no viewport');
     await page.mouse.move(box.x + box.width / 2, box.y + 60);
     let last = await topLineAttr(page);
-    let grew = false;
+    // The parse is still running at the first notch.
+    expect(await total(page)).toBeLessThan(file.lines);
     for (let n = 0; n < 12; n += 1) {
       const down = n % 3 !== 2;
       // oxlint-disable-next-line no-await-in-loop
-      const before = await total(page);
-      // oxlint-disable-next-line no-await-in-loop
       await page.mouse.wheel(0, down ? 120 : -120);
+      // Wait for a smooth scroll to end rather than a set time; the spec only reads the offset.
       // oxlint-disable-next-line no-await-in-loop
-      await page.waitForTimeout(200);
-      // oxlint-disable-next-line no-await-in-loop
-      await setTop(page, await port(page).evaluate((el) => el.scrollTop));
+      await settled(page);
       // oxlint-disable-next-line no-await-in-loop
       const now = await topLineAttr(page);
-      // oxlint-disable-next-line no-await-in-loop
-      if ((await total(page)) > before) grew = true;
       expect(Math.abs(now - last)).toBeLessThan(100);
       if (down) expect(now).toBeGreaterThanOrEqual(last);
       else expect(now).toBeLessThanOrEqual(last);
       last = now;
     }
-    expect(grew || (await total(page)) < file.lines).toBe(true);
 
     // Once parsed, End shows the last lines.
     await expect.poll(() => total(page), { timeout: 180_000 }).toBe(file.lines);
@@ -315,5 +327,34 @@ for (const editor of ['isolate', 'main'] as const) {
     await expect(
       viewer(page).locator(`.viewer-row[data-line="${file.lines}"] .viewer-text`),
     ).toContainText(`{"n":${file.lines},`);
+  });
+}
+
+for (const editor of ['isolate', 'main'] as const) {
+  test(`editor=${editor}: a file that ends with huge lines reaches its last line with End`, async ({
+    page,
+    browserName,
+  }) => {
+    // The range is page logic, the same in every engine; WebKit's persistent profile makes it slow to start.
+    test.skip(browserName === 'webkit', 'Chromium and Firefox cover it');
+    test.setTimeout(120_000);
+    await page.goto(`./?editor=${editor}&engine=isolate`);
+    await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
+      'data-engine',
+      'ready',
+    );
+    const file = await openHugeLast(page);
+    await expect.poll(() => total(page), { timeout: 90_000 }).toBe(file.lines);
+    await port(page).evaluate((el) => el.focus({ preventScroll: true }));
+    await page.keyboard.press('End');
+    // The last screen starts 28 lines above the last, clear of a horizontal scrollbar:
+    // the short lines' last ones, then the three huge ones, cut to a page.
+    await expect.poll(() => topLineAttr(page)).toBe(file.lines - 28);
+    await expect(
+      viewer(page).locator(`.viewer-row[data-line="${file.lines}"] .viewer-text`),
+    ).toContainText(`{"n":${file.lines},`);
+    await expect(
+      viewer(page).locator(`.viewer-row[data-line="${file.lines - 3}"] .viewer-text`),
+    ).toContainText(`{"n":${file.lines - 3},`);
   });
 }

@@ -1,7 +1,8 @@
 // The input viewer with scrollbars that take room, as on a desktop without
 // overlay scrollbars: Chromium, without the `--hide-scrollbars` Playwright
 // starts it with. Dragging the vertical thumb only ever goes down, the last
-// line shows whole above the horizontal scrollbar, a file that starts with
+// line shows whole above the horizontal scrollbar, after End too for files of
+// 0, 1, 29, 30, 31 and 32 lines (30 fill the range exactly), a file that starts with
 // huge lines reaches its last line, and a view scrolled right stays there
 // while rows wait for their text.
 import type { Page } from '@playwright/test';
@@ -12,6 +13,7 @@ import {
   openTagged,
   port,
   setTop,
+  settled,
   total,
   viewer,
 } from './viewer-file.ts';
@@ -94,6 +96,42 @@ for (const editor of ['isolate', 'main'] as const) {
       // The horizontal scrollbar is there and takes room.
       expect(await barHeight(page)).toBeGreaterThan(2);
       expect(await roomBelow(page, 100)).toBeGreaterThanOrEqual(20);
+    });
+
+    test('after End, the last line shows whole above the scrollbar for any line count', async ({
+      page,
+    }) => {
+      for (const lines of [0, 1, 29, 30, 31, 32]) {
+        // oxlint-disable-next-line no-await-in-loop
+        const id = await openTagged(page, 'z'.repeat(400), lines);
+        // oxlint-disable-next-line no-await-in-loop
+        await expect(viewer(page)).toHaveAttribute('data-file', id);
+        // oxlint-disable-next-line no-await-in-loop
+        await expect.poll(() => total(page)).toBe(lines);
+        if (lines === 0) {
+          // oxlint-disable-next-line no-await-in-loop
+          await expect(viewer(page).locator('[data-lines]')).toHaveText('0 lines');
+          // oxlint-disable-next-line no-await-in-loop
+          await expect(viewer(page).locator('.viewer-row')).toHaveCount(0);
+          continue;
+        }
+        // One record for the whole file: the range is its lines' own height.
+        // oxlint-disable-next-line no-await-in-loop
+        await expect(viewer(page)).toHaveAttribute('data-height', String(lines * 20));
+        // oxlint-disable-next-line no-await-in-loop
+        await port(page).evaluate((el) => el.focus({ preventScroll: true }));
+        // oxlint-disable-next-line no-await-in-loop
+        await page.keyboard.press('End');
+        // oxlint-disable-next-line no-await-in-loop
+        await settled(page);
+        const last = viewer(page).locator(`.viewer-row[data-line="${lines}"]`);
+        // oxlint-disable-next-line no-await-in-loop
+        await expect(last.locator('.viewer-text')).toContainText(`{"n":${lines},`);
+        // oxlint-disable-next-line no-await-in-loop
+        expect(await barHeight(page)).toBeGreaterThan(2);
+        // oxlint-disable-next-line no-await-in-loop
+        expect(await roomBelow(page, lines), `${lines} lines`).toBeGreaterThanOrEqual(20);
+      }
     });
 
     test('a file that starts with huge lines reaches its last line with End', async ({ page }) => {

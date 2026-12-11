@@ -67,7 +67,10 @@ export interface Pages {
   show(first: number, end: number, total: number): void;
   /** A line, if its page has come. */
   line(index: number): ShownLine | undefined;
-  /** Drops every page, for a file that may have changed; replies on the way are ignored. */
+  /**
+   * Drops every page and the view, for a file that may have changed; replies
+   * on the way are ignored. Nothing is asked until the next `show`.
+   */
   reset(): void;
   /** Stops asking; replies on the way are ignored. */
   stop(): void;
@@ -228,7 +231,8 @@ export function createPages(options: PagesOptions): Pages {
       failures = 0;
       blocks.clear();
       asking.clear();
-      pump();
+      // The old view is another file's: nothing is asked until `show` gives the new one.
+      view = { first: 0, end: 0, total: 0 };
     },
     stop() {
       stopped = true;

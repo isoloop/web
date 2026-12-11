@@ -17,7 +17,8 @@
 // bytes, and the marks the records leave, `(bytes, lines)`, turn it into a
 // line by linear steps between them. A mark is only ever added past the last
 // one, so an offset under a mark shows the same line however the file grows,
-// and the page's scroll offset never has to move.
+// and the page's scroll offset never has to move. Past the last mark the line
+// is a guess at the average rate so far, and can move when the next mark comes.
 import type { Progress } from 'editor-contracts';
 import { LAST_ROWS, MAX_SCROLL_PX, ROW_PX, VIEW_PX, VIEW_ROWS } from './geometry.ts';
 
@@ -129,7 +130,13 @@ export const roomOf = (lines: Lines): number => Math.max(0, (lines.heightPx ?? 0
 export function topLine(lines: Lines, scrollTop: number): number {
   const room = roomOf(lines);
   const size = lines.size ?? 0;
-  if (room === 0 || size === 0) return 0;
+  if (size === 0) return 0;
+  // No room: a whole-file first record gave the lines' own height, a
+  // viewport or less. Where a horizontal scrollbar takes room, the page can
+  // still scroll that height a few pixels; the rows follow them one for one,
+  // so the last line shows whole above the scrollbar.
+  if (room === 0)
+    return Math.min(Math.max(0, scrollTop) / ROW_PX, Math.max(0, lines.count - LAST_ROWS));
   // An offset within the range's last pixel is its end: a browser can stop
   // an End key a fraction of a pixel short at large offsets.
   const at = scrollTop > room - 1 ? room : Math.max(0, scrollTop);

@@ -4,7 +4,8 @@
 // you scroll. The same on the main thread and in an isolate: it reads only
 // `scrollTop`, from the `scroll` event, and measures nothing (geometry.ts).
 // The scroll range follows the file's bytes and is set once per file, so an
-// offset shows the same line however far the parse has got, and the viewer
+// offset in the part already parsed shows the same line however far the
+// parse goes on, and the viewer
 // never moves the scroll offset (lines.ts, decision 86). Each file gets a new
 // viewport, at its top (decision 87). During a parse the engine answers
 // between its 10 ms slices (decision 26), so scrolling waits on no parse.
@@ -65,7 +66,12 @@ export function InputViewer({ progress, request }: InputViewerProps) {
   // How far down the range the parsed lines reach, for the E2E.
   const parsedBytes = lines.marks.at(-1)?.bytes ?? 0;
   const parsedPx = lines.size ? Math.floor((roomOf(lines) * parsedBytes) / lines.size) : 0;
-  useEffect(() => pages.show(view.first, asked, total), [pages, view.first, asked, total]);
+  useEffect(() => {
+    // A new file's pages are asked once its own view is drawn, from its top
+    // (decision 87), never for the last file's view.
+    if (lines.id !== seen.current.id) return;
+    pages.show(view.first, asked, total);
+  }, [pages, lines.id, view.first, asked, total]);
 
   const rows = [];
   for (let i = view.first; i < view.end; i += 1) {

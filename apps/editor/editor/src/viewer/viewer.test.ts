@@ -244,6 +244,42 @@ describe("the range's floor: a pixel passes at most a screen of lines (decision 
     expect(topLine(had, room - 1)).toBeLessThan(n - LAST_ROWS);
   });
 
+  it('shows the last line of a file of a screen of lines, scrolled the few pixels a scrollbar leaves', () => {
+    // 30 lines in one whole-file record: the height is exactly a viewport,
+    // with no room, but a horizontal scrollbar leaves the page 15 px to scroll.
+    const had = feed([[30 * 70, 30]], 30 * 70);
+    expect(had.heightPx).toBe(VIEW_PX);
+    expect(roomOf(had)).toBe(0);
+    expect(topLine(had, 0)).toBe(0);
+    // The rows follow the page's pixels, so line 30 ends at the viewport's
+    // 585 px inside, above the bar, and never past the last screen.
+    expect(topLine(had, 15)).toBe(0.75);
+    expect(topLine(had, 40)).toBe(30 - LAST_ROWS);
+    // A shorter file never scrolls past its top.
+    expect(topLine(feed([[29 * 70, 29]], 29 * 70), 15)).toBe(0);
+    // 31 lines have room, and their end is the last screen.
+    const more = feed([[31 * 70, 31]], 31 * 70);
+    expect(topLine(more, roomOf(more))).toBe(31 - LAST_ROWS);
+  });
+
+  it('never maps a later mark above an earlier one', () => {
+    // A mark that would sit above the one before (its lines less its share of
+    // a screen): the mapping keeps going down the file instead of back up.
+    const size = 1_000;
+    const had = feed(
+      [
+        [10, 10],
+        [900, 11],
+      ],
+      size,
+    );
+    const tops = had.marks.map((m) => m.top);
+    for (let i = 1; i < tops.length; i += 1)
+      expect(tops[i]).toBeGreaterThanOrEqual(tops[i - 1] ?? 0);
+    expect(tops[2]).toBeCloseTo(tops[1] ?? -1, 9);
+    expect(walk(had).back).toBe(0);
+  });
+
   it('keeps a whole-file first record exact', () => {
     const size = 3 * HUGE;
     expect(feed([[size, 3]], size).heightPx).toBe(3 * ROW_PX);
@@ -440,7 +476,10 @@ describe('createPages', () => {
   it('never has more than IN_FLIGHT requests out, resets included', () => {
     const e = fakeEngine(400_000);
     e.pages.show(300_000, 300_070, 400_000);
-    for (let n = 0; n < 5; n += 1) e.pages.reset();
+    for (let n = 0; n < 5; n += 1) {
+      e.pages.reset();
+      e.pages.show(n * 1_000, n * 1_000 + 70, 400_000);
+    }
     expect(e.pending).toHaveLength(IN_FLIGHT);
   });
 
@@ -448,6 +487,7 @@ describe('createPages', () => {
     const e = fakeEngine(1_000);
     e.pages.show(0, 500, 1_000);
     e.pages.reset();
+    e.pages.show(0, 500, 1_000);
     expect(e.pending).toHaveLength(IN_FLIGHT);
     await e.flush();
     expect(e.pages.line(0)?.text).toBe(text(0));
@@ -470,12 +510,36 @@ describe('createPages', () => {
     e.pages.show(0, 10, 1_000);
     const stale = e.pending.splice(0);
     e.pages.reset();
+    e.pages.show(0, 10, 1_000);
     for (const p of stale)
       p.resolve({ of: 'input', from: 0, lines: ['old'], cut: [], total: 1_000 });
     await Promise.resolve();
     expect(e.pages.line(0)).toBeUndefined();
     await e.flush();
     expect(e.pages.line(0)?.text).toBe(e.text(0));
+  });
+
+  it('drops its pages on reset (a new id drops the cache)', async () => {
+    const e = fakeEngine(1_000);
+    e.pages.show(0, 10, 1_000);
+    await e.flush();
+    expect(e.pages.line(0)?.text).toBe(e.text(0));
+    e.pages.reset();
+    // Gone before anything is asked again.
+    expect(e.pages.line(0)).toBeUndefined();
+    expect(e.pages.line(9)).toBeUndefined();
+  });
+
+  it("asks a new file's first page from its top, never for the last file's view", async () => {
+    const e = fakeEngine(10_000);
+    e.pages.show(5_000, 5_051, 10_000);
+    await e.flush();
+    e.pages.reset();
+    // Nothing for the old view on reset alone.
+    expect(e.pending).toHaveLength(0);
+    e.pages.show(0, 51, 10_000);
+    expect(e.pending[0]?.ask).toEqual({ of: 'input', from: 0, count: BLOCK_LINES });
+    expect(e.pending.every((p) => p.ask.from < 200)).toBe(true);
   });
 
   it('marks lines the engine cut', async () => {
