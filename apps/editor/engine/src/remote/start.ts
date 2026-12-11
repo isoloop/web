@@ -437,10 +437,15 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     open();
   };
 
-  /** A checkpoint read from the bus: kept, and resumed from when it is ahead of the parse. */
+  /**
+   * A checkpoint read from the bus: kept, and resumed from when it is ahead
+   * of the parse, unless the parse stopped on an error: that waits for the
+   * next file (decision 78).
+   */
   const read = (checkpoint: Checkpoint): void => {
     keep(checkpoint);
-    if (primed && opened?.id === checkpoint.id && checkpoint.offset > (at?.offset ?? 0)) open();
+    if (primed && !halted && opened?.id === checkpoint.id && checkpoint.offset > (at?.offset ?? 0))
+      open();
   };
 
   /** The keep asked for the open file: running, or done with its path. One file's only. */

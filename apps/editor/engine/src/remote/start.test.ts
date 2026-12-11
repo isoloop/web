@@ -655,6 +655,29 @@ describe('startEngine', () => {
       error.mockRestore();
     });
 
+    it("doesn't open the file again for a checkpoint that arrives after the stop", async () => {
+      const { bus, values } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      stops.push(
+        startEngine(bus, {
+          publishEveryMs: 0,
+          createEngine: failingAppends(() => new DOMException('full', 'QuotaExceededError')),
+        }),
+      );
+      await bus.publish(fileOpened, opened);
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('no_space'));
+      const last = lastOf(values(parseCheckpoint));
+      const count = values(parseProgress).length;
+      await bus.publish(
+        parseCheckpoint,
+        { ...last, offset: last.offset + 1, line: last.line + 1 },
+        { key: CURRENT },
+      );
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(values(parseProgress).length).toBe(count);
+      error.mockRestore();
+    });
+
     it('drops the code when a file opens again', async () => {
       const { bus, values } = memoryBus();
       const error = vi.spyOn(console, 'error').mockImplementation(() => {});
