@@ -178,6 +178,8 @@ for (const editor of ['isolate', 'main'] as const) {
     );
     const file = await openBigFile(page);
     await expect.poll(() => total(page), { timeout: 60_000 }).toBeGreaterThan(50_100);
+    // The range is at the height cap from the first record on.
+    expect(Number(await viewer(page).getAttribute('data-height'))).toBe(8_000_000);
     // One offset, halfway down the part parsed so far, whatever the parse's
     // speed: a search for a given line could let the parse reach the end first.
     const parsedPx = Number(await viewer(page).getAttribute('data-parsed-px'));
@@ -217,6 +219,8 @@ for (const editor of ['isolate', 'main'] as const) {
     // The file is past the cap (over a million lines); the keys and the wheel
     // start early in its parse, so the parse's speed leaves them room.
     await expect.poll(() => total(page), { timeout: 60_000 }).toBeGreaterThan(50_100);
+    // The range is at the height cap from the first record on.
+    expect(Number(await viewer(page).getAttribute('data-height'))).toBe(8_000_000);
     await port(page).evaluate((el) => el.focus({ preventScroll: true }));
 
     // End: the range's end, past the lines parsed so far, which show as empty rows.
