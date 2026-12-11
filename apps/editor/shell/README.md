@@ -2,14 +2,14 @@
 
 An editor and parser for large NDJSON files (M9, [plan](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-large-file-editor.md)), built from a shell and two Module Federation remotes. This folder is the shell; the remotes are [`../editor`](../editor/) and [`../engine`](../engine/), and the topics they share are in [`../contracts`](../contracts/). Each part starts, the page opens files (task A6), and the engine parses them and answers `results.page` (tasks A1 and A3). Viewing them comes with the next tasks.
 
-It builds on `@isoloop/*@0.3.0-next.2`, the first preview with source schemes and `@isoloop/federation` (isoloop ADR 0027), and moves to `0.3.0` when it's released.
+It builds on `@isoloop/*@0.3.0-next.3`, a preview with source schemes and `@isoloop/federation` (isoloop ADR 0027), and moves to `0.3.0` when it's released.
 
 ## The parts
 
 | Part | Framework | Built with | Exposes |
 | --- | --- | --- | --- |
 | Shell (`editor`) | React | Vite | the page, the status bar |
-| Editor remote (`editor-editor`) | Preact | Vite, `@module-federation/vite` | `./Editor`, `./Editor.isolate` |
+| Editor remote (`editor-editor`) | Preact | Vite, `@module-federation/vite`, `@isoloop/vite` | `./Editor`, `./Editor.isolate` |
 | Engine remote (`editor-engine`) | none, headless | Rsbuild, `@module-federation/rsbuild-plugin`, ES module entry | `./Engine`, `./Engine.isolate` |
 
 Each remote exposes the same code twice: `./X` for the main thread and `./X.isolate`, the `defineIsolate` module around it.
@@ -76,4 +76,4 @@ The E2E specs run against a build made with `VITE_EDITOR_E2E=1` (`playwright.con
 ## Not yet
 
 - The engine on the main thread can't answer `results.page` requests yet. A main-thread part gets the kernel through `fromKernel` (`editor-contracts/bus`), whose `respond` answers nothing until the kernel has its own `kernel.respond` (isoloop ADR 0030), which the main-thread build wires in (A7).
-- React's StrictMode. On `@isoloop/*` 0.3.0-next.2, an isolate stopped and spawned again at once under the same id sometimes never receives `parse.progress`, or its own progress never arrives (isoloop/isoloop#648). StrictMode does exactly that in a development build, so the shell doesn't use it yet. Production builds run the effect once. The remount is covered by unit tests on a kernel that keeps ids as the host does, not yet in a browser.
+- React's StrictMode. On `@isoloop/*` 0.3.0-next.3, an isolate stopped and spawned again at once under the same id sometimes never receives `parse.progress`, or its own progress never arrives (isoloop/isoloop#648). StrictMode does exactly that in a development build, so the shell doesn't use it yet. Production builds run the effect once. The remount is covered by unit tests on a kernel that keeps ids as the host does, not yet in a browser.

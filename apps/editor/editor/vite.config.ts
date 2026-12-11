@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import { isoloop } from '@isoloop/vite';
 import { federation } from '@module-federation/vite';
 import { defineConfig } from 'vite';
 
@@ -24,6 +25,9 @@ export default defineConfig({
     rolldownOptions: { input: { entry: here('./src/remote/Editor.main.tsx') } },
   },
   plugins: [
+    // A lazy `import()` that runs in an isolate loads without Vite's preload
+    // helper, which needs the page's `document` (the Module Federation guide).
+    isoloop(),
     federation({
       name: 'editor',
       filename: 'remoteEntry.js',
