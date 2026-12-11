@@ -65,11 +65,11 @@ Sent as a header on every dev and preview response ([`csp.ts`](csp.ts)), since a
 pnpm dev      # builds both remotes, serves them on :4800 and :4801, and the shell's dev server on :4797
 pnpm build    # both remotes, then the shell
 pnpm preview  # the built remotes and the built shell, on the same ports
-pnpm e2e      # the smoke, start-failure, engine and open-files specs on Chromium, Firefox and WebKit (WebKit in a persistent profile, and one spec in a temporary session, which has no OPFS)
+pnpm e2e      # the smoke, start-failure, engine, open-files and storage-full specs on Chromium, Firefox and WebKit (WebKit in a persistent profile, and one spec in a temporary session, which has no OPFS)
 pnpm test     # unit tests
 ```
 
-The E2E specs run against a build made with `VITE_EDITOR_E2E=1` (`playwright.config.ts` sets it), which puts the kernel and the topics on `globalThis.editorE2E`: the engine spec publishes a file on `file.opened` with a fresh id from `newFileId()`, kills the engine's worker through `kernel.inspect()`, and holds the output file from a second tab to see the editor say so, since the page has no controls for crashes yet. A file published that way takes no lock, so another tab's start can remove its output; the spec whose second tab must leave it alone opens its file from the page. A7 removes the hook. Other builds leave it out.
+The E2E specs run against a build made with `VITE_EDITOR_E2E=1` (`playwright.config.ts` sets it), which puts the kernel and the topics on `globalThis.editorE2E`: the engine spec publishes a file on `file.opened` with a fresh id from `newFileId()`, kills the engine's worker through `kernel.inspect()`, and holds the output file from a second tab to see the editor say so, since the page has no controls for crashes yet. The storage-full spec runs on Chromium only: it sets the origin's quota through the DevTools protocol (`Storage.overrideQuotaForOrigin`), which Firefox and WebKit don't offer. A file published that way takes no lock, so another tab's start can remove its output; the spec whose second tab must leave it alone opens its file from the page. A7 removes the hook. Other builds leave it out.
 
 `VITE_EDITOR_REMOTE` and `VITE_ENGINE_REMOTE` at build time point the shell at remotes served elsewhere (base URLs ending in `/`); the CSP follows them. Each is trimmed; unset, empty or only spaces, it falls back on its local port.
 

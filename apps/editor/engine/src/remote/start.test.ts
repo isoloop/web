@@ -274,6 +274,28 @@ async function readAll(request: (r: PageRequest) => Promise<Page>, of: 'input' |
   }
 }
 
+/** The TypeScript engine with output in memory, whose appends after the third throw `fail()`. */
+const failingAppends = (fail: () => Error) => () =>
+  createTsEngine({
+    openOutput: async () => {
+      const store = createMemoryOutput();
+      let appends = 0;
+      return {
+        ...store,
+        get total() {
+          return store.total;
+        },
+        get full() {
+          return store.full;
+        },
+        append: (lines) => {
+          appends += 1;
+          return appends > 3 ? Promise.reject(fail()) : store.append(lines);
+        },
+      };
+    },
+  });
+
 const stops: (() => void)[] = [];
 afterEach(() => {
   for (const stop of stops.splice(0)) stop();
@@ -574,6 +596,84 @@ describe('startEngine', () => {
       await bus.publish(fileOpened, opened);
       await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('open_elsewhere'));
       refuse = false;
+      await bus.publish(fileOpened, { ...opened, id: 'f2' });
+      await parsed(() => values(parseCheckpoint));
+      expect(values(parseProgress).at(-1)).not.toHaveProperty('blocked');
+      error.mockRestore();
+    });
+  });
+
+  describe('when a parse stops on any other error (decision 78)', () => {
+    it.each([
+      ['no_space', 'a full quota', () => new DOMException('full', 'QuotaExceededError')],
+      ['failed', 'a quota-like error by another name', () => new DOMException('x', 'QuotaError')],
+      ['failed', 'any other error', () => new Error('disk on fire')],
+    ])('publishes %s for %s, with the progress it had', async (code, _what, fail) => {
+      const { bus, values } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      stops.push(startEngine(bus, { publishEveryMs: 0, createEngine: failingAppends(fail) }));
+      await bus.publish(fileOpened, opened);
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe(code));
+      const progress = values(parseProgress);
+      expect(progress.at(-1)?.bytes).toBeGreaterThan(0);
+      expect(progress.at(-1)).toMatchObject({
+        bytes: progress.at(-2)?.bytes,
+        lines: progress.at(-2)?.lines,
+      });
+      expect(error).toHaveBeenCalled();
+      error.mockRestore();
+    });
+
+    it("publishes failed when the file itself can't be read", async () => {
+      const { bus, values } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      stops.push(startEngine(bus, { readFile: () => Promise.reject(new Error('gone')) }));
+      await bus.publish(fileOpened, opened);
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('failed'));
+      error.mockRestore();
+    });
+
+    it('stops there, a new plan included, and still pages the input', async () => {
+      const { bus, values, request } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      stops.push(
+        startEngine(bus, {
+          publishEveryMs: 0,
+          createEngine: failingAppends(() => new DOMException('full', 'QuotaExceededError')),
+        }),
+      );
+      await bus.publish(fileOpened, opened);
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('no_space'));
+      const count = values(parseProgress).length;
+      await bus.publish(query, PLANS['errors'] ?? {}, { key: CURRENT });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(values(parseProgress).length).toBe(count);
+      expect(values(parseProgress).at(-1)?.blocked).toBe('no_space');
+      const page = await request({ of: 'input', from: 0, count: 2 });
+      expect(page.lines.length).toBe(2);
+      expect(page.total).toBeGreaterThan(0);
+      error.mockRestore();
+    });
+
+    it('drops the code when a file opens again', async () => {
+      const { bus, values } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      let fail = true;
+      stops.push(
+        startEngine(bus, {
+          publishEveryMs: 0,
+          createEngine: () =>
+            createTsEngine({
+              openOutput: async () => {
+                if (fail) throw new Error('broken');
+                return createMemoryOutput();
+              },
+            }),
+        }),
+      );
+      await bus.publish(fileOpened, opened);
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('failed'));
+      fail = false;
       await bus.publish(fileOpened, { ...opened, id: 'f2' });
       await parsed(() => values(parseCheckpoint));
       expect(values(parseProgress).at(-1)).not.toHaveProperty('blocked');

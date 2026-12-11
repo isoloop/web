@@ -41,6 +41,7 @@ import type {
   PageRequest,
   ParseError,
   ParseStep,
+  ProgressBlocked,
 } from '../contract/engine.ts';
 import type { QueryPlan } from '../contract/plan.ts';
 import {
@@ -96,6 +97,13 @@ const EMPTY_PROGRESS: Progress = { bytes: 0, lines: 0, ms: 0, reparsedBytes: 0 }
 const isOpenElsewhere = (e: unknown): boolean =>
   e instanceof DOMException &&
   (e.name === 'NoModificationAllowedError' || e.name === 'InvalidStateError');
+
+/** The code a parse that stopped on `e` publishes (decision 78). */
+const blockedBy = (e: unknown): ProgressBlocked => {
+  if (isOpenElsewhere(e)) return 'open_elsewhere';
+  if (e instanceof DOMException && e.name === 'QuotaExceededError') return 'no_space';
+  return 'failed';
+};
 
 /** The OPFS directory at `path`, or undefined where a sync access handle can't be had. */
 async function syncDirectoryAt(
@@ -251,6 +259,12 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
   let opened: Opened | undefined;
   /** The engine has the file open and can page it. */
   let ready = false;
+  /**
+   * The parse of the open file stopped on an error (decision 78): no slice
+   * runs until the next open, a new plan included, so the refused call isn't
+   * retried and the code stays on the page.
+   */
+  let halted = false;
   /** Bumped on each open: a parse loop of an older one stops. */
   let generation = 0;
   let parsing = false;
@@ -310,23 +324,28 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
   };
 
   /**
-   * The parse of open number `mine` stopped on `e`. When another tab holds a
-   * file, the progress it had goes out again with `blocked`, and the engine
-   * waits for the next file; the page offers what to do (decision 30).
+   * The parse of open number `mine` stopped on `e`. The progress it had goes
+   * out again with `blocked`, and the engine waits for the next file, so no
+   * stop is silent (decision 78): `open_elsewhere` when another tab holds a
+   * file, where the page offers what to do (decision 30); `no_space` when
+   * storage is full; `failed` for any other error. Pages stay answered
+   * after `no_space` and `failed`, from what the engine has; another tab's
+   * hold keeps the engine from answering them.
    */
   const stoppedBy = (e: unknown, mine: number): void => {
     // A stop or a newer open since makes the error moot.
     if (stopped || mine !== generation) return;
     console.error(`The engine stopped on ${opened?.name ?? 'a file'}:`, e);
-    if (!isOpenElsewhere(e)) return;
-    ready = false;
-    void bus.publish(parseProgress, { ...shown, blocked: 'open_elsewhere' });
+    const blocked = blockedBy(e);
+    if (blocked === 'open_elsewhere') ready = false;
+    halted = true;
+    void bus.publish(parseProgress, { ...shown, blocked });
   };
 
   const loop = async (mine: number): Promise<void> => {
     parsing = true;
     const current = (): boolean => !stopped && mine === generation;
-    const canParse = (): boolean => current() && ready;
+    const canParse = (): boolean => current() && ready && !halted;
     try {
       // One slice, its publishes and a turn for the bus before the next:
       // each waits on the last, so the awaits are in the loop.
@@ -365,7 +384,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
       return;
     }
     again = false;
-    if (ready && !stopped) void loop(generation);
+    if (ready && !halted && !stopped) void loop(generation);
   }
 
   /** Opens the current file, from its saved checkpoint when there is one. */
@@ -375,6 +394,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     generation += 1;
     const mine = generation;
     ready = false;
+    halted = false;
     parsing = false;
     again = false;
     held = [];

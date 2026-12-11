@@ -160,7 +160,8 @@ describe('the editor topics', () => {
     expect(valid(reply, { ...page, unavailable: 'gone' })).toBe(false);
     const progress = { bytes: 0, lines: 0, ms: 0, reparsedBytes: 0 };
     expect(valid(parseProgress.schema, progress)).toBe(true);
-    expect(valid(parseProgress.schema, { ...progress, blocked: 'open_elsewhere' })).toBe(true);
+    for (const blocked of ['open_elsewhere', 'no_space', 'failed'])
+      expect(valid(parseProgress.schema, { ...progress, blocked })).toBe(true);
     expect(valid(parseProgress.schema, { ...progress, blocked: 'busy' })).toBe(false);
   });
 
