@@ -118,9 +118,15 @@ for (const editor of ['isolate', 'main'] as const) {
     const row = (line: number) =>
       viewer(page).locator(`.viewer-row[data-line="${line}"] .viewer-text`);
 
+    // A file left at its top, then one as long: the view is the same, so
+    // only the new id asks for the new file's pages.
+    const s = await openTagged(page, 's', 5_000);
+    await expect(viewer(page)).toHaveAttribute('data-file', s);
+    await expect(row(1)).toContainText('{"n":1,"f":"s"');
     const a = await openTagged(page, 'a', 5_000);
     await expect(viewer(page)).toHaveAttribute('data-file', a);
     await expect.poll(() => total(page)).toBe(5_000);
+    await expect(row(1)).toContainText('{"n":1,"f":"a"');
     await scrollTo(page, 100);
     await expect(row(100)).toContainText('{"n":100,"f":"a"');
 
