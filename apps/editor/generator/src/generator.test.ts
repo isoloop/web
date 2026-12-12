@@ -381,4 +381,24 @@ describe('writeStaged', () => {
     expect(shared.log.filter((l) => l.startsWith('remove'))).toHaveLength(1);
     expect([...shared.files.keys()]).toEqual(['logs-1mib-seed1.ndjson']);
   });
+  it('finishes the rename before it lets go of the finish lock', async () => {
+    const { dir } = fakeStaging();
+    let renamed = false;
+    let renamedInLock: boolean | undefined;
+    const slow: StagingDirectory = {
+      ...dir,
+      async rename(from, to) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        await dir.rename(from, to);
+        renamed = true;
+      },
+      async exclusive(name, fn) {
+        const out = await dir.exclusive(name, fn);
+        renamedInLock = renamed;
+        return out;
+      },
+    };
+    await writeStaged(slow, config);
+    expect(renamedInLock).toBe(true);
+  });
 });
