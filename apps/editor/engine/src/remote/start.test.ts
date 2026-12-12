@@ -1727,6 +1727,17 @@ describe('startEngine with a writer worker, as on the main thread (decision 80)'
     error.mockRestore();
   });
 
+  it('publishes failed when the worker can’t load the engine remote’s serveWriter', async () => {
+    const port = fakeWriterPort(fakeDirectory());
+    const { bus, values } = memoryBus();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stops.push(startEngine(bus, { writer: () => port }));
+    port.failLoad('the engine remote has no serveWriter on ./Engine');
+    await bus.publish(fileOpened, small);
+    await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('failed'));
+    error.mockRestore();
+  });
+
   it('keeps the output in memory where the worker has no OPFS (decision 28)', async () => {
     const { bus, values, request } = memoryBus();
     stops.push(startEngine(bus, { writer: () => fakeWriterPort(undefined) }));

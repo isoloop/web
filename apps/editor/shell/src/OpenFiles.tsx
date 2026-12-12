@@ -27,8 +27,8 @@ export type OpenFilesProps = {
   current: Current | undefined;
   /**
    * Whether "keep for later" is offered: only with OPFS (decision 28) and
-   * the engine in an isolate, since nothing answers `file.keep` on the main
-   * thread, which has no sync access handle either (decisions 80, 84).
+   * the engine in an isolate: on the main thread, which has no sync access
+   * handle, the engine answers `file.keep` with `no_opfs` (decisions 80, 84).
    */
   canKeep: boolean;
   /**

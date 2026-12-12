@@ -2,22 +2,10 @@
 // through it to OPFS, since only a worker has a sync access handle. Served
 // from the shell's origin, as a worker script must be; its code is the engine
 // remote's `serveWriter`, loaded from `./Engine` with Module Federation's
-// runtime. Calls that come while it loads wait, and if it can't load, every
-// call fails with why.
+// runtime (src/writer-boot.ts).
 import { createInstance } from '@module-federation/runtime';
 import { basesFrom, entriesOf } from './remotes.ts';
-
-// The calls and answers are the engine's own (its `writer.ts`); the shell
-// passes them through unread.
-type Serve = (post: (answer: unknown) => void) => (call: unknown) => void;
-
-const post = (answer: unknown): void => self.postMessage(answer);
-const early: unknown[] = [];
-let take: ((call: unknown) => void) | undefined;
-self.addEventListener('message', (e: MessageEvent<unknown>) => {
-  if (take) take(e.data);
-  else early.push(e.data);
-});
+import { bootWriter } from './writer-boot.ts';
 
 const { engine } = entriesOf(
   basesFrom({
@@ -29,8 +17,8 @@ const mf = createInstance({
   name: 'writer',
   remotes: [{ name: 'engine', entry: engine, type: 'module' }],
   // The entry as an ES module, as `@isoloop/federation`'s loader takes it in
-  // an isolate: in a worker the runtime would otherwise read it as a Node.js
-  // entry, through `eval`, which the CSP refuses.
+  // an isolate: in a worker the runtime would otherwise take its Node.js
+  // path, which builds the entry from a string, and the CSP refuses that.
   plugins: [
     {
       name: 'writer-esm-entry',
@@ -38,20 +26,8 @@ const mf = createInstance({
     },
   ],
 });
-mf.loadRemote<{ serveWriter: Serve }>('engine/Engine').then(
-  (mod) => {
-    if (!mod) throw new Error('the engine remote gave nothing for ./Engine');
-    take = mod.serveWriter(post);
-    for (const call of early.splice(0)) take(call);
-  },
-  (e: unknown) => {
-    console.error('The output writer could not load the engine remote:', e);
-    post({
-      failed: {
-        name: 'Error',
-        message: `the output writer could not load the engine remote: ${e instanceof Error ? e.message : String(e)}`,
-        dom: false,
-      },
-    });
-  },
+const take = bootWriter(
+  () => mf.loadRemote('engine/Engine'),
+  (message) => self.postMessage(message),
 );
+self.addEventListener('message', (e: MessageEvent<unknown>) => take(e.data));

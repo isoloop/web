@@ -84,7 +84,11 @@ export function fakeWriterPort(directory: OutputDirectory | undefined) {
     },
     { directory: async () => directory },
   );
-  const port: WriterPort & { readonly terminated: boolean; fail(message: string): void } = {
+  const port: WriterPort & {
+    readonly terminated: boolean;
+    fail(message: string): void;
+    failLoad(message: string): void;
+  } = {
     postMessage(call: WriterCall) {
       if (terminated) throw new Error('posted to a terminated worker');
       take(structuredClone(call));
@@ -107,6 +111,10 @@ export function fakeWriterPort(directory: OutputDirectory | undefined) {
     /** As a worker whose script failed to load. */
     fail(message) {
       for (const fn of errors) fn({ message });
+    },
+    /** As the shell's worker file when the engine remote, or its `serveWriter`, doesn't load. */
+    failLoad(message) {
+      for (const fn of answers) fn({ data: { failed: { name: 'Error', message, dom: false } } });
     },
   };
   return port;

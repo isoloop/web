@@ -74,7 +74,7 @@ async function loadOnMain(
  * `held` are the host responders the shell registered for a main-thread
  * engine before anything started (decisions 70 and 71): the engine's
  * `respond` attaches to them, and if it doesn't load, their waiting requests
- * fail at once rather than wait out their timeout.
+ * settle at once (ADR 0030, decision 6); the callers still time out.
  */
 export function startParts(
   kernel: PartsKernel,
