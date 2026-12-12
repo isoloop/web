@@ -102,7 +102,21 @@ export interface StagingDirectory {
   remove(name: string): Promise<void>;
   /** Renames `from` to `to`. */
   rename(from: string, to: string): Promise<void>;
+  /**
+   * Runs `fn` while no other tab's generator runs one for the same `name`:
+   * an exclusive Web Lock ({@link finishLock}), which the browser lets go
+   * of when a killed worker is torn down.
+   */
+  exclusive<T>(name: string, fn: () => Promise<T>): Promise<T>;
 }
+
+/**
+ * The lock a generator holds while it checks for its final name and renames
+ * its part onto it. OPFS's `move` replaces a file that's there, so without
+ * it two tabs finishing the same file could both find the name free, and the
+ * second rename would replace the file the first tab has open.
+ */
+export const finishLock = (name: string): string => `editor-generate:${name}`;
 
 /**
  * Writes the file under its part name (`partFileName`), then renames it to
@@ -110,7 +124,9 @@ export interface StagingDirectory {
  * closing, never shows under the final name; the shell removes the part
  * later. A write that fails removes its part. When another tab finished the
  * same file meanwhile, that one is kept and the part goes: the same size and
- * seed give the same bytes, and the other tab may have it open.
+ * seed give the same bytes, and the other tab may have it open. The check and
+ * the rename run under {@link finishLock}, so no other tab's rename comes
+ * between them.
  * @returns The file's size.
  */
 export async function writeStaged(dir: StagingDirectory, config: GenerateConfig): Promise<number> {
@@ -122,8 +138,10 @@ export async function writeStaged(dir: StagingDirectory, config: GenerateConfig)
     await dir.remove(part).catch(() => {});
     throw e;
   }
-  if (await dir.has(config.name)) await dir.remove(part);
-  else await dir.rename(part, config.name);
+  await dir.exclusive(finishLock(config.name), async () => {
+    if (await dir.has(config.name)) await dir.remove(part);
+    else await dir.rename(part, config.name);
+  });
   return size;
 }
 

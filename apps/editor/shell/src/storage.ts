@@ -122,20 +122,41 @@ export function outputId(name: string): string | undefined {
   }
 }
 
-/** Removes `name` from `dir` when the lock `lock` is free, holding it meanwhile; says whether it did. */
+/** How a sweep tries a file a sync access handle holds. */
+export type HeldTries = {
+  /** Most tries in all. Default 1: a held file stays for the next sweep. */
+  tries?: number;
+  /** The wait between two tries. Default 250 ms. */
+  retryMs?: number;
+};
+
+/**
+ * Removes `name` from `dir` when the lock `lock` is free, holding it
+ * meanwhile; says whether it did. A file a sync access handle holds is tried
+ * again, `tries` times in all.
+ */
 async function removeIfFree(
   locks: Locks,
   lock: string,
   dir: Directory,
   name: string,
+  { tries = 1, retryMs = 250 }: HeldTries = {},
 ): Promise<boolean> {
   return locks.ifFree(lock, async () => {
-    try {
-      await dir.removeEntry(name);
-      return true;
-    } catch {
-      // Gone already, or held by a sync access handle right now.
-      return false;
+    for (let n = 1; ; n++) {
+      try {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- one try at a time
+        await dir.removeEntry(name);
+        return true;
+      } catch (e) {
+        // Gone already, or held by a sync access handle right now.
+        if (e instanceof DOMException && e.name === 'NotFoundError') return false;
+        if (n >= tries) return false;
+      }
+      // oxlint-disable-next-line eslint/no-await-in-loop -- waits between tries
+      await new Promise((resolve) => {
+        setTimeout(resolve, retryMs);
+      });
     }
   });
 }
@@ -162,17 +183,24 @@ export async function sweepOutputs(root: Directory, locks: Locks): Promise<numbe
 /**
  * Removes the files in `editor/files/` left part-written by tabs that have
  * closed or crashed mid-write (`partFileName`): those whose open no tab holds.
- * A part a tab is still writing stays.
+ * A part a tab is still writing stays. So does one a sync access handle
+ * holds, unless `held` says to try it again: after a failed generation, the
+ * killed worker lets go of its part when the browser tears it down, which
+ * can lag the failure.
  * @returns How many files it removed.
  */
-export async function sweepParts(root: Directory, locks: Locks): Promise<number> {
+export async function sweepParts(
+  root: Directory,
+  locks: Locks,
+  held: HeldTries = {},
+): Promise<number> {
   const dir = await dirAt(root, FILES_DIR);
   let removed = 0;
   for (const name of await dir.fileNames()) {
     const part = partFileOf(name);
     if (part === undefined) continue;
     // oxlint-disable-next-line eslint/no-await-in-loop -- one lock at a time
-    if (await removeIfFree(locks, openLock(part.id), dir, name)) removed += 1;
+    if (await removeIfFree(locks, openLock(part.id), dir, name, held)) removed += 1;
   }
   return removed;
 }
