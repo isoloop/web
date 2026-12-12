@@ -44,10 +44,12 @@ export function QueryBox({ publish }: { publish: PublishQuery }) {
     () =>
       queryPublisher(PUBLISH_AFTER_MS, (value) => {
         setPlanId(value.planId);
-        publish(value).then(
+        const sent = publish(value);
+        sent.then(
           () => setFailed(false),
           () => setFailed(true),
         );
+        return sent;
       }),
     [publish],
   );
@@ -67,7 +69,6 @@ export function QueryBox({ publish }: { publish: PublishQuery }) {
           type="text"
           name="query"
           autocomplete="off"
-          spellcheck={false}
           placeholder={QUERY_TEXT.placeholder}
           aria-invalid={error ? 'true' : undefined}
           aria-describedby={error ? ERROR_ID : undefined}

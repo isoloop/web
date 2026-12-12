@@ -41,13 +41,14 @@ const sameKey = (plan: QueryPlan): string =>
  * Each call drops the publish the last one set up, so a query that turns
  * invalid before the pause publishes nothing, and quick keystrokes publish
  * only the last. A plan the same as the last one published (a space added,
- * say) isn't published again, as it would restart the same output.
+ * say) isn't published again, as it would restart the same output, unless
+ * the bus refused it: then the same plan goes out again once typed again.
  * @param ms How long typing must pause: {@link PUBLISH_AFTER_MS} on the page.
- * @param publish Puts the value on `query`.
+ * @param publish Puts the value on `query`; settles once the bus took it or refused it.
  */
 export function queryPublisher(
   ms: number,
-  publish: (value: PublishedPlan) => void,
+  publish: (value: PublishedPlan) => Promise<void>,
 ): QueryPublisher {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let last: string | undefined;
@@ -66,7 +67,9 @@ export function queryPublisher(
           const key = sameKey(plan);
           if (key === last) return;
           last = key;
-          publish(withPlanId(plan));
+          publish(withPlanId(plan)).catch(() => {
+            if (last === key) last = undefined;
+          });
         }, ms);
       }
       return result;

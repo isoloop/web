@@ -13,7 +13,9 @@ const plans = (published: readonly PublishedPlan[]): QueryPlan[] =>
 /** A publisher that records what it publishes. */
 function publisher() {
   const published: PublishedPlan[] = [];
-  const box = queryPublisher(PUBLISH_AFTER_MS, (value) => published.push(value));
+  const box = queryPublisher(PUBLISH_AFTER_MS, async (value) => {
+    published.push(value);
+  });
   return { box, published };
 }
 
@@ -100,6 +102,24 @@ describe('the query box publishes (decision 90)', () => {
     box.update('a=1 | fields b');
     vi.advanceTimersByTime(PUBLISH_AFTER_MS);
     expect(published).toHaveLength(3);
+  });
+
+  it('publishes the same plan again once typed again after the bus refused it', async () => {
+    const tried: PublishedPlan[] = [];
+    let refuse = true;
+    const box = queryPublisher(PUBLISH_AFTER_MS, async (value) => {
+      tried.push(value);
+      if (refuse) throw new Error('bus_unavailable');
+    });
+    box.update('a=1');
+    await vi.advanceTimersByTimeAsync(PUBLISH_AFTER_MS);
+    refuse = false;
+    box.update('a=1 ');
+    await vi.advanceTimersByTimeAsync(PUBLISH_AFTER_MS);
+    expect(plans(tried)).toEqual([
+      { filter: [{ field: 'a', eq: 1 }] },
+      { filter: [{ field: 'a', eq: 1 }] },
+    ]);
   });
 
   it('publishes the empty query, every record as it is, once the box is cleared', () => {

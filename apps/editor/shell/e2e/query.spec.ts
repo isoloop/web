@@ -66,4 +66,22 @@ for (const editor of ['isolate', 'main'] as const) {
       '{"n":7}',
     );
   });
+
+  test(`editor=${editor}: a query typed during a parse is published and runs`, async ({ page }) => {
+    test.setTimeout(240_000);
+    await ready(page, editor);
+    // Progress records keep coming while this parses, each one drawing the editor again.
+    await openMade(page, 'short', 3_000_000);
+    await field(page).pressSequentially('n=2999999');
+    await expect(box(page)).toHaveAttribute('data-plan', /.+/);
+    // Published before the parse reached the end.
+    const parsed = await page.getByRole('status').locator('[data-engine]').textContent();
+    expect(Number(parsed?.replace(/\D/g, ''))).toBeLessThan(3_000_000);
+    const planId = await box(page).getAttribute('data-plan');
+    await expect(output(page)).toHaveAttribute('data-plan', planId ?? '', { timeout: 30_000 });
+    await outputDone(page, 1);
+    await expect(output(page).locator('.viewer-row[data-line="1"] .viewer-text')).toHaveText(
+      '{"n":2999999}',
+    );
+  });
 }
