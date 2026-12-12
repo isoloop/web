@@ -1,0 +1,408 @@
+import type { Progress } from 'editor-contracts';
+import { describe, expect, it } from 'vitest';
+import { LAST_ROWS, MAX_SCROLL_PX, ROW_PX, VIEW_PX } from './geometry.ts';
+import {
+  followOutput,
+  HALF_LINES,
+  HALF_PX,
+  NO_OUTPUT,
+  outputHeight,
+  outputTopLine,
+  pagesAfter,
+  type OutputLines,
+} from './output-lines.ts';
+import { createPages, RETRY_MS, type PageAsk, type PageReply } from './pages.ts';
+
+const SIZE = 200_000_000;
+const ROOM = MAX_SCROLL_PX - VIEW_PX;
+
+/** A progress record of file `id` under plan `planId`, its output at `outputBytes` and `outputLines`. */
+const record = (
+  outputBytes: number,
+  outputLines: number,
+  opts: { id?: string; planId?: string | undefined; size?: number } = {},
+): Progress => ({
+  id: opts.id ?? 'f',
+  size: opts.size ?? SIZE,
+  // A plan's id, `p` unless one is given; none when `planId` is given as undefined.
+  ...('planId' in opts
+    ? opts.planId === undefined
+      ? {}
+      : { planId: opts.planId }
+    : { planId: 'p' }),
+  bytes: opts.size ?? SIZE,
+  lines: 1_000_000,
+  outputBytes,
+  outputLines,
+  ms: 0,
+  reparsedBytes: 0,
+});
+
+/** Feeds records in order. */
+const feed = (
+  pairs: readonly (readonly [bytes: number, lines: number])[],
+  from: OutputLines = NO_OUTPUT,
+  opts?: Parameters<typeof record>[2],
+): OutputLines => pairs.reduce((had, [b, n]) => followOutput(had, record(b, n, opts)).output, from);
+
+/** An output of `total` lines made evenly from the file, in `steps` records. */
+const even = (total: number, steps: number): [number, number][] =>
+  Array.from({ length: steps }, (_, i) => {
+    const share = (i + 1) / steps;
+    return [Math.round(SIZE * share), Math.round(total * share)];
+  });
+
+describe("the output's scroll range (decision 88)", () => {
+  it("is the output's own height up to 200,000 lines, growing as lines arrive", () => {
+    let had = NO_OUTPUT;
+    expect(outputHeight(had)).toBe(0);
+    for (const [b, n] of [
+      [1_000, 10],
+      [50_000_000, 100_000],
+      [90_000_000, HALF_LINES],
+    ] as const) {
+      had = followOutput(had, record(b, n)).output;
+      // A row more than the lines, so the last shows above a horizontal scrollbar.
+      expect(outputHeight(had)).toBe((n + 1) * ROW_PX);
+      expect(had.marks).toBeUndefined();
+    }
+    // An offset there is a line.
+    expect(outputTopLine(had, 0)).toBe(0);
+    expect(outputTopLine(had, 20 * 1_234 + 5)).toBeCloseTo(1_234.25, 9);
+  });
+
+  it('is set once to the full range when the output passes 200,000 lines, and never changes after', () => {
+    let had = feed([[90_000_000, 180_000]]);
+    had = followOutput(had, record(110_000_000, 220_000)).output;
+    expect(outputHeight(had)).toBe(MAX_SCROLL_PX);
+    // The anchor is where line 200,000 is made, between the two records.
+    expect(had.marks?.[0]).toEqual({ bytes: 100_000_000, lines: HALF_LINES, top: HALF_LINES });
+    for (const [b, n] of [
+      [150_000_000, 300_000],
+      [SIZE, 2_000_000],
+    ] as const) {
+      had = followOutput(had, record(b, n)).output;
+      expect(outputHeight(had)).toBe(MAX_SCROLL_PX);
+    }
+    // The second half starts where the first ends.
+    expect(outputTopLine(had, HALF_PX - ROW_PX)).toBe(HALF_LINES - 1);
+    expect(outputTopLine(had, HALF_PX)).toBe(HALF_LINES);
+    // And its end shows the last screen once the output is whole.
+    expect(had.done).toBe(true);
+    expect(outputTopLine(had, ROOM)).toBe(2_000_000 - LAST_ROWS);
+    expect(outputTopLine(had, ROOM - 0.4)).toBe(2_000_000 - LAST_ROWS);
+  });
+
+  it('keeps the line an offset shows as the output grows past 200,000 lines', () => {
+    // Output thin at first, then dense, then thin again.
+    const steps: [number, number][] = [
+      [10_000_000, 20_000],
+      [40_000_000, 120_000],
+      [60_000_000, 199_999],
+      [61_000_000, 260_000],
+      [80_000_000, 700_000],
+      [81_000_000, 700_100],
+      [120_000_000, 900_000],
+      [170_000_000, 950_000],
+      [SIZE, 1_200_000],
+    ];
+    const offsets = [0, 1, 123_456, HALF_PX - 1, HALF_PX, HALF_PX + 1, 5_000_000, 7_000_000, ROOM];
+    let had = NO_OUTPUT;
+    /** The line each offset showed once the output under it was made. */
+    const fixed = new Map<number, number>();
+    for (const [b, n] of steps) {
+      had = followOutput(had, record(b, n)).output;
+      for (const offset of offsets) {
+        const line = outputTopLine(had, offset);
+        const was = fixed.get(offset);
+        if (was !== undefined) expect(line, `offset ${offset}`).toBeCloseTo(was, 6);
+        // Made: in the first half, a line there is; in the second, under the last mark.
+        const lastMark = had.marks?.at(-1);
+        const made =
+          offset < HALF_PX
+            ? line < had.count
+            : lastMark !== undefined &&
+              (had.marks?.[0]?.bytes ?? 0) +
+                ((Math.min(offset, ROOM) - HALF_PX) / (ROOM - HALF_PX)) *
+                  (SIZE - (had.marks?.[0]?.bytes ?? 0)) <=
+                lastMark.bytes;
+        if (made && was === undefined && !had.done) fixed.set(offset, line);
+      }
+    }
+    // Most offsets were fixed before the output was whole, and kept their line.
+    expect(fixed.size).toBeGreaterThanOrEqual(6);
+  });
+
+  it('leaves the view where it was when a restarted engine builds its output again', () => {
+    const had = feed(even(1_000_000, 10).slice(0, 5));
+    const offsets = [0, 3_000_000, HALF_PX + 100_000, 5_000_000];
+    const before = offsets.map((o) => outputTopLine(had, o));
+    // Its output starts again from 0, under the same file and plan.
+    let again = had;
+    for (const [b, n] of [
+      [0, 0],
+      [10_000_000, 50_000],
+      [60_000_000, 300_000],
+    ] as const) {
+      const next = followOutput(again, record(b, n));
+      expect(next.drop).toBe(false);
+      again = next.output;
+    }
+    expect(again).toBe(had);
+    expect(offsets.map((o) => outputTopLine(again, o))).toEqual(before);
+  });
+
+  it('reaches every output line past 200,000 for a plan changed after the parse', () => {
+    // The first plan's output, made from the whole file.
+    const first = feed(even(300_000, 20));
+    expect(first.done).toBe(true);
+    // A new plan, set after the parse: the engine makes its output again from
+    // byte 0, much faster than the parse, so a few records cover the file.
+    // Sparse for the first 60% of the bytes, then dense.
+    const steps: [number, number][] = [
+      [0, 0],
+      [40_000_000, 30_000],
+      [120_000_000, 150_000],
+      [140_000_000, 600_000],
+      [175_000_000, 1_100_000],
+      [SIZE, 1_400_000],
+    ];
+    let had = first;
+    let dropped = false;
+    for (const [b, n] of steps) {
+      const next = followOutput(had, record(b, n, { planId: 'q' }));
+      dropped ||= next.drop;
+      had = next.output;
+    }
+    expect(dropped).toBe(true);
+    expect(had.planId).toBe('q');
+    expect(had.count).toBe(1_400_000);
+    expect(outputHeight(had)).toBe(MAX_SCROLL_PX);
+    // A pixel at a time down the whole range: the top line never goes back
+    // and never moves more than a screen, so every line shows on some screen.
+    let last = outputTopLine(had, 0);
+    let worst = 0;
+    let back = 0;
+    for (let px = 1; px <= ROOM; px += 1) {
+      const line = Math.floor(outputTopLine(had, px));
+      if (line < last) back += 1;
+      worst = Math.max(worst, line - last);
+      last = line;
+    }
+    expect(back).toBe(0);
+    expect(worst).toBeLessThanOrEqual(LAST_ROWS);
+    // The end shows the last screen, the last line in it.
+    expect(last).toBe(1_400_000 - LAST_ROWS);
+  }, 60_000);
+});
+
+describe('what the viewer does with its pages after a record', () => {
+  it('asks one page for a new output with no lines, as after an editor restart over the cap', () => {
+    // An editor that restarts after the engine dropped the output: its first
+    // record names the output, with no lines, at a byte well past 0.
+    const first = followOutput(NO_OUTPUT, record(120_000_000, 0));
+    expect(pagesAfter(first)).toEqual({ pages: 'reset', probe: true });
+    // A new output with lines asks for its view in the usual way.
+    expect(pagesAfter(followOutput(NO_OUTPUT, record(1_000, 10)))).toEqual({
+      pages: 'reset',
+      probe: false,
+    });
+  });
+
+  it('asks one page when the output is whole with no lines', () => {
+    const had = followOutput(NO_OUTPUT, record(1_000, 0)).output;
+    const whole = followOutput(had, record(SIZE, 0));
+    expect(pagesAfter(whole)).toEqual({ pages: 'refresh', probe: true });
+  });
+
+  it('keeps its pages, and asks nothing, while records only add lines', () => {
+    const had = feed([[1_000, 10]]);
+    expect(pagesAfter(followOutput(had, record(2_000, 20)))).toEqual({
+      pages: 'keep',
+      probe: false,
+    });
+  });
+});
+
+describe('the end of the range once the output is whole', () => {
+  it('shows the last screen even where the last pair is short of the file’s end', () => {
+    // Over the cap the line count drops to 0, so the record at the end isn't
+    // a pair: past the last pair the line would run on at the rate so far.
+    let had = feed([
+      [100_000_000, 250_000],
+      [150_000_000, 400_000],
+    ]);
+    const open = outputTopLine(had, ROOM);
+    expect(open).toBeGreaterThan(400_000);
+    had = followOutput(had, record(SIZE, 0)).output;
+    expect(had.done).toBe(true);
+    expect(had.marks?.at(-1)?.bytes).toBe(150_000_000);
+    expect(outputTopLine(had, ROOM)).toBe(400_000 - LAST_ROWS);
+    // Short of the end, where the line is below the clamp, it isn't moved.
+    expect(outputTopLine(had, HALF_PX + 10)).toBeLessThan(400_000 - LAST_ROWS);
+  });
+});
+
+describe('followOutput', () => {
+  it('changes nothing for a record with no file id, or none at all', () => {
+    const had = feed([[1_000, 10]]);
+    expect(followOutput(had, undefined)).toEqual({ output: had, drop: false, refresh: false });
+    const { id: _id, ...noId } = record(5_000, 50);
+    expect(followOutput(had, noId)).toEqual({ output: had, drop: false, refresh: false });
+  });
+
+  it('starts again for a new plan, and ignores late records of the plan before', () => {
+    const had = feed(even(100_000, 4));
+    const next = followOutput(had, record(1_000, 3, { planId: 'q' }));
+    expect(next.drop).toBe(true);
+    expect(next.output).toMatchObject({ planId: 'q', count: 3, done: false });
+    // A late record of plan p, which the engine sent before it took q.
+    expect(followOutput(next.output, record(SIZE, 100_000))).toEqual({
+      output: next.output,
+      drop: false,
+      refresh: false,
+    });
+  });
+
+  it('takes records with no plan before one is published, and ignores them after', () => {
+    const none = feed([[1_000, 10]], NO_OUTPUT, { planId: undefined });
+    expect(none.planId).toBe('');
+    const planned = followOutput(none, record(500, 2)).output;
+    expect(planned.planId).toBe('p');
+    expect(followOutput(planned, record(2_000, 20, { planId: undefined })).output).toBe(planned);
+  });
+
+  it('starts again for a new file under the same plan', () => {
+    const had = feed(even(100_000, 4));
+    const next = followOutput(had, record(10, 1, { id: 'g', size: 1_000 }));
+    expect(next.drop).toBe(true);
+    expect(next.output).toMatchObject({ id: 'g', planId: 'p', count: 1, size: 1_000 });
+  });
+
+  it('asks for the lines again once the output is whole, and when it drops at the memory cap', () => {
+    const had = feed([[100_000_000, 1_000]]);
+    expect(followOutput(had, record(150_000_000, 1_500)).refresh).toBe(false);
+    // Whole: an aggregate's counts are final now.
+    const whole = followOutput(had, record(SIZE, 2_000));
+    expect(whole).toMatchObject({ refresh: true, output: { done: true } });
+    expect(followOutput(whole.output, record(SIZE, 2_000)).refresh).toBe(false);
+    // Over the cap the engine has no output lines, at a later byte: done all the same.
+    const over = followOutput(had, record(120_000_000, 0));
+    expect(over.refresh).toBe(true);
+    expect(over.output.count).toBe(1_000);
+    expect(followOutput(over.output, record(SIZE, 0)).output.done).toBe(true);
+    // A restarted engine building its output again isn't either.
+    expect(followOutput(had, record(10_000_000, 100)).refresh).toBe(false);
+  });
+
+  it('is done when its output is made from the whole file, an empty one included', () => {
+    expect(feed([[SIZE - 1, 10]]).done).toBe(false);
+    expect(feed([[SIZE, 10]]).done).toBe(true);
+    const empty = followOutput(NO_OUTPUT, record(0, 0, { size: 0 })).output;
+    expect(empty).toMatchObject({ done: true, count: 0 });
+    expect(outputHeight(empty)).toBe(0);
+  });
+});
+
+type Pending = { ask: PageAsk; resolve: (r: PageReply) => void };
+
+/** Lets the replies' promise callbacks run. */
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 5; i += 1)
+    // oxlint-disable-next-line no-await-in-loop
+    await Promise.resolve();
+};
+
+/** Output pages over a hand-run engine and clock. */
+const harness = () => {
+  const pending: Pending[] = [];
+  let clock = 0;
+  const timers: { at: number; fn: () => void }[] = [];
+  const pages = createPages({
+    of: 'output',
+    request: (ask) => new Promise<PageReply>((resolve) => pending.push({ ask, resolve })),
+    onChange: () => {},
+    now: () => clock,
+    later: (fn, ms) => timers.push({ at: clock + ms, fn }),
+  });
+  const tick = (ms: number): void => {
+    clock += ms;
+    for (const t of timers.splice(0)) {
+      if (t.at <= clock) t.fn();
+      else timers.push(t);
+    }
+  };
+  return { pages, pending, tick };
+};
+
+describe('output pages', () => {
+  it('stops asking once a reply says the output is over the memory cap, until a reset', async () => {
+    const { pages, pending, tick } = harness();
+    pages.show(0, 50, 1_000);
+    expect(pending).toHaveLength(1);
+    const first = pending.splice(0)[0];
+    first?.resolve({
+      of: 'output',
+      from: 0,
+      lines: [],
+      cut: [],
+      total: 0,
+      unavailable: 'over_memory_cap',
+    });
+    await settle();
+    expect(pages.unavailable).toBe('over_memory_cap');
+    tick(RETRY_MS * 100);
+    pages.show(0, 50, 1_000);
+    expect(pending).toHaveLength(0);
+    // A new plan or file starts again.
+    pages.reset();
+    expect(pages.unavailable).toBeUndefined();
+    pages.show(0, 50, 1_000);
+    expect(pending).toHaveLength(1);
+  });
+
+  it('asks for one line on a probe, whatever the view, so an over-cap code comes', async () => {
+    const { pages, pending } = harness();
+    pages.probe();
+    expect(pending.map((p) => p.ask)).toEqual([{ of: 'output', from: 0, count: 1 }]);
+    pending.splice(0)[0]?.resolve({
+      of: 'output',
+      from: 0,
+      lines: [],
+      cut: [],
+      total: 0,
+      unavailable: 'over_memory_cap',
+    });
+    await settle();
+    expect(pages.unavailable).toBe('over_memory_cap');
+    // Not again once it knows.
+    pages.probe();
+    expect(pending).toHaveLength(0);
+  });
+
+  it('asks again for the lines in view on a refresh, for lines changed in place', async () => {
+    const { pages, pending } = harness();
+    pages.show(0, 3, 3);
+    pending.splice(0)[0]?.resolve({
+      of: 'output',
+      from: 0,
+      lines: ['{"count":1}', '{"count":2}', '{"count":3}'],
+      cut: [],
+      total: 3,
+    });
+    await settle();
+    expect(pages.line(1)?.text).toBe('{"count":2}');
+    pages.refresh();
+    expect(pages.line(1)).toBeUndefined();
+    expect(pending.map((p) => p.ask)).toEqual([{ of: 'output', from: 0, count: 3 }]);
+    pending.splice(0)[0]?.resolve({
+      of: 'output',
+      from: 0,
+      lines: ['{"count":10}', '{"count":20}', '{"count":30}'],
+      cut: [],
+      total: 3,
+    });
+    await settle();
+    expect(pages.line(1)?.text).toBe('{"count":20}');
+  });
+});
