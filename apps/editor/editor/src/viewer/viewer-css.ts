@@ -1,4 +1,4 @@
-// The viewer's styles, as one stylesheet. An isolate adds it with
+// The viewers' and the panels' styles, as one stylesheet. An isolate adds it with
 // `ctx.styles` and the main-thread entry adopts it into the document: the
 // app's CSP has no 'unsafe-inline', and both are adopted `CSSStyleSheet`s.
 // Rows are absolutely placed in a block the component moves (`style.top`,
@@ -42,4 +42,18 @@ export const VIEWER_CSS = `
 }
 .viewer-row[data-pending] .viewer-text { color: var(--ui-text-muted, inherit); }
 .viewer-cut { color: var(--ui-text-muted, inherit); padding-inline-start: 1ch; }
+.viewer-notice { margin-block: var(--ui-space-2, 8px); }
+.panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: var(--ui-space-3, 12px);
+  margin-block: var(--ui-space-3, 12px);
+}
+.panel h3 { margin: 0 0 var(--ui-space-2, 8px); font-size: var(--ui-text-m, 1rem); }
+.panel h4 { margin: var(--ui-space-2, 8px) 0 0; font-size: var(--ui-text-s, 0.875rem); }
+.panel ul, .panel ol { margin: 0; padding-inline-start: 1.25rem; }
+.panel-counts { display: grid; grid-template-columns: auto 1fr; gap: 0 var(--ui-space-3, 12px); margin: 0; }
+.panel-counts dd { margin: 0; font-variant-numeric: tabular-nums; }
+.panel-errors { max-height: ${VIEW_PX}px; overflow-y: auto; }
+.panel-note { color: var(--ui-text-muted, inherit); font-size: var(--ui-text-s, 0.875rem); }
 `;

@@ -65,6 +65,15 @@ export interface ParseProgress {
   bytes: number;
   /** Lines parsed so far, blank ones included. */
   lines: number;
+  /**
+   * The input bytes the current plan's output is made from so far: the
+   * output has every record before this byte, and none after (decision 88).
+   * It starts again at 0 when `query` sets a plan, and at each `open`, so
+   * while the output is built again it can be below `bytes`. Never above
+   * `bytes`, never lower than the step before under the same plan and file,
+   * and equal to `bytes` when the step says `done`.
+   */
+  outputBytes: number;
   /** Time spent in `parse` calls since `open`, in ms. Not compared by the suite. */
   ms: number;
   /**
