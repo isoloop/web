@@ -233,10 +233,24 @@ const progressOf = ({ progress, outputLines, planId }: Stamped): Progress => ({
  * @returns Stops it.
  */
 export function startEngine(bus: EditorBus, options: StartOptions = {}): () => void {
-  const writer = options.writer && writerClient(options.writer());
+  /**
+   * The writer worker, started with the engine so it loads while the page
+   * does. One that failed, such as one whose engine remote didn't load, is
+   * replaced on the next open, so opening a file again starts over.
+   */
+  let writer = options.writer && writerClient(options.writer());
+  const throughWriter =
+    (start: () => WriterPort) =>
+    (id: string): Promise<OutputStore> => {
+      if (!writer || writer.failed) {
+        writer?.terminate();
+        writer = writerClient(start());
+      }
+      return writer.openOutput(id);
+    };
   const engine = (
     options.createEngine ??
-    (() => createDefaultEngine(writer ? (id) => writer.openOutput(id) : undefined))
+    (() => createDefaultEngine(options.writer && throughWriter(options.writer)))
   )();
   const endWriter = (): void => writer?.terminate();
   const readFile = options.readFile ?? readOpenedFile;

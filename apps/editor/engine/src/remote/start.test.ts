@@ -1738,6 +1738,35 @@ describe('startEngine with a writer worker, as on the main thread (decision 80)'
     error.mockRestore();
   });
 
+  it('starts a new writer worker on the next open after one failed, so opening again starts over', async () => {
+    const dir = fakeDirectory();
+    const ports = [fakeWriterPort(dir, { loadFails: true }), fakeWriterPort(dir)];
+    let started = 0;
+    const { bus, values } = memoryBus();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stops.push(
+      startEngine(bus, {
+        writer: () => {
+          const port = ports[started] ?? expect.fail('a third writer');
+          started += 1;
+          return port;
+        },
+      }),
+    );
+    await bus.publish(fileOpened, small);
+    await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('failed'));
+    await bus.publish(fileOpened, { ...small, id: 'w2' });
+    await vi.waitFor(() => expect(values(parseCheckpoint).at(-1)?.offset).toBe(24));
+    expect(values(parseProgress).at(-1)).not.toHaveProperty('blocked');
+    expect(started).toBe(2);
+    // The failed worker is ended.
+    expect(ports[0]?.terminated).toBe(true);
+    expect(new TextDecoder().decode(dir.files.get('w2.ndjson'))).toBe(
+      '{"a":1}\n{"a":2}\n{"a":3}\n',
+    );
+    error.mockRestore();
+  });
+
   it('keeps the output in memory where the worker has no OPFS (decision 28)', async () => {
     const { bus, values, request } = memoryBus();
     stops.push(startEngine(bus, { writer: () => fakeWriterPort(undefined) }));

@@ -136,6 +136,8 @@ export interface WriterPort {
 export interface WriterClient {
   /** Opens a file's output in the worker, or in memory where the worker has no OPFS. */
   openOutput(id: string): Promise<OutputStore>;
+  /** The worker failed: every call fails from now on, and a new client is needed. */
+  readonly failed: boolean;
   /** Ends the worker once the calls sent so far are answered. */
   terminate(): void;
 }
@@ -156,6 +158,8 @@ export function writerClient(port: WriterPort): WriterClient {
     failed = error;
     for (const w of waiting.values()) w.reject(error);
     waiting.clear();
+    // Ending was waiting for these calls: none is left.
+    if (ending) port.terminate();
   };
 
   port.addEventListener('message', ({ data }) => {
@@ -189,6 +193,9 @@ export function writerClient(port: WriterPort): WriterClient {
   };
 
   return {
+    get failed() {
+      return failed !== undefined;
+    },
     async openOutput(id) {
       const { store } = await call<{ store: number | undefined }>({ call: 'open', id });
       if (store === undefined) return createMemoryOutput();
@@ -209,7 +216,12 @@ export function writerClient(port: WriterPort): WriterClient {
         },
         async close() {
           total = 0;
-          await call<undefined>({ call: 'close', store });
+          // A failed worker holds nothing to close, and the next file must
+          // still open, through a new worker.
+          if (failed) return;
+          await call<undefined>({ call: 'close', store }).catch((e: unknown) => {
+            if (!failed) throw e;
+          });
         },
       };
     },

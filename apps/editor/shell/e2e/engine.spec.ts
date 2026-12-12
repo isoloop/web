@@ -392,6 +392,33 @@ for (const engine of ['isolate', 'main'] as const) {
   });
 }
 
+test('engine=main: opening a file again after the writer worker failed to load the engine starts over', async ({
+  page,
+}) => {
+  // The engine's entry is fetched first by the page, then by the writer
+  // worker: the worker's fetch fails once, so its first writer can't load
+  // the engine remote.
+  let hits = 0;
+  await page.context().route(/localhost:4801\/remoteEntry\.js/, async (route) => {
+    hits += 1;
+    if (hits === 2) await route.abort();
+    else await route.continue();
+  });
+  const editor = await openEditor(page, 'main');
+  const out = editor.locator('output');
+  await openText(page, await newId(page), '{"a":1}\n');
+  // When the failure comes before this open, the open already starts a new
+  // worker and parses; when it comes after, the parse stops with `failed`.
+  await expect
+    .poll(async () => (await out.getAttribute('data-blocked')) ?? (await out.textContent()))
+    .toMatch(/^(failed|ready, 1 lines parsed)$/);
+  // Either way the next open parses, through a writer that loaded the engine.
+  await openText(page, await newId(page), '{"b":1}\n{"b":2}\n');
+  await expect(out).toHaveText('ready, 2 lines parsed');
+  await expect(out).not.toHaveAttribute('data-blocked');
+  expect(hits).toBeGreaterThanOrEqual(3);
+});
+
 test('engine=main: writes the output to OPFS through the writer worker, and pages it from there', async ({
   page,
 }) => {

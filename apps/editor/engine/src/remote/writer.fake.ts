@@ -73,8 +73,15 @@ export function fakeDirectory(): FakeDirectory {
   return dir;
 }
 
-/** A writer worker in this thread, serving `directory` (undefined: no OPFS). */
-export function fakeWriterPort(directory: OutputDirectory | undefined) {
+/**
+ * A writer worker in this thread, serving `directory` (undefined: no OPFS).
+ * With `loadFails`, it answers every call with `{ failed }`, as the shell's
+ * worker file does when the engine remote doesn't load in it.
+ */
+export function fakeWriterPort(
+  directory: OutputDirectory | undefined,
+  { loadFails = false }: { loadFails?: boolean } = {},
+) {
   const answers = new Set<(e: { data: WriterAnswer }) => void>();
   const errors = new Set<(e: { message?: string }) => void>();
   let terminated = false;
@@ -91,6 +98,10 @@ export function fakeWriterPort(directory: OutputDirectory | undefined) {
   } = {
     postMessage(call: WriterCall) {
       if (terminated) throw new Error('posted to a terminated worker');
+      if (loadFails) {
+        queueMicrotask(() => port.failLoad('the engine remote did not load'));
+        return;
+      }
       take(structuredClone(call));
     },
     addEventListener(

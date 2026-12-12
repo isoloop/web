@@ -5,8 +5,10 @@
 // In every mode pair the status bar and the editor both hear the engine's
 // progress, for a file opened after the remount too, and the editor reads
 // the first input and output pages. With `?engine=main` the host's responder
-// for `results.page` is registered once, at the module's start, and the
-// engine started again after the remount answers through it.
+// for `results.page` is registered once, at the module's start, so the
+// remount never registers it a second time; the main-thread engine, loaded
+// after the remount, starts once and answers through it. A detach and a new
+// attach are covered by the unit tests of `holdResponder` and `fromKernel`.
 import { MF_CHANNEL } from '../src/mf-channel.ts';
 import { PORTS } from '../src/remotes.ts';
 import { expect, test } from './fixtures.ts';

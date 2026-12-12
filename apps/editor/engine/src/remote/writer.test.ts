@@ -81,6 +81,25 @@ describe('the writer worker (decision 80)', () => {
     await expect(client.openOutput('f2')).rejects.toThrow('its script failed to load');
   });
 
+  it('ends the worker when it fails while ending, with calls still waiting', async () => {
+    const port = fakeWriterPort(fakeDirectory(), { loadFails: true });
+    const client = writerClient(port);
+    const opening = client.openOutput('a').catch((e: unknown) => e);
+    client.terminate();
+    expect(port.terminated).toBe(false);
+    await opening;
+    expect(port.terminated).toBe(true);
+    expect(client.failed).toBe(true);
+  });
+
+  it('closes a store at once once its worker has failed, so the next file can open', async () => {
+    const port = fakeWriterPort(fakeDirectory());
+    const client = writerClient(port);
+    const store = await client.openOutput('f1');
+    port.fail('the worker crashed');
+    await expect(store.close()).resolves.toBeUndefined();
+  });
+
   it('ends the worker once the calls sent are answered', async () => {
     const port = fakeWriterPort(fakeDirectory());
     const client = writerClient(port);
