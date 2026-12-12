@@ -8,6 +8,7 @@ import {
   NO_OUTPUT,
   outputHeight,
   outputTopLine,
+  pagesAfter,
   type OutputLines,
 } from './output-lines.ts';
 import { createPages, RETRY_MS, type PageAsk, type PageReply } from './pages.ts';
@@ -193,6 +194,34 @@ describe("the output's scroll range (decision 88)", () => {
     // The end shows the last screen, the last line in it.
     expect(last).toBe(1_400_000 - LAST_ROWS);
   }, 60_000);
+});
+
+describe('what the viewer does with its pages after a record', () => {
+  it('asks one page for a new output with no lines, as after an editor restart over the cap', () => {
+    // An editor that restarts after the engine dropped the output: its first
+    // record names the output, with no lines, at a byte well past 0.
+    const first = followOutput(NO_OUTPUT, record(120_000_000, 0));
+    expect(pagesAfter(first)).toEqual({ pages: 'reset', probe: true });
+    // A new output with lines asks for its view in the usual way.
+    expect(pagesAfter(followOutput(NO_OUTPUT, record(1_000, 10)))).toEqual({
+      pages: 'reset',
+      probe: false,
+    });
+  });
+
+  it('asks one page when the output is whole with no lines', () => {
+    const had = followOutput(NO_OUTPUT, record(1_000, 0)).output;
+    const whole = followOutput(had, record(SIZE, 0));
+    expect(pagesAfter(whole)).toEqual({ pages: 'refresh', probe: true });
+  });
+
+  it('keeps its pages, and asks nothing, while records only add lines', () => {
+    const had = feed([[1_000, 10]]);
+    expect(pagesAfter(followOutput(had, record(2_000, 20)))).toEqual({
+      pages: 'keep',
+      probe: false,
+    });
+  });
 });
 
 describe('the end of the range once the output is whole', () => {

@@ -146,4 +146,9 @@ test('editor=isolate: says it missed the first errors after a restart mid-parse'
   );
   await expect(errorList(page)).not.toContainText('The first 100');
   await expect(errorList(page)).not.toContainText('No errors');
+  // The restarted list starts from what the topic still kept, the last
+  // 1,000 errors at the restart, so the file's first lines aren't in it.
+  // Without the restart the list would have them from the start.
+  const first = Number(await entries(page).first().getAttribute('data-error-line'));
+  expect(first).toBeGreaterThan(1_000);
 });

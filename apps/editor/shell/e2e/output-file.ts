@@ -117,12 +117,29 @@ export async function rowShowsWhole(page: Page, line: number): Promise<boolean> 
   }, line);
 }
 
-/** Kills the editor's isolate, as a crash: the kernel starts it again. */
+/** The editor's parts that a restart draws again. */
+const EDITOR_PARTS = '[data-panel="summary"], [data-panel="errors"], [data-viewer="output"]';
+
+/**
+ * Kills the editor's isolate, as a crash, and waits for the kernel to start
+ * it again: the parts drawn before the kill are marked, and it returns once
+ * every part is drawn by the new editor, so what a test checks next comes
+ * from after the restart.
+ */
 export async function killEditor(page: Page): Promise<void> {
+  // A locator, not querySelectorAll: the editor draws in a shadow root.
+  const marked = await page
+    .locator(EDITOR_PARTS)
+    .evaluateAll((els) => els.map((el) => el.setAttribute('data-before-restart', '')).length);
+  expect(marked).toBe(3);
   await page.evaluate(async () => {
     type Kernel = { inspect(): { kill(id: string): Promise<void> } };
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
     const { kernel } = Reflect.get(globalThis, 'editorE2E') as { kernel: Kernel };
     await kernel.inspect().kill('editor');
   });
+  await expect(page.locator('[data-before-restart]')).toHaveCount(0, { timeout: 30_000 });
+  for (const part of EDITOR_PARTS.split(', ')) {
+    await expect(page.locator(part)).toHaveCount(1, { timeout: 30_000 });
+  }
 }

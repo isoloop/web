@@ -156,6 +156,21 @@ export function followOutput(output: OutputLines, progress: Progress | undefined
   };
 }
 
+/** What the viewer does with its pages after a record. */
+export type PagesAfter = 'reset' | 'refresh' | 'keep';
+
+/**
+ * What the output viewer does with its pages after a record: drop them for
+ * another output, ask the view again where lines changed in place, or keep
+ * them. And whether to ask one page anyway: an output with no lines that is
+ * new or whole may have been dropped over the memory cap, as for an editor
+ * that restarts after it was, and a page's reply says so.
+ */
+export function pagesAfter(next: Followed): { pages: PagesAfter; probe: boolean } {
+  const pages = next.drop ? 'reset' : next.refresh ? 'refresh' : 'keep';
+  return { pages, probe: pages !== 'keep' && next.output.count === 0 };
+}
+
 /** The scroll range's height: the lines' own, a row more for the scrollbar, or the full range past HALF_LINES. */
 export const outputHeight = (output: OutputLines): number =>
   output.marks !== undefined ? MAX_SCROLL_PX : output.count === 0 ? 0 : (output.count + 1) * ROW_PX;

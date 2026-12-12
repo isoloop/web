@@ -12,6 +12,7 @@ import {
   NO_OUTPUT,
   outputHeight,
   outputTopLine,
+  pagesAfter,
   type OutputLines,
 } from './output-lines.ts';
 import { createPages, type RequestPage } from './pages.ts';
@@ -44,15 +45,14 @@ export function OutputViewer({ progress, request }: OutputViewerProps) {
   const seen = useRef<OutputLines>(NO_OUTPUT);
   useEffect(() => {
     const next = followOutput(seen.current, progress);
-    if (next.drop) pages.reset();
     // An aggregate's lines change in place while its output is made, and
     // output over the memory cap is dropped: the lines in view are asked
     // again then, so the counts are the final ones, or the page says why
-    // there are none.
-    else if (next.refresh) pages.refresh();
-    // No lines may mean output dropped over the memory cap, as for an editor
-    // that restarts after it was: ask one page, so the reply says why.
-    if ((next.drop || next.refresh) && next.output.count === 0) pages.probe();
+    // there are none (pagesAfter).
+    const after = pagesAfter(next);
+    if (after.pages === 'reset') pages.reset();
+    if (after.pages === 'refresh') pages.refresh();
+    if (after.probe) pages.probe();
     if (next.output !== seen.current) {
       seen.current = next.output;
       setOutput(next.output);
