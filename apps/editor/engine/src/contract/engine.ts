@@ -76,15 +76,18 @@ export interface ParseProgress {
   reparsedBytes: number;
   /**
    * Set on `parse.progress` when the parse stopped and can't go on by
-   * itself: `open_elsewhere`, another tab holds a file the engine must open
-   * (decision 30). `Engine.parse` never sets it; it throws, and the engine
-   * remote publishes the code. Absent otherwise.
+   * itself (decision 78): `open_elsewhere`, another tab holds a file the
+   * engine must open (decision 30); `no_space`, storage ran out, which an
+   * engine reports by throwing a `DOMException` named `QuotaExceededError`
+   * (only that maps to `no_space`); `failed`, any other error.
+   * `Engine.parse` never sets it; it throws, and the engine remote publishes
+   * the code. Absent otherwise.
    */
   blocked?: ProgressBlocked;
 }
 
 /** Why a parse stopped: see {@link ParseProgress.blocked}. */
-export type ProgressBlocked = 'open_elsewhere';
+export type ProgressBlocked = 'open_elsewhere' | 'no_space' | 'failed';
 
 /**
  * Published on `parse.stats`: counts over the records parsed so far.
@@ -233,6 +236,9 @@ export interface Engine {
    * It starts no new work after `sliceMs` (at most {@link MAX_SLICE_MS}, the
    * default), so one read of at most 1 MB or one line may run past it.
    * Throws a `RangeError` for a slice outside 1 to {@link MAX_SLICE_MS}.
+   * An engine that runs out of storage throws a `DOMException` named
+   * `QuotaExceededError`, also where the browser only writes less than it
+   * was given, as Firefox's sync access handle does at the quota.
    */
   parse(options?: { sliceMs?: number }): Promise<ParseStep>;
   page(request: PageRequest): Promise<Page>;
