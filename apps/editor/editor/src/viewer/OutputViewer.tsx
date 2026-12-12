@@ -19,7 +19,10 @@ import { ViewerList } from './ViewerList.tsx';
 
 /** What the viewer says when the output is over the memory cap (decision 79). */
 export const OVER_MEMORY_CAP_TEXT =
-  'This output is larger than the 60 MB the editor keeps in memory, so its lines aren’t shown. The summary still counts the whole file.';
+  'This output is over the 60 MiB the editor keeps in memory, so its lines aren’t shown. The summary still counts the whole file.';
+
+/** The output's heading over the cap, in place of its line count. */
+export const NOT_SHOWN_TEXT = 'Lines not shown';
 
 export type OutputViewerProps = {
   /** The engine's newest `parse.progress`, or `undefined` before it has one. */
@@ -47,6 +50,9 @@ export function OutputViewer({ progress, request }: OutputViewerProps) {
     // again then, so the counts are the final ones, or the page says why
     // there are none.
     else if (next.refresh) pages.refresh();
+    // No lines may mean output dropped over the memory cap, as for an editor
+    // that restarts after it was: ask one page, so the reply says why.
+    if ((next.drop || next.refresh) && next.output.count === 0) pages.probe();
     if (next.output !== seen.current) {
       seen.current = next.output;
       setOutput(next.output);
@@ -61,7 +67,11 @@ export function OutputViewer({ progress, request }: OutputViewerProps) {
       label="Output lines"
       listKey={listKey}
       status={
-        output.id === undefined ? 'No output yet' : `${output.count.toLocaleString('en')} lines`
+        output.id === undefined
+          ? 'No output yet'
+          : unavailable
+            ? NOT_SHOWN_TEXT
+            : `${output.count.toLocaleString('en')} lines`
       }
       total={unavailable ? 0 : output.count}
       heightPx={unavailable ? 0 : outputHeight(output)}

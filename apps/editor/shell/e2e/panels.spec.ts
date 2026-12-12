@@ -1,11 +1,15 @@
 // The summary panel and the error list (M9 A5b). The summary is a watch on
 // `parse.stats`, so it fills while the engine parses; each map shows its
 // `other` count once it's full (decision 72). The error list has one entry
-// per line that isn't a record (decision 81). The editor runs in an isolate
-// and on the main thread; the engine in an isolate.
+// per line that isn't a record (decision 81), of the open file only: each
+// error names its file, in every placement of the editor and the engine. An
+// editor that restarts lists the errors again from the topic, and says so
+// when the topic no longer holds the file's first ones. The editor runs in an
+// isolate and on the main thread; the engine in an isolate, and on the main
+// thread for the error list.
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
-import { errorList, openMade, summary } from './output-file.ts';
+import { errorList, killEditor, openMade, summary } from './output-file.ts';
 import { openBigFile, total } from './viewer-file.ts';
 
 const ready = async (page: Page, editor: string): Promise<void> => {
@@ -73,3 +77,73 @@ for (const editor of ['isolate', 'main'] as const) {
     await expect(errorList(page)).toContainText('No errors');
   });
 }
+
+const entries = (page: Page) => errorList(page).locator('li');
+const inputFile = (page: Page) => page.locator('[data-viewer="input"]');
+
+for (const editor of ['isolate', 'main'] as const) {
+  for (const engine of ['isolate', 'main'] as const) {
+    test(`editor=${editor}, engine=${engine}: lists the open file's errors only`, async ({
+      page,
+    }) => {
+      await page.goto(`./?editor=${editor}&engine=${engine}`);
+      await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
+        'data-engine',
+        'ready',
+      );
+      await openMade(page, 'errors', 1_000);
+      await expect(entries(page)).toHaveCount(2, { timeout: 30_000 });
+      await openMade(page, 'errors7', 1_000);
+      await expect(entries(page)).toHaveCount(1, { timeout: 30_000 });
+      await expect(entries(page).nth(0)).toHaveText('Line 7: not valid JSON');
+      await expect(summary(page)).toHaveAttribute('data-errors', '1');
+    });
+  }
+}
+
+test('editor=isolate: lists the errors of the same file opened twice, each time', async ({
+  page,
+}) => {
+  await ready(page, 'isolate');
+  const first = await openMade(page, 'errors', 1_000);
+  await expect(entries(page)).toHaveCount(2, { timeout: 30_000 });
+  const second = await openMade(page, 'errors', 1_000);
+  expect(second.id).not.toBe(first.id);
+  await expect(inputFile(page)).toHaveAttribute('data-file', second.id, { timeout: 30_000 });
+  await expect(entries(page)).toHaveCount(2, { timeout: 30_000 });
+  await expect(entries(page).nth(0)).toHaveText('Line 3: not valid JSON');
+  await expect(entries(page).nth(1)).toHaveText('Line 5: valid JSON, but not an object');
+});
+
+test('editor=isolate: lists the errors again after the editor restarts', async ({ page }) => {
+  await ready(page, 'isolate');
+  await openMade(page, 'errors', 1_000);
+  await expect(summary(page)).toHaveAttribute('data-records', '998', { timeout: 30_000 });
+  await expect(entries(page)).toHaveCount(2);
+  await killEditor(page);
+  await expect(summary(page)).toHaveAttribute('data-records', '998', { timeout: 30_000 });
+  await expect(entries(page)).toHaveCount(2, { timeout: 30_000 });
+  await expect(entries(page).nth(0)).toHaveText('Line 3: not valid JSON');
+  await expect(errorList(page)).not.toHaveAttribute('data-missed');
+  await expect(errorList(page)).not.toContainText('No errors');
+});
+
+test('editor=isolate: says it missed the first errors after a restart mid-parse', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await ready(page, 'isolate');
+  // Every line an error: far more than the 1,000 the topic keeps.
+  await openMade(page, 'bad', 400_000);
+  await expect
+    .poll(async () => Number(await summary(page).getAttribute('data-errors')), { timeout: 60_000 })
+    .toBeGreaterThan(5_000);
+  await killEditor(page);
+  await expect(summary(page)).toHaveAttribute('data-errors', '400000', { timeout: 120_000 });
+  await expect(errorList(page)).toHaveAttribute('data-missed', '', { timeout: 30_000 });
+  await expect(errorList(page)).toContainText(
+    'This list started after these errors were reported, so it doesn’t show them.',
+  );
+  await expect(errorList(page)).not.toContainText('The first 100');
+  await expect(errorList(page)).not.toContainText('No errors');
+});

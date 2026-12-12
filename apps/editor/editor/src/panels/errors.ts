@@ -1,54 +1,118 @@
 // What the error list keeps of `parse.errors` (decision 81): one entry per
-// line, the first SHOWN_ERRORS lines of the file, so a file of a million bad
-// lines keeps a hundred. The topic is at least once: an engine that restarts
-// reports the errors since its checkpoint again, and a line already kept
-// isn't kept twice. How many lines aren't records is the summary's count
-// (`parse.stats`), which the engine keeps exact.
+// line, the first SHOWN_ERRORS lines of the open file, so a file of a million
+// bad lines keeps a hundred. How many lines aren't records is the summary's
+// count (`parse.stats`), which the engine keeps exact.
 //
-// An error record doesn't name its file. The engine sends a step's errors
-// just before its progress, so the errors that came since the last progress
-// record belong to the file the next one names: when that's a new file, the
-// list keeps only those.
-import type { LineError as ParseError } from 'editor-contracts';
+// Each error names its file (`id`, added by the engine's bus wiring), and the
+// list reads the topic from `earliest`, so an editor that restarts fills it
+// again from what the topic still holds, and keeps only the open file's. The
+// open file is the one the newest progress record names; errors of a file
+// before it are dropped, and any that come late are ignored.
+//
+// The topic is at least once: an engine that restarts reports the errors
+// since its checkpoint again. Within one file the errors come in runs of
+// rising lines, each run starting again at or below where the last got to,
+// so an error past the highest line seen is new and one at or below it is a
+// repeat. That counts the distinct lines seen without keeping them all. When
+// the summary counts more lines with errors than the list has seen, as after
+// a restart once the topic has dropped the file's first errors, the list
+// can't show the first ones and says so.
+//
+// An error with no `id`, from before the wiring added it, counts for the
+// file the next progress record names: the engine sends a step's errors just
+// before its progress.
+import type { LineError } from 'editor-contracts';
 
 /** Errors the list keeps and shows: the first lines of the file. */
 export const SHOWN_ERRORS = 100;
 
+/** One file's errors. */
+export interface FileErrors {
+  /** The first lines with an error, in line order, one entry per line. */
+  shown: readonly LineError[];
+  /** The highest line seen. */
+  maxLine: number;
+  /** Distinct lines seen. */
+  seen: number;
+}
+
 export interface ErrorList {
-  /** The file the list is of, from the last progress record. */
+  /** The open file, from the newest progress record. */
   id?: string;
-  /** The first lines with an error, in line order, one entry per line: before the last progress record. */
-  kept: readonly ParseError[];
-  /** The same, for the errors since the last progress record. */
-  since: readonly ParseError[];
+  /** Errors by file: the open file's, and any of a file no progress record has named yet. */
+  files: ReadonlyMap<string, FileErrors>;
+  /** Files opened before the open one: their errors are ignored. */
+  retired: ReadonlySet<string>;
+  /** Errors with no `id` since the last progress record. */
+  since: FileErrors;
 }
 
-export const NO_ERRORS: ErrorList = { kept: [], since: [] };
+const NONE: FileErrors = { shown: [], maxLine: 0, seen: 0 };
 
-/** `a` and `b` merged in line order, one entry per line, the first SHOWN_ERRORS. */
-function merge(a: readonly ParseError[], b: readonly ParseError[]): readonly ParseError[] {
-  if (b.length === 0) return a;
-  const byLine = new Map<number, ParseError>();
-  for (const error of [...a, ...b]) if (!byLine.has(error.line)) byLine.set(error.line, error);
-  return [...byLine.values()].toSorted((x, y) => x.line - y.line).slice(0, SHOWN_ERRORS);
+export const NO_ERRORS: ErrorList = { files: new Map(), retired: new Set(), since: NONE };
+
+function addTo(had: FileErrors, error: LineError): FileErrors {
+  const fresh = error.line > had.maxLine;
+  const last = had.shown.at(-1);
+  const keep =
+    !had.shown.some((e) => e.line === error.line) &&
+    (had.shown.length < SHOWN_ERRORS || (last !== undefined && error.line < last.line));
+  if (!fresh && !keep) return had;
+  const { id: _id, ...entry } = error;
+  return {
+    shown: keep
+      ? [...had.shown, entry].toSorted((a, b) => a.line - b.line).slice(0, SHOWN_ERRORS)
+      : had.shown,
+    maxLine: Math.max(had.maxLine, error.line),
+    seen: had.seen + (fresh ? 1 : 0),
+  };
 }
 
-/** An error record came: kept if it's among the first lines and not kept already. */
-export function addError(list: ErrorList, error: ParseError): ErrorList {
-  const shown = [...list.kept, ...list.since];
-  if (shown.some((e) => e.line === error.line)) return list;
-  const last = list.since.at(-1);
-  if (list.since.length >= SHOWN_ERRORS && last && error.line > last.line) return list;
-  return { ...list, since: merge(list.since, [error]) };
+/** `b`'s errors added to `a`'s, as if they came after. */
+function merge(a: FileErrors, b: FileErrors): FileErrors {
+  if (b.seen === 0 && b.shown.length === 0) return a;
+  const shown = b.shown.reduce((had, e) => addTo(had, e), { ...a, seen: 0 }).shown;
+  return { shown, maxLine: Math.max(a.maxLine, b.maxLine), seen: a.seen + b.seen };
 }
 
-/** A progress record came: the errors since belong to its file. A record with no id changes nothing. */
+/** An error record came. */
+export function addError(list: ErrorList, error: LineError): ErrorList {
+  if (error.id === undefined) {
+    const since = addTo(list.since, error);
+    return since === list.since ? list : { ...list, since };
+  }
+  if (list.retired.has(error.id)) return list;
+  const had = list.files.get(error.id) ?? NONE;
+  const next = addTo(had, error);
+  if (next === had) return list;
+  return { ...list, files: new Map(list.files).set(error.id, next) };
+}
+
+/**
+ * A progress record came, naming the open file: the errors with no id since
+ * the last one are its, and a new file drops the errors of every other.
+ * A record with no id changes nothing.
+ */
 export function addProgress(list: ErrorList, id: string | undefined): ErrorList {
   if (id === undefined) return list;
-  if (id !== list.id) return { id, kept: list.since, since: [] };
-  if (list.since.length === 0) return list;
-  return { id, kept: merge(list.kept, list.since), since: [] };
+  const mine = merge(list.files.get(id) ?? NONE, list.since);
+  if (id === list.id) {
+    if (mine === list.files.get(id) && list.since === NONE) return list;
+    return { ...list, files: new Map(list.files).set(id, mine), since: NONE };
+  }
+  // The files before are done with: their late errors are ignored.
+  const retired = new Set(list.retired);
+  for (const other of list.files.keys()) if (other !== id) retired.add(other);
+  if (list.id !== undefined) retired.add(list.id);
+  return { id, files: new Map([[id, mine]]), retired, since: NONE };
 }
 
+/** The open file's errors, with those that have no id yet. */
+const current = (list: ErrorList): FileErrors =>
+  merge(list.id === undefined ? NONE : (list.files.get(list.id) ?? NONE), list.since);
+
 /** The entries to show: one per line, in line order. */
-export const shownErrors = (list: ErrorList): readonly ParseError[] => merge(list.kept, list.since);
+export const shownErrors = (list: ErrorList): readonly LineError[] => current(list).shown;
+
+/** Distinct lines with errors the list has seen for the open file. */
+export const seenErrors = (list: ErrorList): number => current(list).seen;

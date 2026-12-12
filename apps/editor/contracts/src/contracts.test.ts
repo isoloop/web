@@ -85,7 +85,14 @@ describe('the editor topics', () => {
     expectTypeOf<OutputOf<typeof parseProgress>['size']>().toEqualTypeOf<number | undefined>();
     expectTypeOf<OutputOf<typeof parseProgress>['id']>().toEqualTypeOf<string | undefined>();
     expectTypeOf<OutputOf<typeof parseStats>>().toEqualTypeOf<ParseStats>();
-    expectTypeOf<OutputOf<typeof parseErrors>>().toEqualTypeOf<ParseError>();
+    // The bus wiring adds the file's id; the rest is the contract's.
+    expectTypeOf<Omit<OutputOf<typeof parseErrors>, 'id'>>().toEqualTypeOf<ParseError>();
+    expectTypeOf<OutputOf<typeof parseErrors>['id']>().toEqualTypeOf<string | undefined>();
+    expect(valid(parseErrors.schema, { line: 1, reason: 'invalid_json' })).toBe(true);
+    expect(valid(parseErrors.schema, { id: newFileId(), line: 1, reason: 'invalid_json' })).toBe(
+      true,
+    );
+    expect(valid(parseErrors.schema, { id: '', line: 1, reason: 'invalid_json' })).toBe(false);
     expectTypeOf<OutputOf<typeof parseCheckpoint>>().toEqualTypeOf<Checkpoint>();
     expectTypeOf<OutputOf<typeof resultsPage>>().toEqualTypeOf<PageRequest>();
     expectTypeOf<ReplyOutputOf<typeof resultsPage>>().toEqualTypeOf<Page>();

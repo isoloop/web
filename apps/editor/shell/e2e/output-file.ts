@@ -9,9 +9,11 @@ import { expect } from './fixtures.ts';
  * - `wide`: `{"n":n,"level":"l<n>","k<n>":1}`, a new level and a new key on each line up
  *   to line 300, then level `l300` and key `k300` again;
  * - `errors`: `{"n":n}`, but line 3 isn't JSON and line 5 is an array;
- * - `long`: `{"n":n,"msg":"<n> x…"}`, a 200-character message unique to each line.
+ * - `long`: `{"n":n,"msg":"<n> x…"}`, a 200-character message unique to each line;
+ * - `errors7`: `{"n":n}`, but line 7 isn't JSON;
+ * - `bad`: no line is JSON.
  */
-export type LineKind = 'short' | 'wide' | 'errors' | 'long';
+export type LineKind = 'short' | 'wide' | 'errors' | 'errors7' | 'long' | 'bad';
 
 /** Makes a file of `lines` lines of `kind` in the page, in pieces, and publishes it on `file.opened`. */
 export async function openMade(
@@ -35,6 +37,8 @@ export async function openMade(
         if (want.kind === 'long') return JSON.stringify({ n, msg: `${n} ${'x'.repeat(200)}` });
         if (want.kind === 'errors' && n === 3) return '{not json';
         if (want.kind === 'errors' && n === 5) return '[1,2]';
+        if (want.kind === 'errors7' && n === 7) return 'line seven';
+        if (want.kind === 'bad') return `not json ${n}`;
         return `{"n":${n}}`;
       };
       const parts: string[] = [];
@@ -111,4 +115,14 @@ export async function rowShowsWhole(page: Page, line: number): Promise<boolean> 
     const r = row.getBoundingClientRect();
     return r.top >= top - 0.5 && r.bottom <= bottom + 0.5;
   }, line);
+}
+
+/** Kills the editor's isolate, as a crash: the kernel starts it again. */
+export async function killEditor(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    type Kernel = { inspect(): { kill(id: string): Promise<void> } };
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
+    const { kernel } = Reflect.get(globalThis, 'editorE2E') as { kernel: Kernel };
+    await kernel.inspect().kill('editor');
+  });
 }

@@ -230,9 +230,13 @@ export type Stats = OutputOf<typeof parseStats>;
  * Lines that aren't records, read with `subscribe` so none is skipped. At
  * least once: an engine that crashes while it sends a batch of errors sends
  * the batch again after it restarts, so a reader keeps one entry per line.
+ * `id` is the file's, from `file.opened`: the engine's bus wiring adds it, as
+ * on `parse.progress`, so a reader that reads from `earliest` keeps only the
+ * open file's errors. The topic keeps the last 1,000.
  */
 export const parseErrors = topic('parse.errors.v1', {
   schema: z.object({
+    id: fileId.exactOptional(),
     line: z.number().int().positive(),
     reason: z.enum(['invalid_json', 'not_an_object']),
   }),

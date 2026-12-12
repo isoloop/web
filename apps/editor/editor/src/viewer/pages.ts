@@ -79,6 +79,12 @@ export interface Pages {
    * its output is made. Replies on the way are ignored.
    */
   refresh(): void;
+  /**
+   * Asks for the first line once, whatever the view: for an output whose
+   * records say it has no lines, which may be because the engine dropped it
+   * over the memory cap, so a reply's `unavailable` comes.
+   */
+  probe(): void;
   /** Stops asking; replies on the way are ignored. */
   stop(): void;
   readonly reads: Readonly<PageReads>;
@@ -250,6 +256,26 @@ export function createPages(options: PagesOptions): Pages {
       unavailable = undefined;
       // The old view is another file's: nothing is asked until `show` gives the new one.
       view = { first: 0, end: 0, total: 0 };
+    },
+    probe() {
+      if (stopped || unavailable !== undefined || outstanding >= IN_FLIGHT) return;
+      const asked = generation;
+      outstanding += 1;
+      request({ of, from: 0, count: 1 }).then(
+        (reply) => {
+          outstanding -= 1;
+          if (stopped || asked !== generation) return;
+          if (reply.unavailable !== undefined) {
+            unavailable = reply.unavailable;
+            onChange();
+          }
+          pump();
+        },
+        () => {
+          outstanding -= 1;
+          if (!stopped) pump();
+        },
+      );
     },
     refresh() {
       generation += 1;

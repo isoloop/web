@@ -333,8 +333,10 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     lastFlush = performance.now();
     const errors = held;
     held = [];
+    // Each error names its file, as progress does, so a reader from `earliest` keeps the open file's.
+    const id = openId;
     const publish = (some: ParseError[]): Promise<void>[] =>
-      some.map((error) => bus.publish(parseErrors, error));
+      some.map((error) => bus.publish(parseErrors, id === undefined ? error : { ...error, id }));
     let from = 0;
     for (; errors.length - from > ERRORS_PER_FLUSH; from += ERRORS_PER_FLUSH) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- a batch at a time
@@ -429,9 +431,11 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     const from = saved.get(file.id);
     openId = file.id;
     openSize = undefined;
-    shown = withId(
-      from ? { ...EMPTY_PROGRESS, bytes: from.offset, lines: from.line } : EMPTY_PROGRESS,
-    );
+    shown = withId({
+      ...(from ? { ...EMPTY_PROGRESS, bytes: from.offset, lines: from.line } : EMPTY_PROGRESS),
+      // The plan applied so far, so a blocked record names the plan the output is under.
+      ...(planId === undefined ? {} : { planId }),
+    });
     at = from;
     void run(async () => {
       if (mine !== generation) return;

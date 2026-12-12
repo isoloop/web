@@ -190,6 +190,9 @@ function memoryBus(
   };
 }
 
+/** Errors as the contract has them, without the file id the wiring adds. */
+const contractErrors = (errors: { id?: string; line: number; reason: ParseError['reason'] }[]) =>
+  errors.map(({ id: _id, ...error }): ParseError => error);
 const lastOf = <T>(items: T[]): T => items.at(-1) ?? expect.fail('nothing published');
 
 /** The checkpoints in the order the bus took them, never going back (decision 45). */
@@ -225,7 +228,7 @@ async function stoppedPast(fraction: number) {
   const crash = crashPast(first.onPublish, stop, fraction);
   await first.bus.publish(fileOpened, opened);
   const checkpoint = await crash;
-  return { checkpoint, errors: first.values(parseErrors) };
+  return { checkpoint, errors: contractErrors(first.values(parseErrors)) };
 }
 
 /** The TypeScript engine, counting its `open` calls. */
@@ -315,7 +318,9 @@ describe('startEngine', () => {
     await parsed(() => values(parseCheckpoint));
 
     expect(lastOf(values(parseStats))).toEqual(want.stats);
-    expect(values(parseErrors)).toEqual(want.errors);
+    expect(contractErrors(values(parseErrors))).toEqual(want.errors);
+    // Each error names the file it's of.
+    expect(values(parseErrors).every((e) => e.id === opened.id)).toBe(true);
     expect(lastOf(values(parseProgress))).toMatchObject({ bytes: want.bytes, lines: want.lines });
     // Every record after the start-up one carries the open file's id (decision 85).
     const [startUp, ...rest] = values(parseProgress);
@@ -428,7 +433,7 @@ describe('startEngine', () => {
     await bus.publish(fileOpened, opened);
     const crashedAt = await crash;
     expect(crashedAt.offset).toBeLessThan(want.bytes);
-    const errorsBefore = values(parseErrors).length;
+    const errorsBefore = contractErrors(values(parseErrors)).length;
 
     // A new engine on the same bus, as a restarted isolate gets.
     stops.push(startEngine(bus));
@@ -437,7 +442,7 @@ describe('startEngine', () => {
     for (const [i, checkpoint] of after.entries())
       expect(checkpoint.offset).toBeGreaterThanOrEqual((after[i - 1] ?? crashedAt).offset);
     expect(lastOf(values(parseStats))).toEqual(want.stats);
-    expect(values(parseErrors)).toEqual(want.errors);
+    expect(contractErrors(values(parseErrors))).toEqual(want.errors);
     expect(errorsBefore).toBeGreaterThan(0);
     const progress: ParseProgress = lastOf(values(parseProgress));
     expect(progress.reparsedBytes).toBe(crashedAt.offset);
@@ -462,7 +467,7 @@ describe('startEngine', () => {
 
     stops.push(startEngine(bus));
     await parsed(() => values(parseCheckpoint));
-    expect(values(parseErrors)).toEqual(want.errors);
+    expect(contractErrors(values(parseErrors))).toEqual(want.errors);
   });
 
   it("keeps fewer than 1,000 publishes waiting on a file of lines that aren't JSON", async () => {
@@ -476,7 +481,7 @@ describe('startEngine', () => {
     await vi.waitFor(() => expect(fake.values(parseCheckpoint).at(-1)?.offset).toBe(file.size), {
       timeout: 20_000,
     });
-    expect(fake.values(parseErrors)).toEqual(
+    expect(contractErrors(fake.values(parseErrors))).toEqual(
       Array.from({ length: lines }, (_, i) => ({ line: i + 1, reason: 'invalid_json' })),
     );
     expect(fake.maxWaiting).toBeLessThan(1_000);
@@ -489,7 +494,7 @@ describe('startEngine', () => {
     await first.bus.publish(fileOpened, opened);
     const checkpoint = await crash;
     expect(checkpoint.offset).toBeLessThan(want.bytes);
-    const errorsBefore: ParseError[] = first.values(parseErrors);
+    const errorsBefore: ParseError[] = contractErrors(first.values(parseErrors));
 
     // The same records, but the subscription's checkpoint comes 150 ms after
     // the file, past a whole publish interval.
@@ -508,7 +513,7 @@ describe('startEngine', () => {
     ).toBe(true);
     // The checkpoint on the bus never goes back, and no error comes twice.
     expectRising(second.values(parseCheckpoint));
-    expect([...errorsBefore, ...second.values(parseErrors)]).toEqual(want.errors);
+    expect([...errorsBefore, ...contractErrors(second.values(parseErrors))]).toEqual(want.errors);
   });
 
   it('never moves the checkpoint back for one that arrives after a file of errors', async () => {
@@ -532,7 +537,7 @@ describe('startEngine', () => {
     });
     await first.bus.publish(fileOpened, log);
     const checkpoint = await crash;
-    const errorsBefore: ParseError[] = first.values(parseErrors);
+    const errorsBefore: ParseError[] = contractErrors(first.values(parseErrors));
 
     const second = memoryBus({ [parseCheckpoint.name]: 150 });
     await second.bus.publish(fileOpened, log);
@@ -542,7 +547,7 @@ describe('startEngine', () => {
       timeout: 20_000,
     });
     expectRising(second.values(parseCheckpoint));
-    expect([...errorsBefore, ...second.values(parseErrors)]).toEqual(all);
+    expect([...errorsBefore, ...contractErrors(second.values(parseErrors))]).toEqual(all);
   });
 
   describe('when another tab holds a file the engine must open', () => {
@@ -568,6 +573,26 @@ describe('startEngine', () => {
           outputLines: 0,
           ms: 0,
           reparsedBytes: 0,
+          blocked: 'open_elsewhere',
+        }),
+      );
+      error.mockRestore();
+    });
+
+    it('names the plan the output is under on the blocked record', async () => {
+      const { bus, values } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      stops.push(
+        startEngine(bus, {
+          createEngine: () => createTsEngine({ openOutput: () => Promise.reject(taken()) }),
+        }),
+      );
+      await bus.publish(query, { ...PLANS['errors'], planId: 'p1' }, { key: CURRENT });
+      await bus.publish(fileOpened, opened);
+      await vi.waitFor(() =>
+        expect(values(parseProgress).at(-1)).toMatchObject({
+          id: opened.id,
+          planId: 'p1',
           blocked: 'open_elsewhere',
         }),
       );
@@ -661,7 +686,7 @@ describe('startEngine', () => {
     stops.push(startEngine(fake.bus, { watchWaitMs: 100 }));
     await parsed(() => fake.values(parseCheckpoint));
     expectRising(fake.values(parseCheckpoint));
-    expect([...before.errors, ...fake.values(parseErrors)]).toEqual(want.errors);
+    expect([...before.errors, ...contractErrors(fake.values(parseErrors))]).toEqual(want.errors);
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
   });
@@ -880,7 +905,7 @@ describe('startEngine', () => {
       );
       // Time for the old file's publishes to go out, were any left.
       await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(fake.values(parseErrors)).toHaveLength(500);
+      expect(contractErrors(fake.values(parseErrors))).toHaveLength(500);
       expect(fake.values(parseCheckpoint).filter((c) => c.id === 'text')).toEqual([]);
       expect(lastOf(fake.values(parseStats))).toMatchObject({ records: 1, errors: 0 });
     });

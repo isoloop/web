@@ -12,6 +12,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import {
+  killEditor,
   openMade,
   output,
   outputDone,
@@ -100,7 +101,7 @@ for (const editor of ['isolate', 'main'] as const) {
     await openMade(page, 'long', 350_000);
     const notice = output(page).locator('[data-notice="over_memory_cap"]');
     await expect(notice).toBeVisible({ timeout: 120_000 });
-    await expect(notice).toContainText('60 MB');
+    await expect(notice).toContainText('60 MiB');
     await expect(output(page)).toHaveAttribute('data-unavailable', 'over_memory_cap');
     await expect(output(page).locator('.viewer-row[data-line]')).toHaveCount(0);
     // The summary still counts every line.
@@ -109,3 +110,21 @@ for (const editor of ['isolate', 'main'] as const) {
     });
   });
 }
+
+test('editor=isolate: says why there are no lines again after the editor restarts over the cap', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await ready(page, 'isolate');
+  await publishPlan(page, { groupBy: ['msg'], aggregate: { count: { fn: 'count' } } });
+  await openMade(page, 'long', 350_000);
+  const notice = output(page).locator('[data-notice="over_memory_cap"]');
+  await expect(notice).toBeVisible({ timeout: 120_000 });
+  await expect(output(page).locator('.viewer-head [data-lines]')).toHaveText('Lines not shown');
+  await expect(output(page)).toHaveAttribute('data-done', '', { timeout: 120_000 });
+  await killEditor(page);
+  await expect(output(page).locator('[data-notice="over_memory_cap"]')).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(output(page).locator('.viewer-head [data-lines]')).toHaveText('Lines not shown');
+});

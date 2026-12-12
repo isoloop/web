@@ -7,7 +7,7 @@
 // list (A5b); the query box's input (A4) goes here.
 import type { LineError, Progress, Stats } from 'editor-contracts';
 import { useCallback, useEffect, useState } from 'preact/hooks';
-import { addError, addProgress, NO_ERRORS, shownErrors } from '../panels/errors.ts';
+import { addError, addProgress, NO_ERRORS, seenErrors, shownErrors } from '../panels/errors.ts';
 import { ErrorList } from '../panels/ErrorList.tsx';
 import { Summary } from '../panels/Summary.tsx';
 import { InputViewer } from '../viewer/InputViewer.tsx';
@@ -25,7 +25,7 @@ export type EditorProps = {
   useRequestPage: () => RequestPage;
   /** The engine's newest `parse.stats`, or `undefined` before it has one. */
   useStats: () => Stats | undefined;
-  /** Calls `onError` with each `parse.errors` record from now on; `onError` is stable. */
+  /** Calls `onError` with each `parse.errors` record, from `earliest`; `onError` is stable. */
   useErrors: (onError: (error: LineError) => void) => void;
 };
 
@@ -52,7 +52,7 @@ export function Editor({ where, useProgress, useRequestPage, useStats, useErrors
       <OutputViewer progress={progress} request={request} />
       <div class="panels">
         <Summary stats={stats} />
-        <ErrorList errors={shownErrors(errors)} total={stats?.errors} />
+        <ErrorList errors={shownErrors(errors)} total={stats?.errors} seen={seenErrors(errors)} />
       </div>
     </section>
   );

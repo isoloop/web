@@ -195,6 +195,25 @@ describe("the output's scroll range (decision 88)", () => {
   }, 60_000);
 });
 
+describe('the end of the range once the output is whole', () => {
+  it('shows the last screen even where the last pair is short of the file’s end', () => {
+    // Over the cap the line count drops to 0, so the record at the end isn't
+    // a pair: past the last pair the line would run on at the rate so far.
+    let had = feed([
+      [100_000_000, 250_000],
+      [150_000_000, 400_000],
+    ]);
+    const open = outputTopLine(had, ROOM);
+    expect(open).toBeGreaterThan(400_000);
+    had = followOutput(had, record(SIZE, 0)).output;
+    expect(had.done).toBe(true);
+    expect(had.marks?.at(-1)?.bytes).toBe(150_000_000);
+    expect(outputTopLine(had, ROOM)).toBe(400_000 - LAST_ROWS);
+    // Short of the end, where the line is below the clamp, it isn't moved.
+    expect(outputTopLine(had, HALF_PX + 10)).toBeLessThan(400_000 - LAST_ROWS);
+  });
+});
+
 describe('followOutput', () => {
   it('changes nothing for a record with no file id, or none at all', () => {
     const had = feed([[1_000, 10]]);
@@ -311,6 +330,25 @@ describe('output pages', () => {
     expect(pages.unavailable).toBeUndefined();
     pages.show(0, 50, 1_000);
     expect(pending).toHaveLength(1);
+  });
+
+  it('asks for one line on a probe, whatever the view, so an over-cap code comes', async () => {
+    const { pages, pending } = harness();
+    pages.probe();
+    expect(pending.map((p) => p.ask)).toEqual([{ of: 'output', from: 0, count: 1 }]);
+    pending.splice(0)[0]?.resolve({
+      of: 'output',
+      from: 0,
+      lines: [],
+      cut: [],
+      total: 0,
+      unavailable: 'over_memory_cap',
+    });
+    await settle();
+    expect(pages.unavailable).toBe('over_memory_cap');
+    // Not again once it knows.
+    pages.probe();
+    expect(pending).toHaveLength(0);
   });
 
   it('asks again for the lines in view on a refresh, for lines changed in place', async () => {

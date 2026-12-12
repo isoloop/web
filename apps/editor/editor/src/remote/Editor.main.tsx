@@ -41,10 +41,10 @@ export function mountEditor(el: Element, bus: EditorBus): () => void {
     );
     return stats;
   };
-  // From `latest`: the topic doesn't name the file an error is of.
+  // From `earliest`, so a remounted editor lists the errors again; each names its file.
   const useErrors = (onError: (error: LineError) => void): void => {
     useEffect(
-      () => bus.subscribe(parseErrors, (record) => onError(record.value), { from: 'latest' }),
+      () => bus.subscribe(parseErrors, (record) => onError(record.value), { from: 'earliest' }),
       [onError],
     );
   };

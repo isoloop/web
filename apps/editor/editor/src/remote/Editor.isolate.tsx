@@ -18,14 +18,11 @@ import { Editor } from './Editor.tsx';
 const useProgress = () => useWatch(parseProgress, { key: null });
 const useStats = () => useWatch(parseStats, { key: null });
 
-/**
- * From `latest`: the topic doesn't name the file an error is of, so errors
- * kept from an earlier file would be listed as this one's.
- */
+/** From `earliest`, so a restarted editor lists the errors again; each names its file. */
 const useErrors = (onError: (error: LineError) => void): void => {
   const ctx = useIsolate();
   useEffect(
-    () => ctx.bus.subscribe(parseErrors, (record) => onError(record.value), { from: 'latest' }),
+    () => ctx.bus.subscribe(parseErrors, (record) => onError(record.value), { from: 'earliest' }),
     [ctx, onError],
   );
 };

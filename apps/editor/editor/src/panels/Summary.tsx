@@ -19,7 +19,7 @@ export const SUMMARY_TEXT = {
   more: (n: number) => `and ${n.toLocaleString('en')} more`,
   other: 'Other',
   otherNote:
-    'Other counts the uses of keys past the first 256 in a list, and of keys longer than 64 characters.',
+    "Each list keeps the first 256 distinct names in the file, and no name longer than 64 characters. Other counts every use of a name that isn't kept.",
 } as const;
 
 const MAPS = ['byLevel', 'byService', 'fields'] as const;
