@@ -2,7 +2,7 @@
 
 An editor and parser for large NDJSON files (M9, [plan](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-large-file-editor.md)), built from a shell and two Module Federation remotes. This folder is the shell; the remotes are [`../editor`](../editor/) and [`../engine`](../engine/), and the topics they share are in [`../contracts`](../contracts/). Each part starts, the page opens files (task A6), the engine parses them and answers `results.page` (tasks A1 and A3), and the editor shows their lines in its input viewer (A5a).
 
-It builds on `@isoloop/*@0.3.0-next.3`, a preview with source schemes and `@isoloop/federation` (isoloop ADR 0027), and moves to `0.3.0` when it's released.
+It builds on `@isoloop/*@0.3.0-next.4`, a preview with source schemes and `@isoloop/federation` (isoloop ADR 0027), and moves to `0.3.0` when it's released.
 
 ## The parts
 
