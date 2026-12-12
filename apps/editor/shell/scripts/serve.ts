@@ -19,7 +19,8 @@ if (mode !== 'dev' && mode !== 'preview') {
   process.exit(2);
 }
 
-const shellOrigin = `http://localhost:${PORTS.shell}`;
+// The shell, and the E2E's development build of it (playwright.config.ts).
+const shellOrigins = [PORTS.shell, PORTS.devShell].map((port) => `http://localhost:${port}`);
 const TYPES: Readonly<Record<string, string>> = {
   '.js': 'text/javascript',
   '.mjs': 'text/javascript',
@@ -41,7 +42,8 @@ function serveRemote(dir: string, port: number): Promise<void> {
   const root = fileURLToPath(new URL(`../../${dir}/dist/`, import.meta.url));
   const server = createServer((req, res) => {
     // Only the shell may read these, as a team's remote would allow its hosts.
-    res.setHeader('Access-Control-Allow-Origin', shellOrigin);
+    const origin = shellOrigins.find((o) => o === req.headers.origin);
+    if (origin !== undefined) res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     const path = pathOf(req.url);
     if (path === undefined) {

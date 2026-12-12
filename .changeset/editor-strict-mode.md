@@ -2,4 +2,4 @@
 'editor': patch
 ---
 
-The shell now runs under React's StrictMode. In a development build both parts start, stop and start again at once, and keep their bus connections.
+The shell runs under React's StrictMode. In a development build its effects run twice, so an isolate is spawned, stopped and spawned again at once under the same id, and keeps its bus connection.

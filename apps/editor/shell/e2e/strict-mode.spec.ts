@@ -1,12 +1,13 @@
-// The shell under React's StrictMode (M9 A1b, decision 74): the E2E builds it
-// in development, where StrictMode mounts, unmounts and mounts again, so both
-// parts are spawned, stopped and spawned again at once under the same ids
-// (isoloop/isoloop#648). In every mode pair the respawned parts keep their bus
-// connections: the status bar and the editor both hear the engine's progress,
-// for a file opened after the remount too. The editor's first input page is
-// checked only where the engine runs in an isolate, since `?engine=main`
-// can't answer page requests until A7.
+// The shell under React's StrictMode (M9 A1b, decision 74). This spec runs on
+// a development build of the shell (playwright.config.ts), where StrictMode
+// mounts, unmounts and mounts again, so each part in an isolate is spawned,
+// stopped and spawned again at once under the same id (isoloop/isoloop#648).
+// In every mode pair the status bar and the editor both hear the engine's
+// progress, for a file opened after the remount too. The editor's first input
+// page is checked only where the engine runs in an isolate, since
+// `?engine=main` can't answer page requests until A7.
 import { MF_CHANNEL } from '../src/mf-channel.ts';
+import { PORTS } from '../src/remotes.ts';
 import { expect, test } from './fixtures.ts';
 
 const MODES = [
@@ -27,6 +28,8 @@ const ndjson = Array.from({ length: LINES }, (_, i) => JSON.stringify({ i, level
 
 // As in smoke.spec.ts: the page's browser check, which the CSP refuses.
 const probe = (m: { text: string }): boolean => m.text.includes('data:,') && /worker/i.test(m.text);
+
+test.use({ baseURL: `http://localhost:${PORTS.devShell}/` });
 
 for (const modes of MODES) {
   test(`StrictMode: editor on the ${WHERE[modes.editor]}, engine on the ${WHERE[modes.engine]}`, async ({
