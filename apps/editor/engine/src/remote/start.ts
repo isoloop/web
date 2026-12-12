@@ -12,7 +12,8 @@
 //   anyway, ahead of the parse, opens the file again from it, unless the
 //   parse stopped on an error (decision 78).
 // - A parse that stops on an error says why on `parse.progress` and stays
-//   stopped until the next file: a plan that comes meanwhile waits for it.
+//   stopped until the next file: a plan that comes meanwhile, or while the
+//   slice that fails still runs, waits for it.
 // - The parse runs in slices of at most 10 ms, one engine call at a time,
 //   so a `results.page` request waits at most a slice (decision 26).
 // - Errors, progress, stats and the checkpoint go out together, at most
@@ -266,13 +267,15 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
   /**
    * The parse of the open file stopped on an error (decision 78): no slice
    * runs until the next open, a new plan included, so the refused call isn't
-   * retried and the code stays on the page.
+   * retried and the code stays on the page. A failing slice sets it inside
+   * its queued call, so every call queued behind that one sees it.
    */
   let halted = false;
   /**
-   * A plan that came while the parse was stopped. It isn't applied then,
-   * since applying it empties the output and no parse would rebuild it, so
-   * pages would show an empty or wrong result. The next open applies it.
+   * The newest plan that came while the parse was stopped. It isn't applied
+   * then, since applying it empties the output and no parse would rebuild
+   * it, so pages would show an empty or wrong result. The next open applies
+   * it; a plan applied before that replaces it.
    */
   let heldPlan: QueryPlan | undefined;
   /** Bumped on each open: a parse loop of an older one stops. */
@@ -369,10 +372,30 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     void bus.publish(parseProgress, { ...shown, blocked });
   };
 
+  /**
+   * `call`, a slice of parse number `mine`, setting `halted` before its
+   * error goes on: a plan queued behind the slice that fails is then held,
+   * whatever the loop awaits before {@link stoppedBy}.
+   */
+  const haltingOn =
+    <T>(mine: number, call: () => Promise<T>) =>
+    async (): Promise<T> => {
+      try {
+        return await call();
+      } catch (e) {
+        if (!stopped && mine === generation) halted = true;
+        throw e;
+      }
+    };
+
   const loop = async (mine: number): Promise<void> => {
     parsing = true;
     const current = (): boolean => !stopped && mine === generation;
-    const canParse = (): boolean => current() && ready && !halted;
+    // `halted` is set only by an error that ends this loop, and `parseAgain`
+    // starts none while it's set.
+    const canParse = (): boolean => current() && ready;
+    /** The last slice whose state hasn't gone out: it goes out before a stop's code. */
+    let unsent: ParseStep | undefined;
     try {
       // One slice, its publishes and a turn for the bus before the next:
       // each waits on the last, so the awaits are in the loop.
@@ -380,22 +403,31 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
       while (canParse()) {
         // This slice sees every plan applied so far.
         again = false;
-        const step = await run(() => engine.parse());
+        const step = await run(haltingOn(mine, async () => engine.parse()));
         if (!current()) return;
         at = step.checkpoint;
         held.push(...step.errors);
+        unsent = step;
         if (
           step.done ||
           held.length >= ERRORS_PER_FLUSH ||
           performance.now() - lastFlush >= publishEveryMs
-        )
+        ) {
+          unsent = undefined;
           await flush(step, current);
+        }
         if (step.done) return;
         // Lets the bus deliver: a request, a new plan or a new file.
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
       /* oxlint-enable eslint/no-await-in-loop */
     } catch (e) {
+      // The state of the last slice that went through goes out first, so the
+      // stop's code carries the progress the engine had, not the last sent.
+      if (unsent && current())
+        await flush(unsent, current).catch((error: unknown) => {
+          console.error('The engine could not publish its state before stopping:', error);
+        });
       stoppedBy(e, mine);
     } finally {
       if (mine === generation) {
@@ -414,9 +446,22 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     if (ready && !halted && !stopped) void loop(generation);
   }
 
-  /** Sets `plan` on the engine, then parses again to rebuild the output. */
+  /**
+   * Sets `plan` on the engine, then parses again to rebuild the output. While
+   * the parse is stopped, it's held for the next open instead. That's decided
+   * in the queue, when the plan's turn comes, so a plan that arrives while
+   * the slice that fails is still running is held too.
+   */
   const applyPlan = (plan: QueryPlan): void => {
-    void run(() => engine.query(plan))
+    void run(() => {
+      if (halted) {
+        heldPlan = plan;
+        return;
+      }
+      heldPlan = undefined;
+      engine.query(plan);
+    })
+      // A held plan asks too: `parseAgain` refuses while stopped.
       .then(parseAgain)
       .catch((e: unknown) => console.error('The engine refused a plan:', e));
   };
@@ -429,11 +474,6 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     const mine = generation;
     ready = false;
     halted = false;
-    if (heldPlan) {
-      // Queued ahead of the open below, so the file opens under it.
-      applyPlan(heldPlan);
-      heldPlan = undefined;
-    }
     parsing = false;
     again = false;
     held = [];
@@ -446,6 +486,17 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     at = from;
     void run(async () => {
       if (mine !== generation) return;
+      // The plan held while the last parse was stopped, so the file opens
+      // under it. Taken here, in the queue, so a plan queued before this
+      // open still replaces it.
+      const plan = heldPlan;
+      heldPlan = undefined;
+      if (plan)
+        try {
+          engine.query(plan);
+        } catch (e) {
+          console.error('The engine refused a plan:', e);
+        }
       const blob = await readFile(file);
       // Another open or a stop may have come while the file was read.
       if (mine !== generation || stopped) return;
@@ -622,10 +673,6 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
       query,
       (record) => {
         const plan: QueryPlan = record.value;
-        if (halted) {
-          heldPlan = plan;
-          return;
-        }
         applyPlan(plan);
       },
       { from: 'earliest' },

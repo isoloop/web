@@ -79,8 +79,9 @@ export interface ParseProgress {
    * itself (decision 78): `open_elsewhere`, another tab holds a file the
    * engine must open (decision 30); `no_space`, storage ran out, which an
    * engine reports by throwing a `DOMException` named `QuotaExceededError`
-   * (only that maps to `no_space`); `failed`, any other error. `Engine.parse` never sets it; it throws, and the engine remote
-   * publishes the code. Absent otherwise.
+   * (only that maps to `no_space`); `failed`, any other error.
+   * `Engine.parse` never sets it; it throws, and the engine remote publishes
+   * the code. Absent otherwise.
    */
   blocked?: ProgressBlocked;
 }
