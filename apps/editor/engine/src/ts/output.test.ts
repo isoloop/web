@@ -42,7 +42,7 @@ const dataOf = (files: Map<string, Uint8Array>, name: string): Uint8Array =>
  * a browser, a file with a handle open takes no second handle and can't be
  * removed.
  */
-function fakeDirectory() {
+function fakeDirectory({ room = Infinity }: { room?: number } = {}) {
   const files = new Map<string, Uint8Array>();
   const held = new Map<string, number>();
   let open = 0;
@@ -67,12 +67,14 @@ function fakeDirectory() {
               return part.length;
             },
             write(buffer, { at }) {
+              // Past `room`, what fits and the shorter count, as Firefox does at the quota.
+              const fits = buffer.subarray(0, Math.max(0, Math.min(buffer.length, room - at)));
               const old = dataOf(files, name);
-              const next = new Uint8Array(Math.max(old.length, at + buffer.length));
+              const next = new Uint8Array(Math.max(old.length, at + fits.length));
               next.set(old);
-              next.set(buffer, at);
+              next.set(fits, at);
               files.set(name, next);
-              return buffer.length;
+              return fits.length;
             },
             truncate(size) {
               files.set(name, dataOf(files, name).slice(0, size));
@@ -141,6 +143,16 @@ describe('output in OPFS', () => {
     expect(fake.files.get('out.ndjson')?.length).toBe(0);
     await store.close();
     expect(fake.files.has('out.ndjson')).toBe(false);
+  });
+
+  it('throws QuotaExceededError on a short write, as Firefox gives at the quota, keeping the lines before', async () => {
+    const fake = fakeDirectory({ room: 6 });
+    const store = await createOpfsOutput(fake.dir, 'out.ndjson');
+    await store.append(['ab']);
+    await expect(store.append(['cdef'])).rejects.toMatchObject({ name: 'QuotaExceededError' });
+    expect(store.total).toBe(1);
+    expect(await store.page(0, 10)).toEqual({ lines: ['ab'], cut: [] });
+    expect(fake.open).toBe(0);
   });
 
   it('fails a write while another holds the file, as a second tab would', async () => {

@@ -275,6 +275,83 @@ async function readAll(request: (r: PageRequest) => Promise<Page>, of: 'input' |
   }
 }
 
+/** The TypeScript engine with output in memory, whose appends after the third throw `fail()`. */
+const failingAppends = (fail: () => Error) => () =>
+  createTsEngine({
+    openOutput: async () => {
+      const store = createMemoryOutput();
+      let appends = 0;
+      return {
+        ...store,
+        get total() {
+          return store.total;
+        },
+        get full() {
+          return store.full;
+        },
+        append: (lines) => {
+          appends += 1;
+          return appends > 3 ? Promise.reject(fail()) : store.append(lines);
+        },
+      };
+    },
+  });
+
+/**
+ * The TypeScript engine with output in memory, counting its `parse` calls.
+ * While `failing.on`, an output's appends after its third throw
+ * `QuotaExceededError`; with `failing.gate`, the first that throws waits
+ * for `release` first, after opening `inFlight`, so a test can act while
+ * the slice that fails is still running.
+ */
+function quotaEngine(failing: {
+  on: boolean;
+  gate?: { inFlight: Gate; release: Gate } | undefined;
+}) {
+  const counted = { parses: 0 };
+  const create = (): Engine => {
+    const engine = createTsEngine({
+      openOutput: async () => {
+        const store = createMemoryOutput();
+        let appends = 0;
+        return {
+          ...store,
+          get total() {
+            return store.total;
+          },
+          get full() {
+            return store.full;
+          },
+          append: async (lines) => {
+            appends += 1;
+            if (!failing.on || appends <= 3) return store.append(lines);
+            const gated = failing.gate;
+            if (gated) {
+              failing.gate = undefined;
+              gated.inFlight.open();
+              await gated.release.opened;
+            }
+            throw new DOMException('full', 'QuotaExceededError');
+          },
+        };
+      },
+    });
+    return {
+      ...engine,
+      parse: () => {
+        counted.parses += 1;
+        return engine.parse();
+      },
+    };
+  };
+  return { counted, create };
+}
+
+/** A `count` plan's one output line. */
+const COUNT_LINE = /^\{"count":\d+\}$/;
+/** A `count-by-service` plan's output line. */
+const SERVICE_LINE = /^\{"service":.*"count":\d+\}$/;
+
 const stops: (() => void)[] = [];
 afterEach(() => {
   for (const stop of stops.splice(0)) stop();
@@ -599,6 +676,326 @@ describe('startEngine', () => {
     });
   });
 
+  describe('when a parse stops on any other error (decision 78)', () => {
+    it.each([
+      ['no_space', 'a full quota', () => new DOMException('full', 'QuotaExceededError')],
+      ['failed', 'a quota-like error by another name', () => new DOMException('x', 'QuotaError')],
+      ['failed', 'any other error', () => new Error('disk on fire')],
+    ])('publishes %s for %s, with the progress it had', async (code, _what, fail) => {
+      const { bus, values } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      stops.push(startEngine(bus, { publishEveryMs: 0, createEngine: failingAppends(fail) }));
+      await bus.publish(fileOpened, opened);
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe(code));
+      const progress = values(parseProgress);
+      expect(progress.at(-1)?.bytes).toBeGreaterThan(0);
+      expect(progress.at(-1)).toMatchObject({
+        bytes: progress.at(-2)?.bytes,
+        lines: progress.at(-2)?.lines,
+      });
+      expect(error).toHaveBeenCalled();
+      error.mockRestore();
+    });
+
+    it("publishes failed when the file itself can't be read", async () => {
+      const { bus, values } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      stops.push(startEngine(bus, { readFile: () => Promise.reject(new Error('gone')) }));
+      await bus.publish(fileOpened, opened);
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('failed'));
+      error.mockRestore();
+    });
+
+    it('stops there, a new plan included, and still pages the input', async () => {
+      const { bus, values, request } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      stops.push(
+        startEngine(bus, {
+          publishEveryMs: 0,
+          createEngine: failingAppends(() => new DOMException('full', 'QuotaExceededError')),
+        }),
+      );
+      await bus.publish(fileOpened, opened);
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('no_space'));
+      const count = values(parseProgress).length;
+      const before = await request({ of: 'output', from: 0, count: 5 });
+      expect(before.total).toBeGreaterThan(0);
+      await bus.publish(query, PLANS['count-by-service'] ?? {}, { key: CURRENT });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(values(parseProgress).length).toBe(count);
+      expect(values(parseProgress).at(-1)?.blocked).toBe('no_space');
+      const page = await request({ of: 'input', from: 0, count: 2 });
+      expect(page.lines.length).toBe(2);
+      expect(page.total).toBeGreaterThan(0);
+      // The new plan waits for the next open: the output is still the one made before the stop.
+      expect(await request({ of: 'output', from: 0, count: 5 })).toEqual(before);
+      error.mockRestore();
+    });
+
+    it('applies a plan that came during the stop when the next file opens', async () => {
+      const { bus, values, request } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      stops.push(
+        startEngine(bus, {
+          publishEveryMs: 0,
+          createEngine: failingAppends(() => new DOMException('full', 'QuotaExceededError')),
+        }),
+      );
+      await bus.publish(fileOpened, opened);
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('no_space'));
+      await bus.publish(query, PLANS['count-by-service'] ?? {}, { key: CURRENT });
+      // An aggregate's groups stay in the engine's memory, so this parse appends nothing.
+      await bus.publish(fileOpened, { ...opened, id: 'f2' });
+      await parsed(() => values(parseCheckpoint));
+      expect(values(parseProgress).at(-1)).not.toHaveProperty('blocked');
+      const out = await request({ of: 'output', from: 0, count: 10 });
+      expect(out.lines.length).toBeGreaterThan(0);
+      for (const line of out.lines) expect(line).toMatch(/^\{"service":.*"count":\d+\}$/);
+      error.mockRestore();
+    });
+
+    it.each([
+      ['every slice', 0],
+      ['a state still to send at the stop', 60_000],
+    ])(
+      'holds a plan delivered while the slice that fails is still running, with %s',
+      async (_what, publishEveryMs) => {
+        const { bus, values, request } = memoryBus();
+        const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const failing = { on: true, gate: { inFlight: gate(), release: gate() } };
+        const { inFlight, release } = failing.gate;
+        stops.push(startEngine(bus, { publishEveryMs, createEngine: quotaEngine(failing).create }));
+        await bus.publish(fileOpened, opened);
+        await inFlight.opened;
+        // Queued behind the slice that fails, so it answers with the output made before the stop.
+        const before = request({ of: 'output', from: 0, count: 5 });
+        await bus.publish(query, PLANS['count'] ?? {}, { key: CURRENT });
+        release.open();
+        await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('no_space'));
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const kept = await before;
+        expect(kept.total).toBeGreaterThan(0);
+        expect(kept.lines[0]).not.toMatch(COUNT_LINE);
+        expect(await request({ of: 'output', from: 0, count: 5 })).toEqual(kept);
+        // The plan was held, not dropped: the next open applies it.
+        failing.on = false;
+        await bus.publish(fileOpened, { ...opened, id: 'f2' });
+        await parsed(() => values(parseCheckpoint));
+        expect((await request({ of: 'output', from: 0, count: 5 })).lines).toEqual([
+          expect.stringMatching(COUNT_LINE),
+        ]);
+        error.mockRestore();
+      },
+    );
+
+    it('applies, at the next open, a plan delivered while the open that fails is still reading the file', async () => {
+      const { bus, values, request } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const reading = gate();
+      const release = gate();
+      let fail = true;
+      stops.push(
+        startEngine(bus, {
+          publishEveryMs: 0,
+          readFile: async (file) => {
+            if (!fail) return delayed(0)(file);
+            reading.open();
+            await release.opened;
+            throw new Error('gone');
+          },
+        }),
+      );
+      await bus.publish(fileOpened, opened);
+      await reading.opened;
+      await bus.publish(query, PLANS['count'] ?? {}, { key: CURRENT });
+      release.open();
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('failed'));
+      fail = false;
+      await bus.publish(fileOpened, { ...opened, id: 'f2' });
+      await parsed(() => values(parseCheckpoint));
+      expect((await request({ of: 'output', from: 0, count: 5 })).lines).toEqual([
+        expect.stringMatching(COUNT_LINE),
+      ]);
+      error.mockRestore();
+    });
+
+    it('applies the newer of two plans when the older was held and the newer is queued at the open', async () => {
+      const { bus, values, request } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const failing = { on: true };
+      stops.push(
+        startEngine(bus, { publishEveryMs: 0, createEngine: quotaEngine(failing).create }),
+      );
+      await bus.publish(fileOpened, opened);
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('no_space'));
+      await bus.publish(query, PLANS['count-by-service'] ?? {}, { key: CURRENT });
+      failing.on = false;
+      // The newer plan's turn in the queue comes after the open below has begun.
+      void bus.publish(query, PLANS['count'] ?? {}, { key: CURRENT });
+      await bus.publish(fileOpened, { ...opened, id: 'f2' });
+      await parsed(() => values(parseCheckpoint));
+      expect((await request({ of: 'output', from: 0, count: 5 })).lines).toEqual([
+        expect.stringMatching(COUNT_LINE),
+      ]);
+      error.mockRestore();
+    });
+
+    it('never applies a plan it held over a newer one at a later open', async () => {
+      const { bus, values, request } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const failing = { on: true };
+      stops.push(
+        startEngine(bus, { publishEveryMs: 0, createEngine: quotaEngine(failing).create }),
+      );
+      await bus.publish(fileOpened, opened);
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('no_space'));
+      await bus.publish(query, PLANS['count-by-service'] ?? {}, { key: CURRENT });
+      failing.on = false;
+      await bus.publish(fileOpened, { ...opened, id: 'f2' });
+      await parsed(() => values(parseCheckpoint));
+      for (const line of (await request({ of: 'output', from: 0, count: 10 })).lines)
+        expect(line).toMatch(SERVICE_LINE);
+      await bus.publish(query, PLANS['count'] ?? {}, { key: CURRENT });
+      await vi.waitFor(async () =>
+        expect((await request({ of: 'output', from: 0, count: 5 })).lines).toEqual([
+          expect.stringMatching(COUNT_LINE),
+        ]),
+      );
+      await bus.publish(fileOpened, { ...opened, id: 'f3' });
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.id).toBe('f3'));
+      await parsed(() => values(parseCheckpoint));
+      expect((await request({ of: 'output', from: 0, count: 5 })).lines).toEqual([
+        expect.stringMatching(COUNT_LINE),
+      ]);
+      error.mockRestore();
+    });
+
+    it('parses a file opened while the slice that fails is still running, and says nothing of the old stop', async () => {
+      const { bus, values } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const failing = { on: true, gate: { inFlight: gate(), release: gate() } };
+      const { inFlight, release } = failing.gate;
+      stops.push(
+        startEngine(bus, { publishEveryMs: 0, createEngine: quotaEngine(failing).create }),
+      );
+      await bus.publish(fileOpened, opened);
+      await inFlight.opened;
+      failing.on = false;
+      await bus.publish(fileOpened, { ...opened, id: 'f2' });
+      release.open();
+      await parsed(() => values(parseCheckpoint));
+      expect(values(parseProgress).at(-1)?.id).toBe('f2');
+      for (const progress of values(parseProgress)) expect(progress).not.toHaveProperty('blocked');
+      error.mockRestore();
+    });
+
+    it('opens the file again for a checkpoint that arrives while the slice that fails is running, and stops with the code', async () => {
+      const { checkpoint } = await stoppedPast(0.9);
+      const { bus, values } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const failing = { on: true, gate: { inFlight: gate(), release: gate() } };
+      const { inFlight, release } = failing.gate;
+      const { counted, create } = quotaEngine(failing);
+      stops.push(startEngine(bus, { publishEveryMs: 0, createEngine: create }));
+      await bus.publish(fileOpened, opened);
+      await inFlight.opened;
+      // Ahead of the parse: the open it makes is newer than the slice, whose error is moot.
+      await bus.publish(parseCheckpoint, checkpoint, { key: CURRENT });
+      release.open();
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('no_space'));
+      expect(values(parseProgress).filter((p) => p.blocked)).toHaveLength(1);
+      expect(values(parseProgress).at(-1)?.reparsedBytes).toBeGreaterThan(0);
+      const parses = counted.parses;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(counted.parses).toBe(parses);
+      error.mockRestore();
+    });
+
+    it('runs no slice after the stop, for a new plan or a checkpoint behind the parse', async () => {
+      const { bus, values } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { counted, create } = quotaEngine({ on: true });
+      stops.push(startEngine(bus, { publishEveryMs: 0, createEngine: create }));
+      await bus.publish(fileOpened, opened);
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('no_space'));
+      const parses = counted.parses;
+      await bus.publish(query, PLANS['count'] ?? {}, { key: CURRENT });
+      await bus.publish(parseCheckpoint, lastOf(values(parseCheckpoint)), { key: CURRENT });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(counted.parses).toBe(parses);
+      error.mockRestore();
+    });
+
+    it('sends the state of the last slice that went through before the code, not the last state sent', async () => {
+      const { bus, values } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      stops.push(
+        startEngine(bus, {
+          publishEveryMs: 60_000,
+          createEngine: quotaEngine({ on: true }).create,
+        }),
+      );
+      await bus.publish(fileOpened, opened);
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('no_space'));
+      const progress = values(parseProgress).filter((p) => p.id === opened.id);
+      // The first slice's state went out at once; the next two only with the stop.
+      expect(progress).toHaveLength(3);
+      const [first, state, last] = progress;
+      expect(state?.bytes).toBeGreaterThan(first?.bytes ?? 0);
+      expect(last).toEqual({ ...state, blocked: 'no_space' });
+      expect(lastOf(values(parseCheckpoint)).offset).toBe(state?.bytes);
+      error.mockRestore();
+    });
+
+    it("doesn't open the file again for a checkpoint that arrives after the stop", async () => {
+      const { bus, values } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      stops.push(
+        startEngine(bus, {
+          publishEveryMs: 0,
+          createEngine: failingAppends(() => new DOMException('full', 'QuotaExceededError')),
+        }),
+      );
+      await bus.publish(fileOpened, opened);
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('no_space'));
+      const last = lastOf(values(parseCheckpoint));
+      const count = values(parseProgress).length;
+      await bus.publish(
+        parseCheckpoint,
+        { ...last, offset: last.offset + 1, line: last.line + 1 },
+        { key: CURRENT },
+      );
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(values(parseProgress).length).toBe(count);
+      error.mockRestore();
+    });
+
+    it('drops the code when a file opens again', async () => {
+      const { bus, values } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      let fail = true;
+      stops.push(
+        startEngine(bus, {
+          publishEveryMs: 0,
+          createEngine: () =>
+            createTsEngine({
+              openOutput: async () => {
+                if (fail) throw new Error('broken');
+                return createMemoryOutput();
+              },
+            }),
+        }),
+      );
+      await bus.publish(fileOpened, opened);
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('failed'));
+      fail = false;
+      await bus.publish(fileOpened, { ...opened, id: 'f2' });
+      await parsed(() => values(parseCheckpoint));
+      expect(values(parseProgress).at(-1)).not.toHaveProperty('blocked');
+      error.mockRestore();
+    });
+  });
+
   it('waits for the checkpoint on the bus before it opens a file', async () => {
     const fake = memoryBus({}, 150);
     stops.push(startEngine(fake.bus));
@@ -866,7 +1263,10 @@ function keepDirectory({
   failWrite,
   onWrite,
   held = 0,
+  room = Infinity,
 }: {
+  /** Bytes a file may hold: past them a write writes what fits and returns the shorter count, as Firefox does. */
+  room?: number;
   /** Each write throws this. */
   failWrite?: DOMException;
   /** Hears each write, with how many there have been. */
@@ -915,9 +1315,10 @@ function keepDirectory({
             write(buffer, { at }) {
               if (failWrite) throw failWrite;
               calls.writes += 1;
-              grow(name, at + buffer.length).set(buffer, at);
+              const fits = buffer.subarray(0, Math.max(0, Math.min(buffer.length, room - at)));
+              grow(name, at + fits.length).set(fits, at);
               onWrite?.(calls.writes);
-              return buffer.length;
+              return fits.length;
             },
             truncate: (size) =>
               void files.set(name, (files.get(name) ?? new Uint8Array(0)).slice(0, size)),
@@ -1128,6 +1529,15 @@ describe('file.keep (decision 84)', () => {
     // A refusal isn't kept: asking again copies again.
     expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual({ refused: 'no_space' });
     expect(kept.calls.handles).toBe(2);
+  });
+
+  it('refuses with no_space when a write comes back short, as Firefox does at the quota, keeping nothing', async () => {
+    const kept = keepDirectory({ room: 10 });
+    const fake = await withFile(kept.dir);
+    expect(await fake.ask<Kept>(fileKeep, { id: 'k1' })).toEqual({ refused: 'no_space' });
+    expect(kept.calls.removed).toEqual(['part-k1-logs.ndjson']);
+    expect(kept.files.size).toBe(0);
+    expect(kept.open).toBe(0);
   });
 
   it('answers a file opened from its path with that path, copying nothing', async () => {
