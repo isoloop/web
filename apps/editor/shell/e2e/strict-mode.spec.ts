@@ -73,6 +73,14 @@ for (const modes of MODES) {
       await expect(status.locator('[data-engine]')).toHaveText(`${LINES} lines, 100% parsed`);
       // oxlint-disable-next-line eslint/no-await-in-loop -- one load after another
       await expect(editor.locator('output')).toHaveText(`ready, ${LINES} lines parsed`);
+      // The viewer's page read ends before the next load: WebKit logs an error
+      // for a page that goes while its worker still reads a `File`.
+      if (modes.engine === 'isolate') {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- one load after another
+        await expect(editor.locator('.viewer-row[data-line="1"]')).toContainText('"i":0');
+        // oxlint-disable-next-line eslint/no-await-in-loop -- one load after another
+        await expect(editor.locator('.viewer-row[data-pending]')).toHaveCount(0);
+      }
       // oxlint-disable-next-line eslint/no-await-in-loop -- one load after another
       await expect(status.locator('[data-failure]')).toHaveCount(0);
     }
