@@ -43,14 +43,15 @@ for (const editor of ['isolate', 'main'] as const) {
   }) => {
     await ready(page, editor);
     // 300 lines, each with a new level and a new key: 256 of each are kept.
-    await openMade(page, 'wide', 300);
-    await expect(summary(page)).toHaveAttribute('data-records', '300', { timeout: 30_000 });
-    await expect(summary(page)).toHaveAttribute('data-other-levels', '44');
+    // Then 10 more lines with the 300th again: `other` counts uses, not keys.
+    await openMade(page, 'wide', 310);
+    await expect(summary(page)).toHaveAttribute('data-records', '310', { timeout: 30_000 });
+    await expect(summary(page)).toHaveAttribute('data-other-levels', '54');
     // Keys: `n` and `level`, then the first 254 of the 300 `k<n>`.
-    await expect(summary(page)).toHaveAttribute('data-other-fields', '46');
+    await expect(summary(page)).toHaveAttribute('data-other-fields', '56');
     await expect(summary(page)).toHaveAttribute('data-other-services', '0');
-    await expect(summary(page).locator('[data-map="byLevel"] [data-other]')).toHaveText('Other 44');
-    await expect(summary(page).locator('[data-map="fields"] [data-other]')).toHaveText('Other 46');
+    await expect(summary(page).locator('[data-map="byLevel"] [data-other]')).toHaveText('Other 54');
+    await expect(summary(page).locator('[data-map="fields"] [data-other]')).toHaveText('Other 56');
     await expect(summary(page).locator('[data-map="byService"] [data-other]')).toHaveCount(0);
     await expect(summary(page).locator('[data-map="byLevel"]')).toHaveAttribute('data-keys', '256');
   });

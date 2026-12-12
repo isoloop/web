@@ -6,7 +6,8 @@ import { expect } from './fixtures.ts';
 /**
  * What each line of a made file holds, line n counting from 1:
  * - `short`: `{"n":n}`, about 15 bytes;
- * - `wide`: `{"n":n,"level":"l<n>","k<n>":1}`, a new level and a new key on each line;
+ * - `wide`: `{"n":n,"level":"l<n>","k<n>":1}`, a new level and a new key on each line up
+ *   to line 300, then level `l300` and key `k300` again;
  * - `errors`: `{"n":n}`, but line 3 isn't JSON and line 5 is an array;
  * - `long`: `{"n":n,"msg":"<n> x…"}`, a 200-character message unique to each line.
  */
@@ -27,7 +28,10 @@ export async function openMade(
         topics: Record<string, unknown> & { newFileId: () => string };
       };
       const line = (n: number): string => {
-        if (want.kind === 'wide') return `{"n":${n},"level":"l${n}","k${n}":1}`;
+        if (want.kind === 'wide') {
+          const m = Math.min(n, 300);
+          return `{"n":${n},"level":"l${m}","k${m}":1}`;
+        }
         if (want.kind === 'long') return JSON.stringify({ n, msg: `${n} ${'x'.repeat(200)}` });
         if (want.kind === 'errors' && n === 3) return '{not json';
         if (want.kind === 'errors' && n === 5) return '[1,2]';

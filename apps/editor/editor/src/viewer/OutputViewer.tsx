@@ -19,7 +19,7 @@ import { ViewerList } from './ViewerList.tsx';
 
 /** What the viewer says when the output is over the memory cap (decision 79). */
 export const OVER_MEMORY_CAP_TEXT =
-  'This output is larger than the 60 MB the editor keeps in memory, so its lines aren’t shown. The summary and the error list still cover the whole file.';
+  'This output is larger than the 60 MB the editor keeps in memory, so its lines aren’t shown. The summary still counts the whole file.';
 
 export type OutputViewerProps = {
   /** The engine's newest `parse.progress`, or `undefined` before it has one. */
