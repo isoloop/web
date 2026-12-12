@@ -3,7 +3,7 @@
 import '../../../../shared/guard.ts';
 import './page.css';
 import { newFileId } from 'editor-contracts';
-import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { StrictMode, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { watchDurability } from './durability.ts';
 import { watchEngineReady } from './engine-ready.ts';
@@ -113,4 +113,8 @@ function App() {
 
 const root = document.getElementById('root');
 if (!root) throw new Error('#root missing');
-createRoot(root).render(<App />);
+createRoot(root).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);
