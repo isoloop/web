@@ -1,7 +1,16 @@
 import type { ReplyOutputOf } from '@isoloop/bus';
 import type { TypedRecord } from '@isoloop/protocol';
 import { describe, expect, it, vi } from 'vitest';
-import { fromIsolateBus, fromKernel, type IsolateBus, type RespondInfo } from './bus.ts';
+import {
+  fromIsolateBus,
+  fromKernel,
+  holdResponder,
+  type HeldResponder,
+  type IsolateBus,
+  type KernelBus,
+  type KernelRespondInfo,
+  type RespondInfo,
+} from './bus.ts';
 import { resultsPage } from './contracts.ts';
 
 type Handler = (r: TypedRecord<unknown>) => void | Promise<void>;
@@ -132,25 +141,151 @@ describe('fromIsolateBus', () => {
   });
 });
 
-describe('fromKernel', () => {
-  it('passes the kernel calls through and answers no request yet', async () => {
-    const subscribe = vi.fn(() => () => {});
-    const request = vi.fn(() => Promise.resolve(page(5)));
-    const bus = fromKernel({
-      publish: async () => {},
-      watch: () => () => {},
-      subscribe,
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fake answers every topic with a page
-      request: request as never,
+/** A kernel's `respond` that keeps one handler per topic and throws for a second, as the kernel does. */
+function fakeRespond() {
+  const handlers = new Map<string, (value: unknown, request: KernelRespondInfo) => unknown>();
+  const respond: KernelBus['respond'] = (topic, handler) => {
+    if (handlers.has(topic.name)) throw new Error(`${topic.name} already has a host responder`);
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fake asks with whatever a test hands it
+    handlers.set(topic.name, handler as (value: unknown, request: KernelRespondInfo) => unknown);
+    return () => handlers.delete(topic.name);
+  };
+  /** Asks `topic` as the bus would, with a fresh request. */
+  const ask = (topic: string, value: unknown, signal = new AbortController().signal) => {
+    const handler = handlers.get(topic);
+    if (!handler) throw new Error(`no responder on ${topic}`);
+    return Promise.resolve(
+      handler(value, { id: 'r1', from: 'editor', via: undefined, key: 'k', signal }),
+    );
+  };
+  return { respond, handlers, ask };
+}
+
+const asked = { of: 'input' as const, from: 2, count: 1 };
+
+describe('holdResponder', () => {
+  it('registers the host responder at once, and forwards to the handler attached', async () => {
+    const kernel = fakeRespond();
+    const held = holdResponder(kernel, resultsPage);
+    expect(kernel.handlers.has(resultsPage.name)).toBe(true);
+    const seen: Omit<RespondInfo, 'signal'>[] = [];
+    held.attach((value: { from: number }, { id, from, key, via }) => {
+      seen.push({ id, from, ...(key === undefined ? {} : { key }), ...(via ? { via } : {}) });
+      return page(value.from);
     });
+    await expect(kernel.ask(resultsPage.name, asked)).resolves.toEqual(page(2));
+    // `via` left out when the kernel says undefined, as in an isolate.
+    expect(seen).toEqual([{ id: 'r1', from: 'editor', key: 'k' }]);
+  });
+
+  it('holds a request that comes before the part attaches, then answers it', async () => {
+    const kernel = fakeRespond();
+    const held = holdResponder(kernel, resultsPage);
+    const early = kernel.ask(resultsPage.name, asked);
+    await settle();
+    held.attach(() => page(7));
+    await expect(early).resolves.toEqual(page(7));
+  });
+
+  it('rejects waiting and new requests when the part fails to load, until one attaches', async () => {
+    const kernel = fakeRespond();
+    const held = holdResponder(kernel, resultsPage);
+    const early = kernel.ask(resultsPage.name, asked);
+    const failure = new Error('the engine did not load');
+    held.fail(failure);
+    await expect(early).rejects.toBe(failure);
+    await expect(kernel.ask(resultsPage.name, asked)).rejects.toBe(failure);
+    held.attach(() => page(1));
+    await expect(kernel.ask(resultsPage.name, asked)).resolves.toEqual(page(1));
+  });
+
+  it('rejects a waiting request whose signal aborts', async () => {
+    const kernel = fakeRespond();
+    holdResponder(kernel, resultsPage);
+    const controller = new AbortController();
+    const waiting = kernel.ask(resultsPage.name, asked, controller.signal);
+    controller.abort(new Error('the bus died'));
+    await expect(waiting).rejects.toThrow('the bus died');
+  });
+
+  it('detaches only its own handler, so a stop after a restart leaves the new one', async () => {
+    const kernel = fakeRespond();
+    const held = holdResponder(kernel, resultsPage);
+    const offFirst = held.attach(() => page(1));
+    held.attach(() => page(2));
+    offFirst();
+    await expect(kernel.ask(resultsPage.name, asked)).resolves.toEqual(page(2));
+  });
+
+  it('keeps a request that comes after a detach waiting for the next handler', async () => {
+    const kernel = fakeRespond();
+    const held = holdResponder(kernel, resultsPage);
+    held.attach(() => page(1))();
+    const waiting = kernel.ask(resultsPage.name, asked);
+    held.attach(() => page(3));
+    await expect(waiting).resolves.toEqual(page(3));
+  });
+});
+
+/** The kernel's calls as mocks, with `respond`. */
+const kernelWith = (respond: KernelBus['respond']) => {
+  const subscribe = vi.fn(() => () => {});
+  const request = vi.fn(() => Promise.resolve(page(5)));
+  const bus = fromKernel({
+    publish: async () => {},
+    watch: () => () => {},
+    subscribe,
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fake answers every topic with a page
+    request: request as never,
+    respond,
+  });
+  return { bus, subscribe, request };
+};
+
+describe('fromKernel', () => {
+  it('passes the kernel calls through', async () => {
+    const { bus, subscribe, request } = kernelWith(fakeRespond().respond);
     bus.subscribe(resultsPage, () => {}, { from: 'earliest' });
     expect(subscribe).toHaveBeenCalledOnce();
     expect(subscribe.mock.calls[0]).toContainEqual({ from: 'earliest' });
-    const asked = { of: 'input' as const, from: 5, count: 10 };
-    await expect(bus.request(resultsPage, asked, { timeoutMs: 1_000 })).resolves.toEqual(page(5));
-    expect(request).toHaveBeenCalledWith(resultsPage, asked, { timeoutMs: 1_000 });
-    const off = bus.respond(resultsPage, () => page(0));
-    expect(subscribe).toHaveBeenCalledOnce();
-    expect(() => off()).not.toThrow();
+    const ask = { of: 'input' as const, from: 5, count: 10 };
+    await expect(bus.request(resultsPage, ask, { timeoutMs: 1_000 })).resolves.toEqual(page(5));
+    expect(request).toHaveBeenCalledWith(resultsPage, ask, { timeoutMs: 1_000 });
   });
+
+  it('answers a topic with no held responder through kernel.respond', async () => {
+    const kernel = fakeRespond();
+    const { bus } = kernelWith(kernel.respond);
+    const off = bus.respond(resultsPage, (value) => page(value.from));
+    await expect(kernel.ask(resultsPage.name, asked)).resolves.toEqual(page(2));
+    off();
+    expect(kernel.handlers.has(resultsPage.name)).toBe(false);
+  });
+
+  it('attaches to a held responder, so the part can stop and start again', async () => {
+    const kernel = fakeRespond();
+    const held = holdResponder(kernel, resultsPage);
+    const { bus } = fromKernelPair(kernel, held);
+    // Each start calls respond again; a second kernel.respond would throw.
+    for (const n of [1, 2]) {
+      const off = bus.respond(resultsPage, () => page(n));
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one start after another
+      await expect(kernel.ask(resultsPage.name, asked)).resolves.toEqual(page(n));
+      off();
+    }
+    expect(kernel.handlers.has(resultsPage.name)).toBe(true);
+  });
+});
+
+const fromKernelPair = (kernel: ReturnType<typeof fakeRespond>, held: HeldResponder) => ({
+  bus: fromKernel(
+    {
+      publish: async () => {},
+      watch: () => () => {},
+      subscribe: () => () => {},
+      request: () => Promise.reject(new Error('the fake asks nothing')),
+      respond: kernel.respond,
+    },
+    [held],
+  ),
 });

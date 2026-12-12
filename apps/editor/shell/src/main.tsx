@@ -2,7 +2,8 @@
 // (shared/browser-check.ts); otherwise the page's notice names what's missing.
 import '../../../../shared/guard.ts';
 import './page.css';
-import { newFileId } from 'editor-contracts';
+import { newFileId, resultsPage } from 'editor-contracts';
+import { holdResponder } from 'editor-contracts/bus';
 import { StrictMode, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { watchDurability } from './durability.ts';
@@ -32,6 +33,11 @@ const kernel = createEditorKernel(entries);
 const durability = watchDurability(kernel);
 // Before the engine starts, so its first record is heard.
 const engineReady = watchEngineReady(kernel);
+// With the engine on the main thread, the host answers `results.page`
+// (decisions 70 and 71). The responder reads from `latest`, so it's
+// registered here, before the editor isolate starts and asks, and once: the
+// engine attaches its handler when it loads, and requests wait for it.
+const held = modes.engine === 'main' ? [holdResponder(kernel, resultsPage)] : [];
 const locks = webLocks();
 // OPFS, where the page has it (decision 28). Output and part-written files
 // left by tabs that have closed or crashed go at once (decision 77).
@@ -82,11 +88,18 @@ function App() {
   // Each part keeps its own failure, so two failed parts both show.
   const onSurface = useCallback(
     (surface: HTMLElement) =>
-      startParts(kernel, modes, surface, mainThread, (part: RemoteName, e: unknown) => {
-        console.error(e);
-        const message = `The ${part} didn't start: ${e instanceof Error ? e.message : String(e)}`;
-        setFailures((f) => ({ ...f, [part]: message }));
-      }),
+      startParts(
+        kernel,
+        modes,
+        surface,
+        mainThread,
+        (part: RemoteName, e: unknown) => {
+          console.error(e);
+          const message = `The ${part} didn't start: ${e instanceof Error ? e.message : String(e)}`;
+          setFailures((f) => ({ ...f, [part]: message }));
+        },
+        held,
+      ),
     [],
   );
   return (

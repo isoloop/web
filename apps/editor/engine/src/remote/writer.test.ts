@@ -1,0 +1,95 @@
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import { fakeDirectory, fakeWriterPort } from './writer.fake.ts';
+import { writerClient, type WriterPort } from './writer.ts';
+
+const decoded = (bytes: Uint8Array | undefined): string => new TextDecoder().decode(bytes);
+
+describe('the writer worker (decision 80)', () => {
+  it('takes a real Worker as its port, as the shell passes one', () => {
+    expectTypeOf<Worker>().toExtend<WriterPort>();
+  });
+
+  it('writes the output to a file in its directory, and pages it back', async () => {
+    const dir = fakeDirectory();
+    const client = writerClient(fakeWriterPort(dir));
+    const store = await client.openOutput('f/1');
+    await store.append(['{"a":1}', '{"a":2}']);
+    await store.append(['{"a":3}']);
+    expect(store.total).toBe(3);
+    expect(store.full).toBe(false);
+    expect(decoded(dir.files.get('f%2F1.ndjson'))).toBe('{"a":1}\n{"a":2}\n{"a":3}\n');
+    expect(await store.page(1, 2)).toEqual({ lines: ['{"a":2}', '{"a":3}'], cut: [] });
+    await store.clear();
+    expect(store.total).toBe(0);
+    expect(decoded(dir.files.get('f%2F1.ndjson'))).toBe('');
+    await store.close();
+    expect(dir.files.has('f%2F1.ndjson')).toBe(false);
+  });
+
+  it('runs one call at a time, so two never hold a sync access handle at once', async () => {
+    const dir = fakeDirectory();
+    const store = await writerClient(fakeWriterPort(dir)).openOutput('f1');
+    await Promise.all([store.append(['1']), store.append(['2']), store.page(0, 1)]);
+    expect(dir.mostOpen).toBe(1);
+    expect(decoded(dir.files.get('f1.ndjson'))).toBe('1\n2\n');
+  });
+
+  it('gives back another tab’s hold as the DOMException it was (decision 30)', async () => {
+    const dir = fakeDirectory();
+    dir.refuse = () => new DOMException('taken', 'NoModificationAllowedError');
+    const error = await writerClient(fakeWriterPort(dir))
+      .openOutput('f1')
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(DOMException);
+    expect(error).toMatchObject({ name: 'NoModificationAllowedError', message: 'taken' });
+  });
+
+  it('gives back a full quota as QuotaExceededError (decision 78)', async () => {
+    const dir = fakeDirectory();
+    dir.room = 4;
+    const store = await writerClient(fakeWriterPort(dir)).openOutput('f1');
+    const error = await store.append(['{"a":1}']).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(DOMException);
+    expect(error).toMatchObject({ name: 'QuotaExceededError' });
+  });
+
+  it('keeps an error that isn’t a DOMException an Error', async () => {
+    const dir = fakeDirectory();
+    dir.refuse = () => new TypeError('odd');
+    const error = await writerClient(fakeWriterPort(dir))
+      .openOutput('f1')
+      .catch((e: unknown) => e);
+    expect(error).not.toBeInstanceOf(DOMException);
+    expect(error).toMatchObject({ name: 'TypeError', message: 'odd' });
+  });
+
+  it('keeps the output in memory on the main thread where the worker has no OPFS (decision 28)', async () => {
+    const port = fakeWriterPort(undefined);
+    const store = await writerClient(port).openOutput('f1');
+    port.terminate();
+    // No call reaches the ended worker: the store is in memory.
+    await store.append(['x', 'y']);
+    expect(await store.page(0, 2)).toEqual({ lines: ['x', 'y'], cut: [] });
+  });
+
+  it('fails every call, waiting or new, once the worker fails', async () => {
+    const port = fakeWriterPort(fakeDirectory());
+    const client = writerClient(port);
+    const store = await client.openOutput('f1');
+    port.fail('its script failed to load');
+    await expect(store.append(['x'])).rejects.toThrow('its script failed to load');
+    await expect(client.openOutput('f2')).rejects.toThrow('its script failed to load');
+  });
+
+  it('ends the worker once the calls sent are answered', async () => {
+    const port = fakeWriterPort(fakeDirectory());
+    const client = writerClient(port);
+    const store = await client.openOutput('f1');
+    const closing = store.close();
+    client.terminate();
+    expect(port.terminated).toBe(false);
+    await closing;
+    expect(port.terminated).toBe(true);
+    await expect(client.openOutput('f2')).rejects.toThrow('ended');
+  });
+});

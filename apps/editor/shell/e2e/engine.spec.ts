@@ -2,7 +2,8 @@
 // parsed, paged through `results.page`, and resumed from `parse.checkpoint`
 // after the engine crashes, once or twice in a row, with the checkpoint never
 // going back (decisions 27 and 45), and stopped with a message when another
-// tab holds the file it writes. The page has no file or crash controls yet
+// tab holds the file it writes, in its isolate and on the main thread, where
+// its output goes through the writer worker (decision 80). The page has no file or crash controls yet
 // (A6, A7), so the specs use the kernel the E2E build exposes.
 import type { Page } from '@playwright/test';
 import { ERRORS_PER_FILE } from 'editor-contracts';
@@ -365,8 +366,9 @@ async function holdOutputInAnotherTab(page: Page, id: string): Promise<Page> {
   return other;
 }
 
-async function openEditor(page: Page) {
-  await page.goto('./');
+/** Opens the editor, with the engine where `engine` says, and waits for it. */
+async function openEditor(page: Page, engine: 'isolate' | 'main' = 'isolate') {
+  await page.goto(`./?engine=${engine}`);
   await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
     'data-engine',
     'ready',
@@ -374,14 +376,49 @@ async function openEditor(page: Page) {
   return page.locator('[data-surface="editor"] [data-part="editor"]');
 }
 
-test('tells the editor when another tab holds the file the engine writes', async ({ page }) => {
-  const editor = await openEditor(page);
+// On the main thread the engine writes through its writer worker (decision
+// 80), which gets the same refusal and passes it back.
+for (const engine of ['isolate', 'main'] as const) {
+  test(`engine=${engine}: tells the editor when another tab holds the file the engine writes`, async ({
+    page,
+  }) => {
+    const editor = await openEditor(page, engine);
+    const id = await newId(page);
+    const other = await holdOutputInAnotherTab(page, id);
+    await openText(page, id, '{"a":1}\n{"a":2}\n');
+    await expect(editor.locator('output')).toHaveAttribute('data-blocked', 'open_elsewhere');
+    await expect(editor.getByRole('alert')).toContainText('open in another tab');
+    await other.close();
+  });
+}
+
+test('engine=main: writes the output to OPFS through the writer worker, and pages it from there', async ({
+  page,
+}) => {
+  const editor = await openEditor(page, 'main');
   const id = await newId(page);
-  const other = await holdOutputInAnotherTab(page, id);
-  await openText(page, id, '{"a":1}\n{"a":2}\n');
-  await expect(editor.locator('output')).toHaveAttribute('data-blocked', 'open_elsewhere');
-  await expect(editor.getByRole('alert')).toContainText('open in another tab');
-  await other.close();
+  const text = '{"a":1}\n{"a":2}\n{"a":3}\n';
+  await openText(page, id, text);
+  await expect(editor.locator('output')).toHaveText('ready, 3 lines parsed');
+  // The output file is in OPFS, as the engine's isolate writes it: the main
+  // thread has no sync access handle, so without the worker it'd be in memory.
+  const stored = await page.evaluate(
+    async (name) => {
+      const root = await navigator.storage.getDirectory();
+      const dir = await (await root.getDirectoryHandle('editor')).getDirectoryHandle('output');
+      return (await (await dir.getFileHandle(name)).getFile()).text();
+    },
+    `${encodeURIComponent(id)}.ndjson`,
+  );
+  expect(stored).toBe(text);
+  // The editor's isolate asks for pages, which the main-thread engine answers
+  // through the host's responder (decisions 70 and 71).
+  await expect(
+    editor.locator('[data-viewer="output"] .viewer-row[data-line="3"] .viewer-text'),
+  ).toHaveText('{"a":3}');
+  await expect(
+    editor.locator('[data-viewer="input"] .viewer-row[data-line="2"] .viewer-text'),
+  ).toHaveText('{"a":2}');
 });
 
 test('opens the next file while another tab holds the last one’s output', async ({ page }) => {

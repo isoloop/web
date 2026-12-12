@@ -3,8 +3,9 @@
 // shell's kernel both have `publish`, `subscribe`, `watch` and `request`, with
 // these signatures. `respond` answers a requestable topic (decision 71): in an
 // isolate it is built on `ctx.bus` subscribe and reply (`fromIsolateBus`); on
-// the main thread it waits for the kernel's own `kernel.respond`, and until
-// then answers nothing (`fromKernel`).
+// the main thread it is the kernel's own `kernel.respond` (isoloop ADR 0030),
+// or a slot the shell registered with it ahead of the part (`holdResponder`,
+// `fromKernel`).
 import type {
   OnView,
   RequestVia,
@@ -80,8 +81,30 @@ export type IsolateBus = Omit<EditorBus, 'respond'> & {
   reply(record: TypedRecord<unknown>, value: unknown): Promise<void>;
 };
 
-/** The calls of the shell's kernel that {@link fromKernel} uses. */
-export type KernelBus = Omit<EditorBus, 'respond'>;
+/** What `kernel.respond` hands a handler with the request's value. */
+export interface KernelRespondInfo {
+  id: string;
+  from: string;
+  via: RequestVia | undefined;
+  key: string | undefined;
+  signal: AbortSignal;
+}
+
+/** The calls of the shell's kernel that {@link fromKernel} and {@link holdResponder} use. */
+export type KernelBus = Omit<EditorBus, 'respond'> & {
+  respond<Out, RIn>(
+    topic: TopicRef<any, Out, RIn, any>,
+    handler: (value: Out, request: KernelRespondInfo) => RIn | Promise<RIn>,
+  ): () => void;
+};
+
+const infoOf = ({ id, from, via, key, signal }: KernelRespondInfo): RespondInfo => ({
+  id,
+  from,
+  ...(via === undefined ? {} : { via }),
+  ...(key === undefined ? {} : { key }),
+  signal,
+});
 
 /**
  * An isolate's `ctx.bus` as an {@link EditorBus}: `respond` subscribes from
@@ -122,18 +145,120 @@ export function fromIsolateBus(bus: IsolateBus, signal: AbortSignal): EditorBus 
   };
 }
 
+const asError = (e: unknown): Error => (e instanceof Error ? e : new Error(String(e)));
+
+/** A part's handler for a topic, as {@link EditorBus.respond} takes it. */
+type Handler = (value: any, info: RespondInfo) => unknown;
+
+/**
+ * A host responder registered before the part that answers it has loaded
+ * (decisions 70 and 71): `kernel.respond` is called once, at once, with a
+ * handler that forwards each request to the part's handler once it's
+ * attached. The part can then load, stop and start again without a second
+ * `kernel.respond`, which would throw `invalid` (ADR 0030, decision 2).
+ *
+ * Every forwarded request settles (ADR 0030, decision 6): a request that
+ * comes before the part attaches waits for it; one waiting when the part
+ * fails to load, or that comes after, rejects, until a handler is attached
+ * again; one whose `signal` aborts while it waits rejects.
+ */
+export interface HeldResponder {
+  /** The topic's name. */
+  readonly topic: string;
+  /**
+   * Answers requests with `handler` from now on, the waiting ones first.
+   * @returns Detaches it, if it's still the one attached. Requests it is
+   *   already answering still get their replies; new ones wait.
+   */
+  attach(handler: Handler): () => void;
+  /** The part didn't load: waiting requests reject with `error`, and new ones too, until `attach`. */
+  fail(error: unknown): void;
+  /** Calls the kernel's `off()`. */
+  off(): void;
+}
+
+/**
+ * Registers the host responder for `topic` on `kernel` now, before anything
+ * that requests it starts (ADR 0030, decision 10), and holds its requests
+ * for the part that answers them.
+ * @throws What `kernel.respond` throws.
+ */
+export function holdResponder(
+  kernel: Pick<KernelBus, 'respond'>,
+  topic: TopicRef<any, any, any, any>,
+): HeldResponder {
+  let handler: Handler | undefined;
+  let failure: { error: Error } | undefined;
+  /** Requests waiting for a handler, or for the part to fail. */
+  const waiting = new Set<{ go(h: Handler): void; stop(error: Error): void }>();
+
+  const forward = (value: unknown, request: KernelRespondInfo): Promise<unknown> => {
+    const info = infoOf(request);
+    if (handler) return Promise.resolve(handler(value, info));
+    if (failure) return Promise.reject(failure.error);
+    return new Promise<Handler>((resolve, reject) => {
+      const entry = {
+        go: (h: Handler) => {
+          done();
+          resolve(h);
+        },
+        stop: (error: Error) => {
+          done();
+          reject(error);
+        },
+      };
+      const aborted = (): void => entry.stop(asError(info.signal.reason));
+      const done = (): void => {
+        waiting.delete(entry);
+        info.signal.removeEventListener('abort', aborted);
+      };
+      if (info.signal.aborted) {
+        reject(asError(info.signal.reason));
+        return;
+      }
+      waiting.add(entry);
+      info.signal.addEventListener('abort', aborted, { once: true });
+    }).then((h) => h(value, info));
+  };
+
+  const off = kernel.respond(topic, forward);
+  return {
+    topic: topic.name,
+    attach(next) {
+      handler = next;
+      failure = undefined;
+      for (const entry of waiting) entry.go(next);
+      return () => {
+        if (handler === next) handler = undefined;
+      };
+    },
+    fail(error) {
+      if (handler) return;
+      failure = { error: asError(error) };
+      for (const entry of waiting) entry.stop(failure.error);
+    },
+    off,
+  };
+}
+
 /**
  * The shell's kernel as an {@link EditorBus}, for a remote on the main thread.
- * Its `respond` registers nothing yet: the kernel answers requests once it
- * has `kernel.respond` (isoloop ADR 0030), which the main-thread build wires
- * in (task A7). Until then a request for a main-thread engine gets no answer.
+ * Its `respond` attaches the handler to the held responder for the topic, if
+ * the shell registered one ({@link holdResponder}), and otherwise calls
+ * `kernel.respond`, which allows one host responder per topic.
+ * @param kernel The shell's kernel.
+ * @param held The responders the shell registered before the parts started.
  */
-export function fromKernel(kernel: KernelBus): EditorBus {
+export function fromKernel(kernel: KernelBus, held: readonly HeldResponder[] = []): EditorBus {
   return {
     publish: (topic, value, opts) => kernel.publish(topic, value, opts),
     subscribe: (topic, fn, opts) => kernel.subscribe(topic, fn, opts),
     request: (topic, value, opts) => kernel.request(topic, value, opts),
     watch: (topic, onView, opts) => kernel.watch(topic, onView, opts),
-    respond: () => () => {},
+    respond(topic, handler) {
+      const slot = held.find((h) => h.topic === topic.name);
+      if (slot) return slot.attach(handler);
+      return kernel.respond(topic, (value, request) => handler(value, infoOf(request)));
+    },
   };
 }

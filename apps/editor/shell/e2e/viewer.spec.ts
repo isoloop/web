@@ -3,8 +3,8 @@
 // in pages by `request` on `results.page`, and every reply stays under the
 // 256 KiB a record may be (decision 11), as the bus counts it. The viewer
 // asks only for what's near the view, never the whole file. The editor runs
-// in an isolate and on the main thread; the engine in an isolate (on the
-// main thread it can't answer pages yet: the shell README's "Not yet"). The
+// in an isolate and on the main thread; the engine in an isolate here
+// (engine.spec.ts and strict-mode.spec.ts page it on the main thread). The
 // page has no file controls yet (A6), so the spec publishes the file through
 // the kernel the E2E build exposes. Another file, as long or longer, and an
 // empty one each show their own lines, never the last file's (decision 85).

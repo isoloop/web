@@ -4,18 +4,23 @@
 // that can't start says why: on the main thread the load rejects; as an
 // isolate the kernel retries it and then marks it `failed`.
 import type { IsolateManifest, KernelEvents } from '@isoloop/host';
-import { fromKernel, type EditorBus, type KernelBus } from 'editor-contracts/bus';
+import {
+  fromKernel,
+  type EditorBus,
+  type HeldResponder,
+  type KernelBus,
+} from 'editor-contracts/bus';
 import { EDITOR_GRANTS, ENGINE_GRANTS } from 'editor-contracts/grants';
 import type { MainThreadRemotes } from './main-thread.ts';
 import { POOLS, type Modes } from './mode.ts';
 import type { RemoteName } from './remotes.ts';
+import { startWriter } from './writer.ts';
 
 export type Stop = () => void;
 
 /**
  * What the parts need of the kernel: spawning, its `failed` event, and the
- * bus calls a main-thread part gets, through `fromKernel` (its `respond`
- * answers nothing until the main-thread build wires `kernel.respond`, A7).
+ * bus calls a main-thread part gets, through `fromKernel`.
  */
 export type PartsKernel = KernelBus & {
   spawn(manifest: IsolateManifest): { stop(): Promise<void> };
@@ -48,11 +53,11 @@ async function loadOnMain(
 ): Promise<Mount> {
   const loaded = await remotes();
   if (part === 'engine') {
-    const { startEngine } = await loaded.load<{ startEngine: (bus: EditorBus) => Stop }>(
-      'engine',
-      'Engine',
-    );
-    return (_surface, bus) => startEngine(bus);
+    const { startEngine } = await loaded.load<{
+      startEngine: (bus: EditorBus, options: { writer: () => Worker }) => Stop;
+    }>('engine', 'Engine');
+    // Its output goes through the writer worker (decision 80).
+    return (_surface, bus) => startEngine(bus, { writer: startWriter });
   }
   const { mountEditor } = await loaded.load<{ mountEditor: Mount }>('editor', 'Editor');
   return mountEditor;
@@ -65,6 +70,11 @@ async function loadOnMain(
  * main-thread part that loads after the stop is never started. `onFail`
  * hears why a part didn't start, until the parts are stopped. Stopping twice
  * does nothing more.
+ *
+ * `held` are the host responders the shell registered for a main-thread
+ * engine before anything started (decisions 70 and 71): the engine's
+ * `respond` attaches to them, and if it doesn't load, their waiting requests
+ * fail at once rather than wait out their timeout.
  */
 export function startParts(
   kernel: PartsKernel,
@@ -72,10 +82,11 @@ export function startParts(
   surface: Element,
   remotes: () => Promise<MainThreadRemotes>,
   onFail: (part: RemoteName, error: unknown) => void,
+  held: readonly HeldResponder[] = [],
 ): Stop {
   let stopped = false;
   const stops: Stop[] = [];
-  const bus = fromKernel(kernel);
+  const bus = fromKernel(kernel, held);
   for (const part of PARTS) {
     const fail = (e: unknown): void => {
       if (!stopped) onFail(part, e);
@@ -101,7 +112,10 @@ export function startParts(
         .then((mount) => {
           if (!stopped) stops.push(mount(surface, bus));
         })
-        .catch(fail);
+        .catch((e: unknown) => {
+          if (part === 'engine') for (const h of held) h.fail(e);
+          fail(e);
+        });
     }
   }
   return () => {

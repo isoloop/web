@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { IsolateManifest, KernelEvents } from '@isoloop/host';
-import { parseProgress, resultsPage } from 'editor-contracts';
-import type { EditorBus } from 'editor-contracts/bus';
+import { fileKeep, parseProgress, resultsPage } from 'editor-contracts';
+import { holdResponder, type EditorBus } from 'editor-contracts/bus';
 import { EDITOR_GRANTS, ENGINE_GRANTS } from 'editor-contracts/grants';
 import { describe, expect, it, vi } from 'vitest';
 import type { MainThreadRemotes } from './main-thread.ts';
@@ -24,6 +24,8 @@ const hostLikeKernel = (opts: { failOnSpawn?: Failed; throwOnSpawn?: Error } = {
   /** Every stop asked for, including one for an unknown id. */
   const stopCalls: string[] = [];
   const listeners = new Set<(e: Failed) => void>();
+  /** The host responders registered, by topic. */
+  const responders = new Map<string, (value: never, request: never) => unknown>();
   const emit = (e: Failed): void => {
     for (const fn of listeners) fn(e);
   };
@@ -52,8 +54,12 @@ const hostLikeKernel = (opts: { failOnSpawn?: Failed; throwOnSpawn?: Error } = {
     subscribe: () => () => {},
     request: () => Promise.reject(new Error('nothing answers in this test')),
     watch: () => () => {},
+    respond: (topic, handler) => {
+      responders.set(topic.name, handler);
+      return () => responders.delete(topic.name);
+    },
   };
-  return { kernel, live, spawned, stopped, stopCalls, listeners, emit };
+  return { kernel, live, spawned, stopped, stopCalls, listeners, emit, responders };
 };
 
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in the parts only pass on
@@ -67,7 +73,12 @@ const noRemotes = (): Promise<MainThreadRemotes> =>
 
 /** Main-thread remotes whose load waits for `settle`, and records what each part started on. */
 const slowRemotes = () => {
-  const started: { part: RemoteName; bus: EditorBus; surface?: Element }[] = [];
+  const started: {
+    part: RemoteName;
+    bus: EditorBus;
+    surface?: Element;
+    options?: { writer?: unknown };
+  }[] = [];
   const stopped: RemoteName[] = [];
   const pending: (() => void)[] = [];
   const startOf =
@@ -77,8 +88,8 @@ const slowRemotes = () => {
     };
   const exposed: Record<string, unknown> = {
     'engine/Engine': {
-      startEngine: (bus: EditorBus) => {
-        started.push({ part: 'engine', bus });
+      startEngine: (bus: EditorBus, options: { writer?: unknown }) => {
+        started.push({ part: 'engine', bus, options });
         return startOf('engine');
       },
     },
@@ -220,7 +231,7 @@ describe('the parts on the main thread', () => {
       { part: 'engine', surface: undefined },
       { part: 'editor', surface },
     ]);
-    // Both get one bus over the kernel; its respond answers nothing yet (A7).
+    // Both get one bus over the kernel.
     const [engine, editor] = main.started;
     expect(engine?.bus).toBe(editor?.bus);
     await engine?.bus.publish(parseProgress, {
@@ -232,15 +243,69 @@ describe('the parts on the main thread', () => {
       reparsedBytes: 0,
     });
     expect(kernel.publish).toHaveBeenCalledOnce();
-    expect(() =>
-      engine?.bus.respond(resultsPage, () => ({
-        of: 'input' as const,
-        from: 0,
-        lines: [],
-        cut: [],
-        total: 0,
-      }))(),
-    ).not.toThrow();
+    // The engine gets a way to start its writer worker (decision 80).
+    expect(engine?.options?.writer).toBeTypeOf('function');
+  });
+
+  it('hand the engine’s respond to the responder the shell holds, and other topics to the kernel', async () => {
+    const { kernel, responders } = hostLikeKernel();
+    const held = holdResponder(kernel, resultsPage);
+    const main = slowRemotes();
+    startParts(kernel, ON_MAIN, surface, main.remotes, vi.fn(), [held]);
+    await main.settle();
+    const forward = responders.get(resultsPage.name);
+    const engine = main.started.find((s) => s.part === 'engine');
+    // The engine's handler goes to the held slot: no second kernel.respond.
+    const off = engine?.bus.respond(resultsPage, (value) => ({
+      of: value.of,
+      from: value.from,
+      lines: ['a'],
+      cut: [],
+      total: 1,
+    }));
+    expect(responders.get(resultsPage.name)).toBe(forward);
+    const signal = new AbortController().signal;
+    await expect(
+      Promise.resolve(
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fake keeps the kernel's handler untyped
+        (forward as (v: unknown, r: unknown) => unknown)(
+          { of: 'input', from: 0, count: 1 },
+          { id: 'r1', from: 'editor', via: undefined, key: undefined, signal },
+        ),
+      ),
+    ).resolves.toEqual({ of: 'input', from: 0, lines: ['a'], cut: [], total: 1 });
+    off?.();
+    // `file.keep` has no held slot, so it goes to the kernel.
+    const offKeep = engine?.bus.respond(fileKeep, () => ({ refused: 'no_opfs' as const }));
+    expect(responders.has(fileKeep.name)).toBe(true);
+    offKeep?.();
+    expect(responders.has(fileKeep.name)).toBe(false);
+    expect(responders.get(resultsPage.name)).toBe(forward);
+  });
+
+  it('fail the held responders’ waiting requests when the engine doesn’t load', async () => {
+    const { kernel, responders } = hostLikeKernel();
+    const held = holdResponder(kernel, resultsPage);
+    const forward = responders.get(resultsPage.name);
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fake keeps the kernel's handler untyped
+    const ask = forward as (v: unknown, r: unknown) => Promise<unknown>;
+    const signal = new AbortController().signal;
+    const waiting = ask(
+      { of: 'input', from: 0, count: 1 },
+      { id: 'r1', from: 'editor', via: undefined, key: undefined, signal },
+    );
+    const unreachable = new Error('remote "engine" unreachable');
+    const onFail = vi.fn();
+    startParts(
+      kernel,
+      { editor: 'isolate', engine: 'main' },
+      surface,
+      async () => ({ load: () => Promise.reject(unreachable) }),
+      onFail,
+      [held],
+    );
+    await expect(waiting).rejects.toBe(unreachable);
+    expect(onFail).toHaveBeenCalledWith('engine', unreachable);
   });
 
   it('say which part didn’t load, so the shell can say why', async () => {

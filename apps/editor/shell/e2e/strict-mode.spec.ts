@@ -3,9 +3,10 @@
 // mounts, unmounts and mounts again, so each part in an isolate is spawned,
 // stopped and spawned again at once under the same id (isoloop/isoloop#648).
 // In every mode pair the status bar and the editor both hear the engine's
-// progress, for a file opened after the remount too. The first input and
-// output pages are checked only where the engine runs in an isolate, since
-// `?engine=main` can't answer page requests until A7.
+// progress, for a file opened after the remount too, and the editor reads
+// the first input and output pages. With `?engine=main` the host's responder
+// for `results.page` is registered once, at the module's start, and the
+// engine started again after the remount answers through it.
 import { MF_CHANNEL } from '../src/mf-channel.ts';
 import { PORTS } from '../src/remotes.ts';
 import { expect, test } from './fixtures.ts';
@@ -79,16 +80,14 @@ for (const modes of MODES) {
       await expect(editor.locator('output')).toHaveText(`ready, ${LINES} lines parsed`);
       // The viewers' page reads end before the next load: WebKit logs an error
       // for a page that goes while its worker still reads a `File`.
-      if (modes.engine === 'isolate') {
-        for (const list of ['input', 'output']) {
-          // oxlint-disable-next-line eslint/no-await-in-loop -- one list after another
-          await expect(
-            editor.locator(`[data-viewer="${list}"] .viewer-row[data-line="1"]`),
-          ).toContainText('"i":0');
-        }
-        // oxlint-disable-next-line eslint/no-await-in-loop -- one load after another
-        await expect(editor.locator('.viewer-row[data-pending]')).toHaveCount(0);
+      for (const list of ['input', 'output']) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- one list after another
+        await expect(
+          editor.locator(`[data-viewer="${list}"] .viewer-row[data-line="1"]`),
+        ).toContainText('"i":0');
       }
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one load after another
+      await expect(editor.locator('.viewer-row[data-pending]')).toHaveCount(0);
       // oxlint-disable-next-line eslint/no-await-in-loop -- one load after another
       await expect(status.locator('[data-failure]')).toHaveCount(0);
     }
