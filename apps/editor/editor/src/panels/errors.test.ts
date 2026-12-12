@@ -7,6 +7,8 @@ import {
   missedNote,
   missingFirst,
   NO_ERRORS,
+  parseDone,
+  saysNone,
   SHOWN_ERRORS,
   shownErrors,
   type ErrorList,
@@ -98,6 +100,14 @@ describe('the error list (decision 81)', () => {
   });
 });
 
+/** Shown errors on lines 1 to `n`. */
+const shownOf = (n: number): readonly LineError[] =>
+  range(1, n).map((line) => ({ line, reason: 'invalid_json' }));
+const list98 = shownOf(98);
+const list100 = shownOf(100);
+const list60 = shownOf(60);
+const list61 = shownOf(61);
+
 describe('the note that the list is missing errors', () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -124,10 +134,10 @@ describe('the note that the list is missing errors', () => {
     const shown: boolean[] = [];
     const note = missedNote(MISSED_AFTER_MS, (missed) => shown.push(missed));
     // The progress record that says the parse is done comes first, with 98 of 100 errors…
-    note.update(missingFirst(98, 100, true));
+    note.update(missingFirst(98, 100, true), 'a', list98);
     vi.advanceTimersByTime(MISSED_AFTER_MS - 1);
     // …and the last two come just after it.
-    note.update(missingFirst(100, 100, true));
+    note.update(missingFirst(100, 100, true), 'a', list100);
     vi.advanceTimersByTime(MISSED_AFTER_MS * 10);
     expect(shown).not.toContain(true);
   });
@@ -138,16 +148,59 @@ describe('the note that the list is missing errors', () => {
     const note = missedNote(MISSED_AFTER_MS, (on) => {
       missed = on;
     });
-    note.update(missingFirst(60, 5_000, true));
+    note.update(missingFirst(60, 5_000, true), 'a', list60);
     vi.advanceTimersByTime(MISSED_AFTER_MS - 1);
     expect(missed).toBe(false);
     vi.advanceTimersByTime(1);
     expect(missed).toBe(true);
     // An error that comes later hides it while the wait starts again.
-    note.update(missingFirst(61, 5_000, true));
+    note.update(missingFirst(61, 5_000, true), 'a', list61);
     expect(missed).toBe(false);
     note.stop();
     vi.advanceTimersByTime(MISSED_AFTER_MS);
     expect(missed).toBe(false);
+  });
+
+  it('keeps waiting, and keeps the note, through progress and stats for the same file', () => {
+    vi.useFakeTimers();
+    let missed = false;
+    const note = missedNote(MISSED_AFTER_MS, (on) => {
+      missed = on;
+    });
+    note.update(true, 'a', list60);
+    vi.advanceTimersByTime(MISSED_AFTER_MS - 1);
+    // A progress or stats record for the same file, as a new query after the parse sends:
+    // nothing that counts changed, so the wait goes on…
+    note.update(true, 'a', list60);
+    vi.advanceTimersByTime(1);
+    expect(missed).toBe(true);
+    // …and a note shown stays.
+    note.update(true, 'a', list60);
+    expect(missed).toBe(true);
+    // Another file starts again.
+    note.update(true, 'b', list60);
+    expect(missed).toBe(false);
+    note.stop();
+  });
+
+  it('counts a parse as done only at the file’s end, and not once it stopped', () => {
+    expect(parseDone(undefined)).toBe(false);
+    expect(parseDone({ bytes: 10 })).toBe(false);
+    expect(parseDone({ size: 100, bytes: 99 })).toBe(false);
+    expect(parseDone({ size: 100, bytes: 100 })).toBe(true);
+    // A stop keeps the progress it had: at the file's end it still isn't done,
+    // so a short list then shows no note.
+    const blocked = { size: 100, bytes: 100, blocked: 'failed' };
+    expect(parseDone(blocked)).toBe(false);
+    expect(missingFirst(2, 50, parseDone(blocked))).toBe(false);
+  });
+
+  it('says "No errors" only while the summary counts none', () => {
+    expect(saysNone(0, undefined, false)).toBe(true);
+    expect(saysNone(0, 0, false)).toBe(true);
+    // Errors counted, none listed yet: an empty list, then the note.
+    expect(saysNone(0, 50, false)).toBe(false);
+    expect(saysNone(0, 50, true)).toBe(false);
+    expect(saysNone(3, 3, false)).toBe(false);
   });
 });
