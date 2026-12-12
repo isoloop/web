@@ -115,22 +115,50 @@ export const missingFirst = (shown: number, total: number | undefined, done: boo
   done && total !== undefined && shown < Math.min(total, SHOWN_ERRORS);
 
 /**
+ * Whether the list says "No errors": it's empty, the summary counts none
+ * (or has no count yet), and it doesn't say it's missing some. A list still
+ * short of the errors the summary counts stays empty until the note.
+ */
+export const saysNone = (shown: number, total: number | undefined, missed: boolean): boolean =>
+  shown === 0 && !total && !missed;
+
+/**
+ * Whether the parse has reached the file's end: the progress record's bytes
+ * reach its size, and the parse didn't stop on an error (`blocked`), which
+ * keeps the progress it had.
+ */
+export const parseDone = (
+  progress: { size?: number; bytes: number; blocked?: string } | undefined,
+): boolean =>
+  progress?.size !== undefined && progress.bytes >= progress.size && progress.blocked === undefined;
+
+/**
  * Says the list is missing errors only once it has been short of them for
- * `ms` with nothing changing: errors that come just after the progress
- * record that says the parse is done never show the note.
+ * `ms` with no new error and no other file: errors that come just after the
+ * progress record that says the parse is done never show the note. Progress
+ * and stats for the same file, such as a new query's after the parse, don't
+ * start the wait again, nor hide a note shown.
  * @param ms How long the list must stay short.
  * @param show Gets whether to show the note.
- * @returns `update`, called with `missingFirst`'s answer each time the
- * progress, stats or errors change, and `stop`.
+ * @returns `update`, called with `missingFirst`'s answer, the open file's id
+ * and its shown errors each time the progress, stats or errors change, and
+ * `stop`.
  */
 export function missedNote(
   ms: number,
   show: (missed: boolean) => void,
-): { update: (short: boolean) => void; stop: () => void } {
+): {
+  update: (short: boolean, id: string | undefined, shown: readonly LineError[]) => void;
+  stop: () => void;
+} {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let last: { short: boolean; id: string | undefined; shown: readonly LineError[] } | undefined;
   const stop = (): void => clearTimeout(timer);
   return {
-    update: (short) => {
+    update: (short, id, shown) => {
+      // Nothing that counts as a change: the wait goes on, or the note stays.
+      if (last && last.short === short && last.id === id && last.shown === shown) return;
+      last = { short, id, shown };
       stop();
       show(false);
       if (short) timer = setTimeout(() => show(true), ms);

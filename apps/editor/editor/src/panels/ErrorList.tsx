@@ -5,7 +5,7 @@
 // those first lines says so (`missed`, from errors.ts), rather than "No
 // errors" or "The first".
 import type { LineError } from 'editor-contracts';
-import { SHOWN_ERRORS } from './errors.ts';
+import { saysNone, SHOWN_ERRORS } from './errors.ts';
 
 /** What the list says, for the maintainer's review in one place. */
 export const ERROR_TEXT = {
@@ -41,7 +41,7 @@ export function ErrorList({ errors, total, missed }: ErrorListProps) {
       <h3>{ERROR_TEXT.title}</h3>
       {missed && <p class="panel-note">{ERROR_TEXT.missed}</p>}
       {errors.length === 0 ? (
-        !missed && <p>{ERROR_TEXT.none}</p>
+        saysNone(0, total, missed) && <p>{ERROR_TEXT.none}</p>
       ) : (
         <ol class="panel-errors">
           {errors.map((error) => (
