@@ -15,6 +15,7 @@ import {
   missedNote,
   missingFirst,
   NO_ERRORS,
+  parseDone,
   shownErrors,
 } from '../panels/errors.ts';
 import { ErrorList } from '../panels/ErrorList.tsx';
@@ -53,18 +54,14 @@ export function Editor({ where, useProgress, useRequestPage, useStats, useErrors
   const [errors, setErrors] = useState(NO_ERRORS);
   useErrors(useCallback((error: LineError) => setErrors((list) => addError(list, error)), []));
   useEffect(() => setErrors((list) => addProgress(list, progress?.id)), [progress]);
-  const shown = shownErrors(errors);
+  const shown = useMemo(() => shownErrors(errors), [errors]);
   // The parse reached the file's end: a list short of its first errors then is missing some.
-  const done =
-    progress?.size !== undefined &&
-    progress.bytes >= progress.size &&
-    progress.blocked === undefined;
-  const short = missingFirst(shown.length, stats?.errors, done);
+  const short = missingFirst(shown.length, stats?.errors, parseDone(progress));
   const [missed, setMissed] = useState(false);
   const note = useMemo(() => missedNote(MISSED_AFTER_MS, setMissed), []);
   useEffect(() => note.stop, [note]);
-  // Any change starts the wait again: errors just after the last progress record show no note.
-  useEffect(() => note.update(short), [note, short, errors, stats, progress]);
+  // A new error or another file starts the wait again (missedNote).
+  useEffect(() => note.update(short, progress?.id, shown), [note, short, progress?.id, shown]);
   return (
     <section class="editor" data-part="editor" data-where={where}>
       <h2>Editor</h2>
