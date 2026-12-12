@@ -144,7 +144,7 @@ test('parses an opened file and answers page requests from it and its output', a
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
     const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
       kernel: Kernel;
-      topics: Record<string, unknown>;
+      topics: Record<string, unknown> & { newPlanId: () => string };
     };
     const input = await kernel.request(topics['resultsPage'], { of: 'input', from: 999, count: 2 });
     // With no plan the output is every record as it is, written to OPFS in a worker.
@@ -155,7 +155,7 @@ test('parses an opened file and answers page requests from it and its output', a
     });
     await kernel.publish(
       topics['query'],
-      { groupBy: ['service'], aggregate: { count: { fn: 'count' } } },
+      { groupBy: ['service'], aggregate: { count: { fn: 'count' } }, planId: topics.newPlanId() },
       { key: String(topics['CURRENT']) },
     );
     for (;;) {
