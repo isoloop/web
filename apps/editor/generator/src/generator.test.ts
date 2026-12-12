@@ -2,6 +2,7 @@ import { MEMORY_MAX_BYTES } from 'editor-contracts';
 import { describe, expect, it } from 'vitest';
 import {
   bytesOf,
+  finishLock,
   fitsInMemory,
   generatedName,
   inMemory,
@@ -252,10 +253,35 @@ describe('openHeld', () => {
   });
 });
 
-/** A staging directory in memory; `failAt` makes the write of that many bytes throw. */
-function fakeStaging(failAt?: number) {
-  const files = new Map<string, number>();
-  const log: string[] = [];
+/** One lock at a time, by name, as Web Locks in exclusive mode. */
+function fakeExclusive() {
+  const tails = new Map<string, Promise<unknown>>();
+  const names: string[] = [];
+  const exclusive = async <T>(name: string, fn: () => Promise<T>): Promise<T> => {
+    names.push(name);
+    const before = tails.get(name) ?? Promise.resolve();
+    const run = before.then(fn, fn);
+    tails.set(
+      name,
+      run.catch(() => {}),
+    );
+    return run;
+  };
+  return { exclusive, names };
+}
+
+/**
+ * A staging directory in memory, shared between the tabs that use it;
+ * `failAt` makes the write of that many bytes throw, `checked` runs after
+ * each `has`, before its answer.
+ */
+function fakeStaging(
+  failAt?: number,
+  shared: { files: Map<string, number>; log: string[] } = { files: new Map(), log: [] },
+  checked: () => Promise<void> = async () => {},
+  exclusive = fakeExclusive().exclusive,
+) {
+  const { files, log } = shared;
   const dir: StagingDirectory = {
     async open(name) {
       files.set(name, 0);
@@ -272,7 +298,11 @@ function fakeStaging(failAt?: number) {
         close: () => {},
       };
     },
-    has: async (name) => files.has(name),
+    async has(name) {
+      const there = files.has(name);
+      await checked();
+      return there;
+    },
     async remove(name) {
       log.push(`remove ${name}`);
       files.delete(name);
@@ -282,6 +312,7 @@ function fakeStaging(failAt?: number) {
       files.set(to, files.get(from) ?? 0);
       files.delete(from);
     },
+    exclusive,
   };
   return { dir, files, log };
 }
@@ -314,5 +345,40 @@ describe('writeStaged', () => {
     expect([...files.keys()]).toEqual(['logs-1mib-seed1.ndjson']);
     expect(log.at(-1)).toBe('remove part-abc-logs-1mib-seed1.ndjson');
     expect(log.filter((l) => l.startsWith('rename'))).toHaveLength(1);
+  });
+  it('checks and renames under the finish lock of its final name', async () => {
+    const { exclusive, names } = fakeExclusive();
+    const { dir } = fakeStaging(undefined, undefined, undefined, exclusive);
+    await writeStaged(dir, config);
+    expect(names).toEqual([finishLock('logs-1mib-seed1.ndjson')]);
+    expect(finishLock('logs-1mib-seed1.ndjson')).toBe('editor-generate:logs-1mib-seed1.ndjson');
+  });
+
+  it('never replaces the file another tab renamed between its check and its rename', async () => {
+    // Two tabs finish the same file at once: each checks, and both checks
+    // are done before either answers. Under one lock, the second checks
+    // after the first has renamed.
+    const shared = { files: new Map<string, number>(), log: [] as string[] };
+    const { exclusive } = fakeExclusive();
+    let checks = 0;
+    let bothChecked!: () => void;
+    const barrier = new Promise<void>((resolve) => {
+      bothChecked = resolve;
+    });
+    const checked = async (): Promise<void> => {
+      checks += 1;
+      if (checks === 2) bothChecked();
+      // Waits for a second check, or for a moment when none comes.
+      await Promise.race([barrier, new Promise((resolve) => setTimeout(resolve, 50))]);
+    };
+    const a = fakeStaging(undefined, shared, checked, exclusive);
+    const b = fakeStaging(undefined, shared, checked, exclusive);
+    await Promise.all([
+      writeStaged(a.dir, { ...config, id: 'one' }),
+      writeStaged(b.dir, { ...config, id: 'two' }),
+    ]);
+    expect(shared.log.filter((l) => l.startsWith('rename'))).toHaveLength(1);
+    expect(shared.log.filter((l) => l.startsWith('remove'))).toHaveLength(1);
+    expect([...shared.files.keys()]).toEqual(['logs-1mib-seed1.ndjson']);
   });
 });
