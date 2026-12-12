@@ -10,8 +10,8 @@ export const QUERY_CSS = `
   font-size: 13px;
 }
 .query input[aria-invalid='true'] { outline: 1px solid var(--ui-bad, #b00020); }
-.query-error { margin-block: var(--ui-space-1, 4px) 0; font-size: var(--ui-text-s, 0.875rem); }
-.query-text { white-space: pre; }
+.query-error { margin-block: var(--ui-space-1, 4px) 0; font-size: var(--ui-text-s, 0.875rem); overflow-wrap: anywhere; }
+.query-text { white-space: pre-wrap; }
 .query-mark { text-decoration: underline wavy var(--ui-bad, #b00020); }
-.query-mark[data-at-end] { border-bottom: 2px solid var(--ui-bad, #b00020); text-decoration: none; }
+.query-mark[data-at-end] { display: inline-block; border-bottom: 2px solid var(--ui-bad, #b00020); text-decoration: none; }
 `;

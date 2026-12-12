@@ -43,10 +43,12 @@ export function QueryBox({ publish }: { publish: PublishQuery }) {
   const publisher = useMemo(
     () =>
       queryPublisher(PUBLISH_AFTER_MS, (value) => {
-        setPlanId(value.planId);
         const sent = publish(value);
         sent.then(
-          () => setFailed(false),
+          () => {
+            setPlanId(value.planId);
+            setFailed(false);
+          },
           () => setFailed(true),
         );
         return sent;

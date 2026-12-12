@@ -19,6 +19,21 @@ const ready = async (page: Page, editor: string): Promise<void> => {
 const box = (page: Page) => page.locator('[data-query]');
 const field = (page: Page) => page.getByRole('textbox', { name: 'Query' });
 
+// How far the page scrolls sideways, and where each viewer ends.
+const widths = async (page: Page) => {
+  const right = (viewer: string): Promise<number> =>
+    page
+      .locator(`[data-viewer="${viewer}"] .viewer-port`)
+      .evaluate((el) => el.getBoundingClientRect().right);
+  return {
+    overflow: await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    ),
+    input: await right('input'),
+    output: await right('output'),
+  };
+};
+
 for (const editor of ['isolate', 'main'] as const) {
   test(`editor=${editor}: a typed query changes the output`, async ({ page }) => {
     test.setTimeout(120_000);
@@ -84,4 +99,65 @@ for (const editor of ['isolate', 'main'] as const) {
       '{"n":2999999}',
     );
   });
+
+  test(`editor=${editor}: a long invalid query leaves the page's width as it is`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 800, height: 720 });
+    await ready(page, editor);
+    await openMade(page, 'short', 2_000);
+    await outputDone(page, 2_000);
+    const before = await widths(page);
+    expect(before.overflow).toBeLessThanOrEqual(0);
+
+    // Two errors of 150 characters or more: words with a bare one at the end,
+    // and one value with no spaces, which the message quotes back.
+    const words = `${'level=error service=api '.repeat(20).slice(0, 147)} oops`;
+    const unbroken = `level=${'x'.repeat(200)},y`;
+    for (const text of [words, unbroken]) {
+      // oxlint-disable-next-line no-await-in-loop
+      await field(page).fill(text);
+      // oxlint-disable-next-line no-await-in-loop
+      await expect(box(page).locator('.query-text')).toHaveText(text);
+      // oxlint-disable-next-line no-await-in-loop
+      const after = await widths(page);
+      expect(after.overflow).toBeLessThanOrEqual(0);
+      expect(after.input).toBeCloseTo(before.input, 0);
+      expect(after.output).toBeCloseTo(before.output, 0);
+    }
+  });
 }
+
+// Only on the main thread: the editor publishes there through the shell's
+// kernel, where the spec can refuse it. An isolate's publish has no such hook.
+test('editor=main: a refused publish is marked, and its plan is not named', async ({ page }) => {
+  test.setTimeout(120_000);
+  await ready(page, 'main');
+  await field(page).pressSequentially('n=5');
+  await expect(box(page)).toHaveAttribute('data-plan', /.+/);
+  await expect(box(page)).not.toHaveAttribute('data-publish-failed');
+  const accepted = (await box(page).getAttribute('data-plan')) ?? '';
+
+  // From here on the bus refuses `query`; every other topic goes through.
+  await page.evaluate(() => {
+    type Publish = (topic: { name: string }, value: unknown, opts?: unknown) => Promise<void>;
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
+    const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
+      kernel: { publish: Publish };
+      topics: { query: { name: string } };
+    };
+    const real = kernel.publish.bind(kernel);
+    kernel.publish = (topic, value, opts) => {
+      if (topic.name !== topics.query.name) return real(topic, value, opts);
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what the query box publishes
+      Reflect.set(globalThis, 'refusedPlan', (value as { planId: string }).planId);
+      return Promise.reject(new Error('bus_unavailable'));
+    };
+  });
+  await field(page).fill('n=6');
+  await expect(box(page)).toHaveAttribute('data-publish-failed', '');
+  const refused = await page.evaluate(() => String(Reflect.get(globalThis, 'refusedPlan')));
+  expect(refused).not.toBe(accepted);
+  await expect(box(page)).toHaveAttribute('data-plan', accepted);
+});
