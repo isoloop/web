@@ -1,0 +1,86 @@
+// The summary panel (M9 A5b): the counts on `parse.stats`, read with a
+// watch, so it skips the values it can't keep up with and shows the newest.
+// Each map keeps at most 256 keys of at most 64 UTF-16 code units; a count
+// for any other key goes to the map's `other` count, which the panel shows
+// (decision 72).
+import type { Stats } from 'editor-contracts';
+
+/** Keys shown per map, the largest counts first. */
+export const SUMMARY_KEYS = 10;
+
+/** What the panel says, for the maintainer's review in one place. */
+export const SUMMARY_TEXT = {
+  title: 'Summary',
+  none: 'No counts yet',
+  records: 'Records',
+  errors: 'Errors',
+  blank: 'Blank lines',
+  maps: { byLevel: 'Levels', byService: 'Services', fields: 'Fields' },
+  more: (n: number) => `and ${n.toLocaleString('en')} more`,
+  other: 'Other',
+  otherNote:
+    'Other counts the keys past the first 256 in a list, and keys longer than 64 characters.',
+} as const;
+
+const MAPS = ['byLevel', 'byService', 'fields'] as const;
+const n = (count: number): string => count.toLocaleString('en');
+
+export function Summary({ stats }: { stats: Stats | undefined }) {
+  if (!stats)
+    return (
+      <section class="panel" data-panel="summary">
+        <h3>{SUMMARY_TEXT.title}</h3>
+        <p>{SUMMARY_TEXT.none}</p>
+      </section>
+    );
+  const anyOther = MAPS.some((map) => stats.other[map] > 0);
+  return (
+    <section
+      class="panel"
+      data-panel="summary"
+      data-records={stats.records}
+      data-errors={stats.errors}
+      data-blank={stats.blank}
+      data-other-levels={stats.other.byLevel}
+      data-other-services={stats.other.byService}
+      data-other-fields={stats.other.fields}
+    >
+      <h3>{SUMMARY_TEXT.title}</h3>
+      <dl class="panel-counts">
+        <dt>{SUMMARY_TEXT.records}</dt>
+        <dd>{n(stats.records)}</dd>
+        <dt>{SUMMARY_TEXT.errors}</dt>
+        <dd>{n(stats.errors)}</dd>
+        <dt>{SUMMARY_TEXT.blank}</dt>
+        <dd>{n(stats.blank)}</dd>
+      </dl>
+      {MAPS.map((map) => {
+        const entries = Object.entries(stats[map]).toSorted(
+          ([a, x], [b, y]) => y - x || (a < b ? -1 : a > b ? 1 : 0),
+        );
+        const other = stats.other[map];
+        return (
+          <div class="panel-map" key={map} data-map={map} data-keys={entries.length}>
+            <h4>{SUMMARY_TEXT.maps[map]}</h4>
+            <ul>
+              {entries.slice(0, SUMMARY_KEYS).map(([key, count]) => (
+                <li key={key}>
+                  <code>{key}</code> {n(count)}
+                </li>
+              ))}
+              {entries.length > SUMMARY_KEYS && (
+                <li data-more>{SUMMARY_TEXT.more(entries.length - SUMMARY_KEYS)}</li>
+              )}
+              {other > 0 && (
+                <li data-other>
+                  {SUMMARY_TEXT.other} {n(other)}
+                </li>
+              )}
+            </ul>
+          </div>
+        );
+      })}
+      {anyOther && <p class="panel-note">{SUMMARY_TEXT.otherNote}</p>}
+    </section>
+  );
+}

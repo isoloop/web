@@ -120,8 +120,25 @@ export const plan = z.object({
   aggregate: z.record(z.string(), z.object({ fn: z.literal('count') })).exactOptional(),
 });
 
-/** The current plan, from the query box, under {@link CURRENT}: compaction keeps only the newest. */
-export const query = topic('query.v1', { schema: plan, retention: { kind: 'compacted' } });
+const planId = z.string().min(1);
+
+/**
+ * A fresh id for a plan on `query` (decision 88): the query box gives each
+ * plan it publishes its own, and the engine copies it onto `parse.progress`,
+ * so the output viewer can tell a late record of the last plan from one of
+ * the new plan.
+ */
+export const newPlanId = (): string => crypto.randomUUID();
+
+/**
+ * The current plan, from the query box, under {@link CURRENT}: compaction
+ * keeps only the newest. `planId` is fresh for each plan published
+ * ({@link newPlanId}); the engine runs the plan without it.
+ */
+export const query = topic('query.v1', {
+  schema: plan.extend({ planId }),
+  retention: { kind: 'compacted' },
+});
 
 /**
  * The engine's `ParseProgress`, keyless, the last one only. Watched: readers
@@ -131,13 +148,22 @@ export const query = topic('query.v1', { schema: plan, retention: { kind: 'compa
  * changes. `size` is the file's size in bytes, as the engine reads it
  * (decision 86): the viewer sizes its scroll range by it. The record an
  * engine publishes at start, before any file, has neither.
+ *
+ * `outputLines` is the current plan's output line count, and `outputBytes`
+ * the input bytes that output is made from so far; both start again at 0
+ * with a new plan. `planId` is the plan's, from `query`, once one is
+ * published (decision 88): the output viewer keeps its pages while the id
+ * and the plan stay the same, and starts again when either changes.
  */
 export const parseProgress = topic('parse.progress.v1', {
   schema: z.object({
     id: fileId.exactOptional(),
     size: count.exactOptional(),
+    planId: planId.exactOptional(),
     bytes: count,
     lines: count,
+    outputBytes: count,
+    outputLines: count,
     ms: z.number().nonnegative(),
     reparsedBytes: count,
     blocked: z.enum(['open_elsewhere']).exactOptional(),
@@ -197,6 +223,9 @@ export const parseStats = topic('parse.stats.v1', {
   retention: { kind: 'last-n', n: 1 },
 });
 
+/** A `parse.stats` record's value: the engine's `ParseStats`. */
+export type Stats = OutputOf<typeof parseStats>;
+
 /**
  * Lines that aren't records, read with `subscribe` so none is skipped. At
  * least once: an engine that crashes while it sends a batch of errors sends
@@ -209,6 +238,9 @@ export const parseErrors = topic('parse.errors.v1', {
   }),
   retention: { kind: 'last-n', n: 1_000 },
 });
+
+/** A `parse.errors` record's value: the engine's `ParseError`. */
+export type LineError = OutputOf<typeof parseErrors>;
 
 /** Where the parse got to, under {@link CURRENT}; a restarted engine resumes from it (decision 27). */
 export const parseCheckpoint = topic('parse.checkpoint.v1', {

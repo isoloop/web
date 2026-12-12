@@ -86,7 +86,17 @@ export interface StartOptions {
   estimate?: () => Promise<{ quota?: number; usage?: number }>;
 }
 
-const EMPTY_PROGRESS: Progress = { bytes: 0, lines: 0, ms: 0, reparsedBytes: 0 };
+const EMPTY_PROGRESS: Progress = {
+  bytes: 0,
+  lines: 0,
+  outputBytes: 0,
+  outputLines: 0,
+  ms: 0,
+  reparsedBytes: 0,
+};
+
+/** A page asked for past any output's end: it carries the output's total and no lines. */
+const PAST_END = Number.MAX_SAFE_INTEGER;
 
 /**
  * Whether opening a file failed because another tab holds it (decision 30):
@@ -224,6 +234,16 @@ export async function readOpenedFile(opened: Opened): Promise<Blob> {
 
 const emptyPage = ({ of, from }: PageRequest): Page => ({ of, from, lines: [], cut: [], total: 0 });
 
+/** A step with what the wiring adds to its progress: the output's line count and the plan's id. */
+type Stamped = ParseStep & { outputLines: number; planId: string | undefined };
+
+/** A step's progress as `parse.progress` carries it, before the file's id and size. */
+const progressOf = ({ progress, outputLines, planId }: Stamped): Progress => ({
+  ...progress,
+  outputLines,
+  ...(planId === undefined ? {} : { planId }),
+});
+
 /**
  * Starts the engine on a bus.
  * @param bus The shell's kernel on the main thread, or `ctx.bus` in an isolate.
@@ -275,6 +295,12 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
    * carry it next to `id`, so the viewer sizes its scroll range by bytes.
    */
   let openSize: number | undefined;
+  /**
+   * The id of the plan the engine runs, from `query` (decision 88): set in
+   * the same engine call as the plan, so a step is stamped with the plan it
+   * was made under, never one that arrived since.
+   */
+  let planId: string | undefined;
   const withId = (progress: Progress): Progress =>
     openId === undefined
       ? progress
@@ -303,7 +329,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
    * batches reports those errors again after the restart. Once the engine
    * stops, or another file opens, the rest goes unsent.
    */
-  const flush = async (step: ParseStep, current: () => boolean): Promise<void> => {
+  const flush = async (step: Stamped, current: () => boolean): Promise<void> => {
     lastFlush = performance.now();
     const errors = held;
     held = [];
@@ -317,7 +343,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     }
     await Promise.all([
       ...publish(errors.slice(from)),
-      bus.publish(parseProgress, (shown = withId(step.progress))),
+      bus.publish(parseProgress, (shown = withId(progressOf(step)))),
       bus.publish(parseStats, step.stats),
       ...(viewed || step.done
         ? [bus.publish(parseCheckpoint, step.checkpoint, { key: CURRENT })]
@@ -350,7 +376,13 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
       while (canParse()) {
         // This slice sees every plan applied so far.
         again = false;
-        const step = await run(() => engine.parse());
+        const step = await run(async (): Promise<Stamped> => {
+          const made = await engine.parse();
+          // The output's line count, read in the same call as the step, so
+          // the pair matches: a page past the end carries the total alone.
+          const { total } = await engine.page({ of: 'output', from: PAST_END, count: 1 });
+          return { ...made, outputLines: total, planId };
+        });
         if (!current()) return;
         at = step.checkpoint;
         held.push(...step.errors);
@@ -573,8 +605,11 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     bus.subscribe(
       query,
       (record) => {
-        const plan: QueryPlan = record.value;
-        void run(() => engine.query(plan))
+        const { planId: id, ...plan }: QueryPlan & { planId: string } = record.value;
+        void run(() => {
+          engine.query(plan);
+          planId = id;
+        })
           .then(parseAgain)
           .catch((e: unknown) => console.error('The engine refused a plan:', e));
       },

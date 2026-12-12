@@ -32,7 +32,7 @@ import {
   SMALL_STATS,
   SMALL_TEXT,
 } from './fixtures/small.ts';
-import type { QueryPlan } from './plan.ts';
+import { isJsonObject, matches, type QueryPlan } from './plan.ts';
 
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- our own file, written by write-expected.ts
 const expected = expectedJson as Expected;
@@ -510,6 +510,76 @@ export function describeEngineConformance(
           expect(run.steps).toBeGreaterThan(1);
           expect(median(run.durations)).toBeLessThanOrEqual(MAX_SLICE_MS + 5);
           expect(Math.max(...run.durations)).toBeLessThan(250);
+        });
+
+        it('reports the input bytes its output is made from, again from the start for a new plan', async () => {
+          // For each line: where it ends in the file, and how many lines up
+          // to it match `errors`, so a step's output total can be checked
+          // against the records before its `outputBytes`.
+          const errorsPlan = plan('errors');
+          const ends: number[] = [];
+          const matched: number[] = [];
+          let start = 0;
+          let count = 0;
+          for (const text of lines) {
+            const end = bytes.indexOf(0x0a, start);
+            const at = end === -1 ? bytes.length : end + 1;
+            let value: unknown;
+            try {
+              value = JSON.parse(text);
+            } catch {
+              value = undefined;
+            }
+            if (isJsonObject(value) && matches(value, errorsPlan)) count += 1;
+            ends.push(at);
+            matched.push(count);
+            start = at;
+          }
+          /** Lines matching the plan that end at or before `offset`. */
+          const matchedBefore = (offset: number): number => {
+            let lo = -1;
+            let hi = ends.length - 1;
+            while (lo < hi) {
+              const mid = Math.ceil((lo + hi) / 2);
+              if ((ends[mid] ?? Infinity) <= offset) lo = mid;
+              else hi = mid - 1;
+            }
+            return lo < 0 ? 0 : (matched[lo] ?? 0);
+          };
+
+          const engine = create();
+          await engine.open(file());
+          const first = await runToDone(engine);
+          expect(first.last.progress.outputBytes).toBe(want?.bytes);
+
+          // A plan set after the parse: the output is made again from the start.
+          engine.query(errorsPlan);
+          let last = 0;
+          const run = await runToDone(engine, async (step) => {
+            const { outputBytes } = step.progress;
+            expect(outputBytes).toBeGreaterThanOrEqual(last);
+            expect(outputBytes).toBeLessThanOrEqual(step.progress.bytes);
+            last = outputBytes;
+            const { total } = await engine.page({ of: 'output', from: 0, count: 1 });
+            expect(total).toBe(matchedBefore(outputBytes));
+          });
+          expect(run.last.progress.outputBytes).toBe(want?.bytes);
+
+          // And during a parse, with the plan changed partway.
+          await engine.open(file());
+          engine.query(plan('all'));
+          await engine.parse({ sliceMs: 1 });
+          engine.query(errorsPlan);
+          last = 0;
+          await runToDone(engine, async (step) => {
+            const { outputBytes } = step.progress;
+            expect(outputBytes).toBeGreaterThanOrEqual(last);
+            expect(outputBytes).toBeLessThanOrEqual(step.progress.bytes);
+            last = outputBytes;
+            const { total } = await engine.page({ of: 'output', from: 0, count: 1 });
+            expect(total).toBe(matchedBefore(outputBytes));
+          });
+          expect(last).toBe(want?.bytes);
         });
 
         it('pages the input while it parses', async () => {

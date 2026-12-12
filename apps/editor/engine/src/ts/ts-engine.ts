@@ -289,6 +289,9 @@ export function createTsEngine(options: TsEngineOptions = {}): Engine {
     if (outLine >= index.length) catchUp = undefined;
   };
 
+  /** The input bytes the output is made from: up to the line it has reached. */
+  const outputBytes = (): number => (outLine < index.length ? index.start(outLine) : parsedBytes());
+
   /** Still below the checkpoint it resumed from: report that one, never less. */
   const behind = (): Checkpoint | undefined =>
     resumed && parsedBytes() < resumed.offset ? resumed : undefined;
@@ -387,6 +390,7 @@ export function createTsEngine(options: TsEngineOptions = {}): Engine {
         progress: {
           bytes: ahead?.offset ?? parsedBytes(),
           lines: ahead?.line ?? index.length,
+          outputBytes: outputBytes(),
           ms,
           reparsedBytes: Math.min(parsedBytes(), resumed?.offset ?? 0),
         },

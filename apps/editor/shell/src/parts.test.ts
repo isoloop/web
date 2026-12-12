@@ -223,7 +223,14 @@ describe('the parts on the main thread', () => {
     // Both get one bus over the kernel; its respond answers nothing yet (A7).
     const [engine, editor] = main.started;
     expect(engine?.bus).toBe(editor?.bus);
-    await engine?.bus.publish(parseProgress, { bytes: 0, lines: 0, ms: 0, reparsedBytes: 0 });
+    await engine?.bus.publish(parseProgress, {
+      bytes: 0,
+      lines: 0,
+      outputBytes: 0,
+      outputLines: 0,
+      ms: 0,
+      reparsedBytes: 0,
+    });
     expect(kernel.publish).toHaveBeenCalledOnce();
     expect(() =>
       engine?.bus.respond(resultsPage, () => ({

@@ -3,10 +3,15 @@
 // `useWatch` and `useRequest` from `@isoloop/preact` in an isolate, the
 // shell's kernel on the main thread. It shows where it runs, whether the
 // engine is up, when the engine stopped because another tab holds the file,
-// and the input viewer (A5a); the query box (A4) and the output viewer and
-// panels (A5b) go here.
-import type { Progress } from 'editor-contracts';
+// the input viewer (A5a), and the output viewer, the summary and the error
+// list (A5b); the query box's input (A4) goes here.
+import type { LineError, Progress, Stats } from 'editor-contracts';
+import { useCallback, useEffect, useState } from 'preact/hooks';
+import { addError, addProgress, NO_ERRORS, shownErrors } from '../panels/errors.ts';
+import { ErrorList } from '../panels/ErrorList.tsx';
+import { Summary } from '../panels/Summary.tsx';
 import { InputViewer } from '../viewer/InputViewer.tsx';
+import { OutputViewer } from '../viewer/OutputViewer.tsx';
 import type { RequestPage } from '../viewer/pages.ts';
 
 /** Where the editor runs, from the entry that mounted it. */
@@ -18,11 +23,19 @@ export type EditorProps = {
   useProgress: () => Progress | undefined;
   /** Asks for a `results.page` page; the function must be stable. */
   useRequestPage: () => RequestPage;
+  /** The engine's newest `parse.stats`, or `undefined` before it has one. */
+  useStats: () => Stats | undefined;
+  /** Calls `onError` with each `parse.errors` record from now on; `onError` is stable. */
+  useErrors: (onError: (error: LineError) => void) => void;
 };
 
-export function Editor({ where, useProgress, useRequestPage }: EditorProps) {
+export function Editor({ where, useProgress, useRequestPage, useStats, useErrors }: EditorProps) {
   const progress = useProgress();
   const request = useRequestPage();
+  const stats = useStats();
+  const [errors, setErrors] = useState(NO_ERRORS);
+  useErrors(useCallback((error: LineError) => setErrors((list) => addError(list, error)), []));
+  useEffect(() => setErrors((list) => addProgress(list, progress?.id)), [progress]);
   return (
     <section class="editor" data-part="editor" data-where={where}>
       <h2>Editor</h2>
@@ -36,6 +49,11 @@ export function Editor({ where, useProgress, useRequestPage }: EditorProps) {
         <p role="alert">This file is open in another tab. Close it there to work on it here.</p>
       )}
       <InputViewer progress={progress} request={request} />
+      <OutputViewer progress={progress} request={request} />
+      <div class="panels">
+        <Summary stats={stats} />
+        <ErrorList errors={shownErrors(errors)} total={stats?.errors} />
+      </div>
     </section>
   );
 }

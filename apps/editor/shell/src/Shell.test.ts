@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEGRADED, progressText } from './Shell.tsx';
 
-const progress = { bytes: 0, lines: 0, ms: 0, reparsedBytes: 0 };
+const progress = { bytes: 0, lines: 0, outputBytes: 0, outputLines: 0, ms: 0, reparsedBytes: 0 };
 
 describe('the status bar', () => {
   it('shows the lines parsed, and the share of the open file when its size is known', () => {

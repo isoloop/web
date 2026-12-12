@@ -87,7 +87,8 @@ export function createStubEngine({
   let pending: Uint8Array[] = [];
   let doneOffset = 0;
   let lines: string[] = [];
-  let records: { raw: string; value: JsonObject }[] = [];
+  /** The records parsed, with where each line starts in the file. */
+  let records: { raw: string; value: JsonObject; start: number }[] = [];
   let stats = emptyStats();
   /** The checkpoint this parse resumed from: lines up to its line are parsed again quietly. */
   let resumed: Checkpoint | undefined;
@@ -124,7 +125,7 @@ export function createStubEngine({
     return input;
   };
 
-  const handleLine = (bytes: Uint8Array, errors: ParseError[]): void => {
+  const handleLine = (bytes: Uint8Array, errors: ParseError[], start: number): void => {
     const end = bytes.at(-1) === NEWLINE ? bytes.length - 1 : bytes.length;
     let text = decoder.decode(bytes.subarray(0, end));
     if (lines.length === 0 && text.startsWith('﻿')) text = text.slice(1);
@@ -155,7 +156,7 @@ export function createStubEngine({
       return;
     }
     const record = value;
-    records.push({ raw: text, value: record });
+    records.push({ raw: text, value: record, start });
     if (quiet) return;
     stats.records += 1;
     if (typeof record['level'] === 'string') bump(stats, 'byLevel', record['level']);
@@ -265,7 +266,7 @@ export function createStubEngine({
           advanceOutput();
         } else if (pending.length > 0) {
           for (const bytes of pending.splice(0, BATCH)) {
-            handleLine(bytes, errors);
+            handleLine(bytes, errors, doneOffset);
             doneOffset += bytes.length;
           }
         } else if (readOffset < file.blob.size) {
@@ -283,6 +284,9 @@ export function createStubEngine({
         progress: {
           bytes: behind()?.offset ?? doneOffset,
           lines: behind()?.line ?? lines.length,
+          // The output has every record before `outputFrom`: up to where
+          // that one starts, or all that's read once it has caught up.
+          outputBytes: records[outputFrom]?.start ?? doneOffset,
           ms,
           // The stub reads the file again from its start after a resume.
           reparsedBytes: Math.min(doneOffset, resumed?.offset ?? 0),

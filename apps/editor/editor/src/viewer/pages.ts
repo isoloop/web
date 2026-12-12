@@ -10,7 +10,8 @@
 // after RETRY_MS for lines not there yet. A request that fails, a timeout
 // included, is tried again after RETRY_MS, then twice as long after each
 // failure in a row, up to MAX_RETRY_MS, and after RETRY_MS again once a
-// reply comes.
+// reply comes. A reply that says the output can't be paged (`unavailable`,
+// decision 79) stops the asking until the next `reset`.
 import type { PageReply } from 'editor-contracts';
 import { busSize } from './size.ts';
 
@@ -72,11 +73,19 @@ export interface Pages {
    * on the way are ignored. Nothing is asked until the next `show`.
    */
   reset(): void;
+  /**
+   * Drops every page but keeps the view, and asks for its lines again: for
+   * lines that may have changed in place, as an aggregate's counts do while
+   * its output is made. Replies on the way are ignored.
+   */
+  refresh(): void;
   /** Stops asking; replies on the way are ignored. */
   stop(): void;
   readonly reads: Readonly<PageReads>;
   /** The last request failed and no reply has come since: the engine isn't answering. */
   readonly unanswered: boolean;
+  /** Why the lines can't be paged, from a reply, until the next `reset`. */
+  readonly unavailable: PageReply['unavailable'];
 }
 
 export interface PagesOptions {
@@ -110,10 +119,12 @@ export function createPages(options: PagesOptions): Pages {
   let outstanding = 0;
   /** Failed requests since the last reply. */
   let failures = 0;
+  /** A reply said the lines can't be paged: nothing more is asked until a reset. */
+  let unavailable: PageReply['unavailable'];
 
   /** The next request the view needs, nearest its top first, or none. */
   const nextAsk = (): { block: number; ask: PageAsk } | { wait: number } | undefined => {
-    if (view.end <= view.first) return undefined;
+    if (view.end <= view.first || unavailable !== undefined) return undefined;
     let wait: number | undefined;
     for (let b = blockOf(view.first); b <= blockOf(view.end - 1); b += 1) {
       if (asking.has(b)) continue;
@@ -143,6 +154,11 @@ export function createPages(options: PagesOptions): Pages {
   const received = (b: number, ask: PageAsk, reply: PageReply): void => {
     reads.replies += 1;
     reads.maxBytes = Math.max(reads.maxBytes, busSize(reply));
+    if (reply.unavailable !== undefined) {
+      unavailable = reply.unavailable;
+      onChange();
+      return;
+    }
     const block = blocks.get(b) ?? { lines: [], cut: new Set<number>(), notBefore: 0 };
     // Only lines that carry on from what the block has: a reply for an
     // earlier ask of the same block may arrive late.
@@ -231,8 +247,16 @@ export function createPages(options: PagesOptions): Pages {
       failures = 0;
       blocks.clear();
       asking.clear();
+      unavailable = undefined;
       // The old view is another file's: nothing is asked until `show` gives the new one.
       view = { first: 0, end: 0, total: 0 };
+    },
+    refresh() {
+      generation += 1;
+      failures = 0;
+      blocks.clear();
+      asking.clear();
+      pump();
     },
     stop() {
       stopped = true;
@@ -241,6 +265,9 @@ export function createPages(options: PagesOptions): Pages {
     reads,
     get unanswered() {
       return failures > 0;
+    },
+    get unavailable() {
+      return unavailable;
     },
   };
 }

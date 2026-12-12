@@ -288,7 +288,9 @@ describe('startEngine', () => {
     const { bus, logs } = memoryBus();
     stops.push(startEngine(bus));
     expect(logs.get(parseProgress.name)).toEqual([
-      expect.objectContaining({ value: { bytes: 0, lines: 0, ms: 0, reparsedBytes: 0 } }),
+      expect.objectContaining({
+        value: { bytes: 0, lines: 0, outputBytes: 0, outputLines: 0, ms: 0, reparsedBytes: 0 },
+      }),
     ]);
     expect(logs.get(parseProgress.name)?.[0]).not.toHaveProperty('key');
   });
@@ -308,7 +310,7 @@ describe('startEngine', () => {
   it('parses an opened file, publishing its stats, errors and checkpoint, and pages it', async () => {
     const { bus, values, logs, request } = memoryBus();
     stops.push(startEngine(bus));
-    await bus.publish(query, PLANS['count-by-service'] ?? {}, { key: CURRENT });
+    await bus.publish(query, { ...PLANS['count-by-service'], planId: 'p1' }, { key: CURRENT });
     await bus.publish(fileOpened, opened);
     await parsed(() => values(parseCheckpoint));
 
@@ -331,6 +333,40 @@ describe('startEngine', () => {
     expect(await sha256(output.join('\n'))).toBe(want.outputs['count-by-service']?.sha256);
   });
 
+  it("stamps each progress record with its plan's id and output, from 0 again for a new plan", async () => {
+    const { bus, values, request } = memoryBus();
+    stops.push(startEngine(bus));
+    await bus.publish(query, { ...PLANS['errors'], planId: 'p1' }, { key: CURRENT });
+    await bus.publish(fileOpened, opened);
+    await parsed(() => values(parseCheckpoint));
+    const first = values(parseProgress).filter((p) => p.id === opened.id);
+    expect(first.every((p) => p.planId === 'p1')).toBe(true);
+    expect(lastOf(first)).toMatchObject({ outputBytes: want.bytes });
+    const total = (await request({ of: 'output', from: 0, count: 1 })).total;
+    expect(total).toBeGreaterThan(0);
+    expect(lastOf(first).outputLines).toBe(total);
+    // Within the plan, the pair only goes up.
+    for (const [i, after] of first.entries()) {
+      const before = first[i - 1];
+      if (!before) continue;
+      expect(after.outputBytes).toBeGreaterThanOrEqual(before.outputBytes);
+      expect(after.outputLines).toBeGreaterThanOrEqual(before.outputLines);
+    }
+
+    // A plan after the parse: its records carry its id, and its output starts again.
+    const seen = values(parseProgress).length;
+    await bus.publish(query, { ...PLANS['all'], planId: 'p2' }, { key: CURRENT });
+    await vi.waitFor(() =>
+      expect(lastOf(values(parseProgress))).toMatchObject({
+        planId: 'p2',
+        outputBytes: want.bytes,
+        outputLines: want.stats.records,
+      }),
+    );
+    const second = values(parseProgress).slice(seen);
+    expect(second.every((p) => p.planId === 'p2')).toBe(true);
+  });
+
   it('publishes the state at most every 100 ms during a parse, and once when done', async () => {
     const { bus, values } = memoryBus();
     stops.push(startEngine(bus));
@@ -348,7 +384,7 @@ describe('startEngine', () => {
     await vi.waitFor(async () =>
       expect((await request({ of: 'input', from: 0, count: 1 })).total).toBeGreaterThan(0),
     );
-    await bus.publish(query, PLANS['errors'] ?? {}, { key: CURRENT });
+    await bus.publish(query, { ...PLANS['errors'], planId: 'p2' }, { key: CURRENT });
     await parsed(() => values(parseCheckpoint));
     await vi.waitFor(async () => {
       const output = await readAll(request, 'output');
@@ -364,7 +400,11 @@ describe('startEngine', () => {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the checkpoint topic's value
       if ((value as Checkpoint).offset === want.bytes) {
         sent = true;
-        void fake.bus.publish(query, PLANS['count-by-service']!, { key: CURRENT });
+        void fake.bus.publish(
+          query,
+          { ...PLANS['count-by-service'], planId: 'p3' },
+          { key: CURRENT },
+        );
       }
     });
     stops.push(startEngine(fake.bus));
@@ -524,6 +564,8 @@ describe('startEngine', () => {
           size: opened.size,
           bytes: 0,
           lines: 0,
+          outputBytes: 0,
+          outputLines: 0,
           ms: 0,
           reparsedBytes: 0,
           blocked: 'open_elsewhere',
