@@ -542,6 +542,26 @@ describe('createPages', () => {
     expect(e.pending.every((p) => p.ask.from < 200)).toBe(true);
   });
 
+  it('asks nothing once requests pending across a reset resolve, until the next show', async () => {
+    const pending: { ask: PageAsk; resolve: (r: PageReply) => void }[] = [];
+    const pages = createPages({
+      of: 'input',
+      request: (ask) => new Promise<PageReply>((resolve) => pending.push({ ask, resolve })),
+      onChange: () => {},
+    });
+    pages.show(5_000, 5_451, 10_000);
+    const stale = pending.splice(0);
+    pages.reset();
+    for (const p of stale)
+      p.resolve({ of: 'input', from: p.ask.from, lines: ['old'], cut: [], total: 10_000 });
+    await Promise.resolve();
+    await Promise.resolve();
+    // The freed slots ask nothing for the last file's view.
+    expect(pending.map((p) => p.ask.from)).toEqual([]);
+    pages.show(0, 51, 300);
+    expect(pending.map((p) => p.ask.from)).toEqual([0]);
+  });
+
   it('marks lines the engine cut', async () => {
     const e = fakeEngine(10);
     e.pages.show(0, 10, 10);
