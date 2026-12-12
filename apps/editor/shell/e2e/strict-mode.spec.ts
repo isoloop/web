@@ -3,8 +3,9 @@
 // parts are spawned, stopped and spawned again at once under the same ids
 // (isoloop/isoloop#648). In every mode pair the respawned parts keep their bus
 // connections: the status bar and the editor both hear the engine's progress,
-// for a file opened after the remount too. Page requests aren't asked for,
-// since `?engine=main` can't answer them until A7.
+// for a file opened after the remount too. The editor's first input page is
+// checked only where the engine runs in an isolate, since `?engine=main`
+// can't answer page requests until A7.
 import { MF_CHANNEL } from '../src/mf-channel.ts';
 import { expect, test } from './fixtures.ts';
 
