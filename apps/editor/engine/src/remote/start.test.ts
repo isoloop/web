@@ -788,7 +788,7 @@ describe('startEngine', () => {
       },
     );
 
-    it('holds a plan delivered while the open that fails is still reading the file', async () => {
+    it('applies, at the next open, a plan delivered while the open that fails is still reading the file', async () => {
       const { bus, values, request } = memoryBus();
       const error = vi.spyOn(console, 'error').mockImplementation(() => {});
       const reading = gate();
