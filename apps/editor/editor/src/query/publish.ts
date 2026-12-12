@@ -7,12 +7,12 @@ import { compileQuery, type QueryResult } from './compile.ts';
 import { withPlanId } from './plan-id.ts';
 
 /**
- * How long typing must pause before a valid query is published, in ms. Above
- * the usual gap between two keystrokes, so a word typed at an even pace
- * publishes once, not once per letter (`level=e`, `level=er`, … all compile),
- * and short enough that the output follows soon after the last key. The
- * keystroke itself waits for none of it: compiling and the inline error are
- * per keystroke.
+ * How long typing must pause before a valid query is published, in ms. A chosen
+ * value, not a measured one: long enough that a word typed at an even pace
+ * usually publishes once, not once per letter. Each prefix (`level=e`,
+ * `level=er`, …) compiles, and the output should still follow soon after the
+ * last key. The keystroke itself waits for none of it: compiling and the
+ * inline error are per keystroke.
  */
 export const PUBLISH_AFTER_MS = 400;
 
