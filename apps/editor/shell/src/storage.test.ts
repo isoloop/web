@@ -137,6 +137,25 @@ describe('sweepParts after a failed generation', () => {
     expect([...files.files.keys()]).toEqual([`part-${ID2}-a.ndjson`]);
   });
 
+  it('tries a part gone meanwhile once, without waiting out its tries', async () => {
+    const part = `part-${ID1}-logs-1mib-seed1.ndjson`;
+    let tries = 0;
+    // Listed, then removed by another tab before this sweep's try.
+    const gone: Directory = {
+      getDirectoryHandle: async () => gone,
+      async getFileHandle(name) {
+        throw new DOMException(name, 'NotFoundError');
+      },
+      async removeEntry(name) {
+        tries += 1;
+        throw new DOMException(name, 'NotFoundError');
+      },
+      fileNames: async () => [part],
+    };
+    expect(await sweepParts(gone, fakeLocks([]), { tries: 20, retryMs: 1 })).toBe(0);
+    expect(tries).toBe(1);
+  });
+
   it('gives up on a part still held after its tries', async () => {
     const part = `part-${ID1}-logs-1mib-seed1.ndjson`;
     const { root, dir } = fakeRoot([part]);

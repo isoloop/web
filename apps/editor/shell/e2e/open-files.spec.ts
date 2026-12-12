@@ -4,6 +4,7 @@
 // WebKit in a temporary session, which has no OPFS (decision 28): the
 // generator writes to memory and the stored files are hidden.
 import type { Page } from '@playwright/test';
+import { PORTS } from '../src/remotes.ts';
 import { expect, test } from './fixtures.ts';
 
 const ndjson = (lines: number): string =>
@@ -373,7 +374,7 @@ const killEngine = (page: Page): Promise<void> =>
 test('waits for the engine to start before it keeps a file, then keeps it', async ({ page }) => {
   test.setTimeout(90_000);
   // The engine's remote is slow to load, so the file is open before the engine listens.
-  await page.route(`http://localhost:4801/**`, async (route) => {
+  await page.route(`http://localhost:${PORTS.engine}/**`, async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 1_500));
     await route.continue();
   });
@@ -402,7 +403,7 @@ test('keeps a file when asked again right after the engine crashed mid-keep', as
   expect(seen).toBe(true);
   // The restarted engine's remote is slow to load, so the page is surely
   // asked to keep while the engine is down, however fast the restart.
-  await page.route(`http://localhost:4801/**`, async (route) => {
+  await page.route(`http://localhost:${PORTS.engine}/**`, async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 3_000));
     await route.continue();
   });
@@ -424,6 +425,59 @@ test('keeps a file when asked again right after the engine crashed mid-keep', as
   expect(stored).toHaveLength(1);
   expect(stored[0]?.[0]).toMatch(/^kept-.+-big\.ndjson$/);
   expect(stored[0]?.[1]).toBeGreaterThan(100 * MIB - 2 * MIB);
+});
+
+test('the generator waits on the finish lock, and keeps a file another tab made meanwhile', async ({
+  page,
+}) => {
+  const name = 'logs-1mib-seed1.ndjson';
+  const lock = `editor-generate:${name}`;
+  await openPage(page);
+  // The page holds the finish lock, as another tab's generator would while it renames.
+  await page.evaluate(
+    (held) =>
+      new Promise<void>((granted) => {
+        void navigator.locks.request(held, () => {
+          granted();
+          return new Promise<void>((release) => Reflect.set(globalThis, 'releaseLock', release));
+        });
+      }),
+    lock,
+  );
+  await files(page).getByRole('button', { name: 'Generate logs' }).click();
+  // The generator's worker asks for it, exclusive, and waits.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async (held) => {
+          const { pending = [] } = await navigator.locks.query();
+          return pending.filter((l) => l.name === held).map((l) => String(l.mode));
+        }, lock),
+      { timeout: 20_000 },
+    )
+    .toEqual(['exclusive']);
+  // Meanwhile the other tab's rename lands the file.
+  await page.evaluate(async (fileName) => {
+    const root = await navigator.storage.getDirectory();
+    const dir = await (await root.getDirectoryHandle('editor')).getDirectoryHandle('files');
+    const writable = await (await dir.getFileHandle(fileName, { create: true })).createWritable();
+    await writable.write('{"first":"tab"}\n');
+    await writable.close();
+  }, name);
+  await page.evaluate(() => {
+    const release: unknown = Reflect.get(globalThis, 'releaseLock');
+    if (typeof release === 'function') Reflect.apply(release, undefined, []);
+  });
+  await expect(files(page).locator('[data-current]')).toContainText(`Open: ${name}`, {
+    timeout: 30_000,
+  });
+  // That file stays as it was: the generator's part didn't replace it.
+  const text = await page.evaluate(async (fileName) => {
+    const root = await navigator.storage.getDirectory();
+    const dir = await (await root.getDirectoryHandle('editor')).getDirectoryHandle('files');
+    return (await (await dir.getFileHandle(fileName)).getFile()).slice(0, 40).text();
+  }, name);
+  expect(text).toBe('{"first":"tab"}\n');
 });
 
 test('opens the file another tab generated, without writing it again', async ({ page }) => {
