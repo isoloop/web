@@ -139,7 +139,9 @@ export async function killEditor(page: Page): Promise<void> {
     await kernel.inspect().kill('editor');
   });
   await expect(page.locator('[data-before-restart]')).toHaveCount(0, { timeout: 30_000 });
-  for (const part of EDITOR_PARTS.split(', ')) {
-    await expect(page.locator(part)).toHaveCount(1, { timeout: 30_000 });
-  }
+  await Promise.all(
+    EDITOR_PARTS.split(', ').map((part) =>
+      expect(page.locator(part)).toHaveCount(1, { timeout: 30_000 }),
+    ),
+  );
 }
