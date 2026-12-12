@@ -80,19 +80,31 @@ function markAt(output: OutputLines, bytes: number, lines: number, before: Mark)
   return { bytes, lines, top: Math.max(before.top, lines - share * LAST_ROWS) };
 }
 
+/** What a record changes: the output, whether its pages are another output's, and whether the lines in view should be asked again. */
+export interface Followed {
+  output: OutputLines;
+  /** The pages are another output's: drop them. */
+  drop: boolean;
+  /**
+   * Lines may have changed in place: the output was just made from the whole
+   * file (an aggregate's counts change until then), or it has fewer lines
+   * than before at a later byte (the engine dropped it over the memory cap,
+   * decision 79).
+   */
+  refresh: boolean;
+}
+
 /**
  * @param output What the viewer has.
  * @param progress The newest `parse.progress`.
- * @returns What it has now, and whether its pages are another output's.
+ * @returns What it has now.
  */
-export function followOutput(
-  output: OutputLines,
-  progress: Progress | undefined,
-): { output: OutputLines; drop: boolean } {
+export function followOutput(output: OutputLines, progress: Progress | undefined): Followed {
+  const same = { output, drop: false, refresh: false };
   const id = progress?.id;
-  if (progress === undefined || id === undefined) return { output, drop: false };
+  if (progress === undefined || id === undefined) return same;
   const planId = progress.planId ?? NO_PLAN;
-  if (output.retired.has(planId)) return { output, drop: false };
+  if (output.retired.has(planId)) return same;
   const fresh = id !== output.id || planId !== output.planId;
   const retired =
     output.planId !== undefined && planId !== output.planId
@@ -117,7 +129,10 @@ export function followOutput(
     if (before) marks = [...marks, markAt({ ...had, size }, pair.bytes, pair.lines, before)];
   }
   const count = Math.max(had.count, pair.lines);
-  const done = had.done || last.bytes >= size;
+  // From the record itself: over the cap its line count drops to 0, so it isn't ahead.
+  const done = had.done || pair.bytes >= size;
+  const shrank = pair.bytes > had.last.bytes && pair.lines < had.last.lines;
+  const refresh = !fresh && ((done && !had.done) || shrank);
   if (
     !fresh &&
     last === had.last &&
@@ -126,7 +141,7 @@ export function followOutput(
     size === had.size &&
     done === had.done
   )
-    return { output, drop: false };
+    return { ...same, refresh };
   return {
     output: {
       ...had,
@@ -137,6 +152,7 @@ export function followOutput(
       ...(marks === undefined ? {} : { marks }),
     },
     drop: fresh,
+    refresh,
   };
 }
 

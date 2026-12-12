@@ -42,9 +42,11 @@ export function OutputViewer({ progress, request }: OutputViewerProps) {
   useEffect(() => {
     const next = followOutput(seen.current, progress);
     if (next.drop) pages.reset();
-    // An aggregate's lines change in place while its output is made: once
-    // it's made from the whole file, the lines in view are asked again.
-    else if (next.output.done && !seen.current.done) pages.refresh();
+    // An aggregate's lines change in place while its output is made, and
+    // output over the memory cap is dropped: the lines in view are asked
+    // again then, so the counts are the final ones, or the page says why
+    // there are none.
+    else if (next.refresh) pages.refresh();
     if (next.output !== seen.current) {
       seen.current = next.output;
       setOutput(next.output);
@@ -75,7 +77,7 @@ export function OutputViewer({ progress, request }: OutputViewerProps) {
       }}
       notice={
         unavailable === 'over_memory_cap' && (
-          <p class="viewer-notice" role="status" data-notice="over_memory_cap">
+          <p class="viewer-notice" data-notice="over_memory_cap">
             {OVER_MEMORY_CAP_TEXT}
           </p>
         )

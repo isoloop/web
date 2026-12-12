@@ -198,9 +198,9 @@ describe("the output's scroll range (decision 88)", () => {
 describe('followOutput', () => {
   it('changes nothing for a record with no file id, or none at all', () => {
     const had = feed([[1_000, 10]]);
-    expect(followOutput(had, undefined)).toEqual({ output: had, drop: false });
+    expect(followOutput(had, undefined)).toEqual({ output: had, drop: false, refresh: false });
     const { id: _id, ...noId } = record(5_000, 50);
-    expect(followOutput(had, noId)).toEqual({ output: had, drop: false });
+    expect(followOutput(had, noId)).toEqual({ output: had, drop: false, refresh: false });
   });
 
   it('starts again for a new plan, and ignores late records of the plan before', () => {
@@ -212,6 +212,7 @@ describe('followOutput', () => {
     expect(followOutput(next.output, record(SIZE, 100_000))).toEqual({
       output: next.output,
       drop: false,
+      refresh: false,
     });
   });
 
@@ -228,6 +229,22 @@ describe('followOutput', () => {
     const next = followOutput(had, record(10, 1, { id: 'g', size: 1_000 }));
     expect(next.drop).toBe(true);
     expect(next.output).toMatchObject({ id: 'g', planId: 'p', count: 1, size: 1_000 });
+  });
+
+  it('asks for the lines again once the output is whole, and when it drops at the memory cap', () => {
+    const had = feed([[100_000_000, 1_000]]);
+    expect(followOutput(had, record(150_000_000, 1_500)).refresh).toBe(false);
+    // Whole: an aggregate's counts are final now.
+    const whole = followOutput(had, record(SIZE, 2_000));
+    expect(whole).toMatchObject({ refresh: true, output: { done: true } });
+    expect(followOutput(whole.output, record(SIZE, 2_000)).refresh).toBe(false);
+    // Over the cap the engine has no output lines, at a later byte: done all the same.
+    const over = followOutput(had, record(120_000_000, 0));
+    expect(over.refresh).toBe(true);
+    expect(over.output.count).toBe(1_000);
+    expect(followOutput(over.output, record(SIZE, 0)).output.done).toBe(true);
+    // A restarted engine building its output again isn't either.
+    expect(followOutput(had, record(10_000_000, 100)).refresh).toBe(false);
   });
 
   it('is done when its output is made from the whole file, an empty one included', () => {
