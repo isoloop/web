@@ -802,6 +802,30 @@ describe('startEngine', () => {
       error.mockRestore();
     });
 
+    it("doesn't open the file again for a checkpoint that arrives after an open that failed", async () => {
+      const { checkpoint } = await stoppedPast(0.5);
+      const { bus, values } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      let reads = 0;
+      stops.push(
+        startEngine(bus, {
+          readFile: () => {
+            reads += 1;
+            return Promise.reject(new Error('gone'));
+          },
+        }),
+      );
+      await bus.publish(fileOpened, opened);
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('failed'));
+      expect(reads).toBe(1);
+      // Ahead of anything the engine has: without the stop it would open the file again.
+      await bus.publish(parseCheckpoint, checkpoint, { key: CURRENT });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(reads).toBe(1);
+      expect(values(parseProgress).filter((p) => p.blocked)).toHaveLength(1);
+      error.mockRestore();
+    });
+
     it('stops there, a new plan included, and still pages the input', async () => {
       const { bus, values, request } = memoryBus();
       const error = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -1004,6 +1028,7 @@ describe('startEngine', () => {
       error.mockRestore();
     });
 
+    // The old slice's error must not stop the new file: the slice is checked against the open it belongs to.
     it('parses a file opened while the slice that fails is still running, and says nothing of the old stop', async () => {
       const { bus, values } = memoryBus();
       const error = vi.spyOn(console, 'error').mockImplementation(() => {});
