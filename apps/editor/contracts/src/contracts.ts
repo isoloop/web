@@ -30,6 +30,13 @@ export const newFileId = (): string => crypto.randomUUID();
 export const MEMORY_MAX_BYTES = 60 * 1024 * 1024;
 
 /**
+ * The most `parse.errors` records the engine publishes for one file: those
+ * of its first 100 lines with errors (the plan), the ones the error list
+ * shows. `parse.stats` counts every line with an error.
+ */
+export const ERRORS_PER_FILE = 100;
+
+/**
  * A file to parse (decision 9): a dropped `File` as a handle, never its bytes,
  * or the OPFS path of a generated or kept one. Memory only, the last one: a
  * restarted engine reads it again from `earliest` (decision 27). Its `id` is
@@ -227,12 +234,16 @@ export const parseStats = topic('parse.stats.v1', {
 export type Stats = OutputOf<typeof parseStats>;
 
 /**
- * Lines that aren't records, read with `subscribe` so none is skipped. At
- * least once: an engine that crashes while it sends a batch of errors sends
- * the batch again after it restarts, so a reader keeps one entry per line.
- * `id` is the file's, from `file.opened`: the engine's bus wiring adds it, as
- * on `parse.progress`, so a reader that reads from `earliest` keeps only the
- * open file's errors. The topic keeps the last 1,000.
+ * Lines that aren't records, read with `subscribe` so none is skipped: those
+ * of each file's first {@link ERRORS_PER_FILE} lines with errors, the ones
+ * the error list shows. The engine's bus wiring counts them from the stats,
+ * which a restarted engine resumes from the checkpoint, so the limit holds
+ * across a restart; `parse.stats` counts every line with an error. At least
+ * once: an engine that restarts from a checkpoint older than errors it sent
+ * sends them again, so a reader keeps one entry per line. `id` is the
+ * file's, from `file.opened`: the wiring adds it, as on `parse.progress`, so
+ * a reader that reads from `earliest` keeps only the open file's errors. The
+ * topic keeps the last 1,000, so it holds the open file's.
  */
 export const parseErrors = topic('parse.errors.v1', {
   schema: z.object({

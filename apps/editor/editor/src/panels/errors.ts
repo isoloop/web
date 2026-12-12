@@ -1,39 +1,38 @@
 // What the error list keeps of `parse.errors` (decision 81): one entry per
-// line, the first SHOWN_ERRORS lines of the open file, so a file of a million
-// bad lines keeps a hundred. How many lines aren't records is the summary's
-// count (`parse.stats`), which the engine keeps exact.
+// line, the first SHOWN_ERRORS lines of the open file. The engine publishes
+// only those (ERRORS_PER_FILE, the plan), so the topic, which keeps the last
+// 1,000, still holds the open file's when an editor restarts, and a reader
+// that falls behind loses none of them. How many lines aren't records is the
+// summary's count (`parse.stats`), which the engine keeps exact.
 //
 // Each error names its file (`id`, added by the engine's bus wiring), and the
 // list reads the topic from `earliest`, so an editor that restarts fills it
-// again from what the topic still holds, and keeps only the open file's. The
-// open file is the one the newest progress record names; errors of a file
-// before it are dropped, and any that come late are ignored.
+// again from what the topic holds, and keeps only the open file's. The open
+// file is the one the newest progress record names; errors of a file before
+// it are dropped, and any that come late are ignored. The topic is at least
+// once, so the list keeps one entry per line.
 //
-// The topic is at least once: an engine that restarts reports the errors
-// since its checkpoint again. Within one file the errors come in runs of
-// rising lines, each run starting again at or below where the last got to,
-// so an error past the highest line seen is new and one at or below it is a
-// repeat. That counts the distinct lines seen without keeping them all. When
-// the summary counts more lines with errors than the list has seen, as after
-// a restart once the topic has dropped the file's first errors, the list
-// can't show the first ones and says so.
+// Once the parse has reached the file's end, a list with fewer than the
+// first SHOWN_ERRORS lines the summary counts is missing some, and says so.
+// It says so only after that has held for MISSED_AFTER_MS: progress, stats
+// and errors come on their own subscriptions, so the last errors can come
+// just after the progress record that says the parse is done.
 //
 // An error with no `id`, from before the wiring added it, counts for the
 // file the next progress record names: the engine sends a step's errors just
 // before its progress.
-import type { LineError } from 'editor-contracts';
+import { ERRORS_PER_FILE, type LineError } from 'editor-contracts';
 
-/** Errors the list keeps and shows: the first lines of the file. */
-export const SHOWN_ERRORS = 100;
+/** Errors the list keeps and shows: the first lines of the file, all the engine publishes. */
+export const SHOWN_ERRORS = ERRORS_PER_FILE;
+
+/** How long the list must stay short of the file's first errors, once the parse is done, before it says so. */
+export const MISSED_AFTER_MS = 2_000;
 
 /** One file's errors. */
 export interface FileErrors {
   /** The first lines with an error, in line order, one entry per line. */
   shown: readonly LineError[];
-  /** The highest line seen. */
-  maxLine: number;
-  /** Distinct lines seen. */
-  seen: number;
 }
 
 export interface ErrorList {
@@ -47,32 +46,25 @@ export interface ErrorList {
   since: FileErrors;
 }
 
-const NONE: FileErrors = { shown: [], maxLine: 0, seen: 0 };
+const NONE: FileErrors = { shown: [] };
 
 export const NO_ERRORS: ErrorList = { files: new Map(), retired: new Set(), since: NONE };
 
 function addTo(had: FileErrors, error: LineError): FileErrors {
-  const fresh = error.line > had.maxLine;
   const last = had.shown.at(-1);
   const keep =
     !had.shown.some((e) => e.line === error.line) &&
     (had.shown.length < SHOWN_ERRORS || (last !== undefined && error.line < last.line));
-  if (!fresh && !keep) return had;
+  if (!keep) return had;
   const { id: _id, ...entry } = error;
   return {
-    shown: keep
-      ? [...had.shown, entry].toSorted((a, b) => a.line - b.line).slice(0, SHOWN_ERRORS)
-      : had.shown,
-    maxLine: Math.max(had.maxLine, error.line),
-    seen: had.seen + (fresh ? 1 : 0),
+    shown: [...had.shown, entry].toSorted((a, b) => a.line - b.line).slice(0, SHOWN_ERRORS),
   };
 }
 
-/** `b`'s errors added to `a`'s, as if they came after. */
+/** `b`'s errors added to `a`'s. */
 function merge(a: FileErrors, b: FileErrors): FileErrors {
-  if (b.seen === 0 && b.shown.length === 0) return a;
-  const shown = b.shown.reduce((had, e) => addTo(had, e), { ...a, seen: 0 }).shown;
-  return { shown, maxLine: Math.max(a.maxLine, b.maxLine), seen: a.seen + b.seen };
+  return b.shown.reduce(addTo, a);
 }
 
 /** An error record came. */
@@ -114,5 +106,35 @@ const current = (list: ErrorList): FileErrors =>
 /** The entries to show: one per line, in line order. */
 export const shownErrors = (list: ErrorList): readonly LineError[] => current(list).shown;
 
-/** Distinct lines with errors the list has seen for the open file. */
-export const seenErrors = (list: ErrorList): number => current(list).seen;
+/**
+ * Whether the list is short of the file's first lines with errors: the parse
+ * has reached the file's end (`done`), and the list holds fewer than the
+ * first SHOWN_ERRORS of the `total` the summary counts.
+ */
+export const missingFirst = (shown: number, total: number | undefined, done: boolean): boolean =>
+  done && total !== undefined && shown < Math.min(total, SHOWN_ERRORS);
+
+/**
+ * Says the list is missing errors only once it has been short of them for
+ * `ms` with nothing changing: errors that come just after the progress
+ * record that says the parse is done never show the note.
+ * @param ms How long the list must stay short.
+ * @param show Gets whether to show the note.
+ * @returns `update`, called with `missingFirst`'s answer each time the
+ * progress, stats or errors change, and `stop`.
+ */
+export function missedNote(
+  ms: number,
+  show: (missed: boolean) => void,
+): { update: (short: boolean) => void; stop: () => void } {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = (): void => clearTimeout(timer);
+  return {
+    update: (short) => {
+      stop();
+      show(false);
+      if (short) timer = setTimeout(() => show(true), ms);
+    },
+    stop,
+  };
+}

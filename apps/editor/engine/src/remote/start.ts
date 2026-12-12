@@ -17,12 +17,13 @@
 // - The parse runs in slices of at most 10 ms, one engine call at a time,
 //   so a `results.page` request waits at most a slice (decision 26).
 // - Errors, progress, stats and the checkpoint go out together, at most
-//   every PUBLISH_EVERY_MS (sooner past ERRORS_PER_FLUSH errors), and once
-//   more when the parse is done.
+//   every PUBLISH_EVERY_MS, and once more when the parse is done. Only the
+//   errors of a file's first ERRORS_PER_FILE lines with errors go out.
 // - `file.keep` copies the open file into OPFS in pieces, between which the
 //   bus answers pages (decision 84).
 import {
   CURRENT,
+  ERRORS_PER_FILE,
   fileKeep,
   fileOpened,
   keptFileName,
@@ -66,8 +67,6 @@ export const PUBLISH_EVERY_MS = 100;
  * to say so.
  */
 export const WATCH_WAIT_MS = 1_000;
-/** Most errors in one flush, so the bus never has 1,000 calls waiting (it refuses more). */
-const ERRORS_PER_FLUSH = 500;
 /** Where the output files go in OPFS, apart from the bus's `isoloop/` (decision 29). */
 const OUTPUT_DIR = ['editor', 'output'] as const;
 
@@ -103,6 +102,18 @@ const EMPTY_PROGRESS: Progress = {
 
 /** A page asked for past any output's end: it carries the output's total and no lines. */
 const PAST_END = Number.MAX_SAFE_INTEGER;
+
+/**
+ * The step's errors that are among the file's first ERRORS_PER_FILE lines
+ * with errors, the only ones published (the plan). The step's stats count
+ * the file's errors so far, from its start: a restarted engine resumes them
+ * from the checkpoint, so the limit holds across a restart. The step's own
+ * errors are the last of that count, in line order.
+ */
+export function firstErrors(step: Pick<ParseStep, 'errors' | 'stats'>): ParseError[] {
+  const before = step.stats.errors - step.errors.length;
+  return step.errors.slice(0, Math.max(0, ERRORS_PER_FILE - before));
+}
 
 /**
  * Whether opening a file failed because another tab holds it (decision 30):
@@ -348,31 +359,24 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
   let lastFlush = -Infinity;
 
   /**
-   * Sends the held errors, then progress, stats and the checkpoint. The last
-   * errors and the state are handed to the bus in one go, with no await
-   * between, and a crash ends a worker between two tasks, so a restarted
-   * engine doesn't resume from a checkpoint older than an error on the bus.
-   * Past ERRORS_PER_FLUSH errors, the earlier ones go out first, a batch at
-   * a time, so the bus never has 1,000 calls waiting; a crash between two
-   * batches reports those errors again after the restart. Once the engine
-   * stops, or another file opens, the rest goes unsent.
+   * Sends the held errors, then progress, stats and the checkpoint, handed
+   * to the bus in one go, with no await between: a crash ends a worker
+   * between two tasks, so a restarted engine doesn't resume from a
+   * checkpoint older than an error on the bus. At most ERRORS_PER_FILE
+   * errors are ever held ({@link firstErrors}), well under the 1,000 calls
+   * the bus lets wait. Once the engine stops, or another file opens, what's
+   * held goes unsent.
    */
-  const flush = async (step: Stamped, current: () => boolean): Promise<void> => {
+  const flush = async (step: Stamped): Promise<void> => {
     lastFlush = performance.now();
     const errors = held;
     held = [];
     // Each error names its file, as progress does, so a reader from `earliest` keeps the open file's.
     const id = openId;
-    const publish = (some: ParseError[]): Promise<void>[] =>
-      some.map((error) => bus.publish(parseErrors, id === undefined ? error : { ...error, id }));
-    let from = 0;
-    for (; errors.length - from > ERRORS_PER_FLUSH; from += ERRORS_PER_FLUSH) {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- a batch at a time
-      await Promise.all(publish(errors.slice(from, from + ERRORS_PER_FLUSH)));
-      if (!current()) return;
-    }
     await Promise.all([
-      ...publish(errors.slice(from)),
+      ...errors.map((error) =>
+        bus.publish(parseErrors, id === undefined ? error : { ...error, id }),
+      ),
       bus.publish(parseProgress, (shown = withId(progressOf(step)))),
       bus.publish(parseStats, step.stats),
       ...(viewed || step.done
@@ -443,15 +447,11 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
         );
         if (!current()) return;
         at = step.checkpoint;
-        held.push(...step.errors);
+        held.push(...firstErrors(step));
         unsent = step;
-        if (
-          step.done ||
-          held.length >= ERRORS_PER_FLUSH ||
-          performance.now() - lastFlush >= publishEveryMs
-        ) {
+        if (step.done || performance.now() - lastFlush >= publishEveryMs) {
           unsent = undefined;
-          await flush(step, current);
+          await flush(step);
         }
         if (step.done) return;
         // Lets the bus deliver: a request, a new plan or a new file.
@@ -462,7 +462,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
       // The state of the last slice that went through goes out first, so the
       // stop's code carries the progress the engine had, not the last sent.
       if (unsent && current())
-        await flush(unsent, current).catch((error: unknown) => {
+        await flush(unsent).catch((error: unknown) => {
           console.error('The engine could not publish its state before stopping:', error);
         });
       stoppedBy(e, mine);

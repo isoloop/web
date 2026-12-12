@@ -5,6 +5,7 @@
 // tab holds the file it writes. The page has no file or crash controls yet
 // (A6, A7), so the specs use the kernel the E2E build exposes.
 import type { Page } from '@playwright/test';
+import { ERRORS_PER_FILE } from 'editor-contracts';
 import { LOCAL_BASES } from '../src/remotes.ts';
 import { expect, test } from './fixtures.ts';
 
@@ -123,9 +124,10 @@ async function expectParsed(page: Page): Promise<Run> {
   await expect.poll(async () => (await runOf(page)).stats?.records).toBe(LINES - LINES / BAD_EVERY);
   const run = await runOf(page);
   expect(run.stats).toMatchObject({ errors: LINES / BAD_EVERY, blank: 0 });
-  // No error reported twice, none missed.
+  // The file's first ERRORS_PER_FILE errors (of 120) go out: no error
+  // reported twice, none missed, none past them, through any crash.
   expect(run.errors).toEqual(
-    Array.from({ length: LINES / BAD_EVERY }, (_, i) => (i + 1) * BAD_EVERY),
+    Array.from({ length: ERRORS_PER_FILE }, (_, i) => (i + 1) * BAD_EVERY),
   );
   // The checkpoint never goes back (decision 45).
   expect(run.checkpoints).toEqual(run.checkpoints.toSorted((a, b) => a - b));

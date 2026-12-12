@@ -1,10 +1,12 @@
 import type { LineError } from 'editor-contracts';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   addError,
   addProgress,
+  MISSED_AFTER_MS,
+  missedNote,
+  missingFirst,
   NO_ERRORS,
-  seenErrors,
   SHOWN_ERRORS,
   shownErrors,
   type ErrorList,
@@ -29,17 +31,15 @@ describe('the error list (decision 81)', () => {
     // The engine restarts from a checkpoint at line 10 and reports from there again.
     list = addProgress(add(list, 'a', [12, 20, 31, 40]), 'a');
     expect(lines(list)).toEqual([3, 7, 12, 20, 31, 40]);
-    expect(seenErrors(list)).toBe(6);
   });
 
-  it(`keeps the first ${SHOWN_ERRORS} lines of the file, and counts them all`, () => {
+  it(`keeps the first ${SHOWN_ERRORS} lines of the file`, () => {
     let list = NO_ERRORS;
     for (let line = 1; line <= 1_000; line += 1) {
       list = addError(list, error('a', line * 2));
       if (line % 50 === 0) list = addProgress(list, 'a');
     }
     expect(lines(list)).toEqual(Array.from({ length: SHOWN_ERRORS }, (_, i) => (i + 1) * 2));
-    expect(seenErrors(list)).toBe(1_000);
   });
 
   // U1, U1b and U1c: a new file's errors on lines the last file had.
@@ -48,7 +48,6 @@ describe('the error list (decision 81)', () => {
     list = addProgress(add(list, 'b', [3, 5]), 'b');
     expect(list.id).toBe('b');
     expect(lines(list)).toEqual([3, 5]);
-    expect(seenErrors(list)).toBe(2);
   });
 
   it('lists a new file’s errors when some lines overlap the last file’s', () => {
@@ -64,7 +63,6 @@ describe('the error list (decision 81)', () => {
     list = add(list, 'b', [50, 700]);
     list = addProgress(list, 'b');
     expect(lines(list)).toEqual([50, 700]);
-    expect(seenErrors(list)).toBe(2);
   });
 
   it('ignores a late error of a file opened before', () => {
@@ -81,14 +79,6 @@ describe('the error list (decision 81)', () => {
     expect(lines(list)).toEqual([]);
     list = addProgress(list, 'open');
     expect(lines(list)).toEqual([4, 8, 15]);
-    expect(seenErrors(list)).toBe(3);
-  });
-
-  it('counts fewer lines than the summary when the topic dropped the file’s first errors', () => {
-    // A restart mid-parse: the topic holds only the last of 5,000 errors.
-    const list = addProgress(add(NO_ERRORS, 'a', range(4_001, 5_000)), 'a');
-    expect(lines(list)[0]).toBe(4_001);
-    expect(seenErrors(list)).toBe(1_000);
   });
 
   it('counts errors with no id for the file the next progress record names', () => {
@@ -105,5 +95,59 @@ describe('the error list (decision 81)', () => {
   it('changes nothing for a progress record with no id', () => {
     const list = add(NO_ERRORS, 'a', [4]);
     expect(addProgress(list, undefined)).toBe(list);
+  });
+});
+
+describe('the note that the list is missing errors', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it(`says so for a list short of the file’s first ${SHOWN_ERRORS} once the parse is done, and not before`, () => {
+    // 5,000 lines with errors, of which the list got 60.
+    expect(missingFirst(60, 5_000, false)).toBe(false);
+    expect(missingFirst(60, 5_000, true)).toBe(true);
+    // 3 lines with errors, of which the list got 2.
+    expect(missingFirst(2, 3, false)).toBe(false);
+    expect(missingFirst(2, 3, true)).toBe(true);
+  });
+
+  it('says nothing for a whole list, or before the summary has a count', () => {
+    expect(missingFirst(SHOWN_ERRORS, 5_000, true)).toBe(false);
+    expect(missingFirst(3, 3, true)).toBe(false);
+    expect(missingFirst(0, 0, true)).toBe(false);
+    expect(missingFirst(0, undefined, true)).toBe(false);
+  });
+
+  it('shows no note for errors that come just after the parse is done', () => {
+    vi.useFakeTimers();
+    const shown: boolean[] = [];
+    const note = missedNote(MISSED_AFTER_MS, (missed) => shown.push(missed));
+    // The progress record that says the parse is done comes first, with 98 of 100 errors…
+    note.update(missingFirst(98, 100, true));
+    vi.advanceTimersByTime(MISSED_AFTER_MS - 1);
+    // …and the last two come just after it.
+    note.update(missingFirst(100, 100, true));
+    vi.advanceTimersByTime(MISSED_AFTER_MS * 10);
+    expect(shown).not.toContain(true);
+  });
+
+  it(`shows the note once the list has stayed short for ${MISSED_AFTER_MS} ms`, () => {
+    vi.useFakeTimers();
+    let missed = false;
+    const note = missedNote(MISSED_AFTER_MS, (on) => {
+      missed = on;
+    });
+    note.update(missingFirst(60, 5_000, true));
+    vi.advanceTimersByTime(MISSED_AFTER_MS - 1);
+    expect(missed).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(missed).toBe(true);
+    // An error that comes later hides it while the wait starts again.
+    note.update(missingFirst(61, 5_000, true));
+    expect(missed).toBe(false);
+    note.stop();
+    vi.advanceTimersByTime(MISSED_AFTER_MS);
+    expect(missed).toBe(false);
   });
 });

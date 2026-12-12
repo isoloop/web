@@ -7,8 +7,16 @@
 // (A5a), and the output viewer, the summary and the error list (A5b); the
 // query box's input (A4b) goes here.
 import type { LineError, Progress, Stats } from 'editor-contracts';
-import { useCallback, useEffect, useState } from 'preact/hooks';
-import { addError, addProgress, NO_ERRORS, seenErrors, shownErrors } from '../panels/errors.ts';
+import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
+import {
+  addError,
+  addProgress,
+  MISSED_AFTER_MS,
+  missedNote,
+  missingFirst,
+  NO_ERRORS,
+  shownErrors,
+} from '../panels/errors.ts';
 import { ErrorList } from '../panels/ErrorList.tsx';
 import { Summary } from '../panels/Summary.tsx';
 import { InputViewer } from '../viewer/InputViewer.tsx';
@@ -45,6 +53,18 @@ export function Editor({ where, useProgress, useRequestPage, useStats, useErrors
   const [errors, setErrors] = useState(NO_ERRORS);
   useErrors(useCallback((error: LineError) => setErrors((list) => addError(list, error)), []));
   useEffect(() => setErrors((list) => addProgress(list, progress?.id)), [progress]);
+  const shown = shownErrors(errors);
+  // The parse reached the file's end: a list short of its first errors then is missing some.
+  const done =
+    progress?.size !== undefined &&
+    progress.bytes >= progress.size &&
+    progress.blocked === undefined;
+  const short = missingFirst(shown.length, stats?.errors, done);
+  const [missed, setMissed] = useState(false);
+  const note = useMemo(() => missedNote(MISSED_AFTER_MS, setMissed), []);
+  useEffect(() => note.stop, [note]);
+  // Any change starts the wait again: errors just after the last progress record show no note.
+  useEffect(() => note.update(short), [note, short, errors, stats, progress]);
   return (
     <section class="editor" data-part="editor" data-where={where}>
       <h2>Editor</h2>
@@ -59,7 +79,7 @@ export function Editor({ where, useProgress, useRequestPage, useStats, useErrors
       <OutputViewer progress={progress} request={request} />
       <div class="panels">
         <Summary stats={stats} />
-        <ErrorList errors={shownErrors(errors)} total={stats?.errors} seen={seenErrors(errors)} />
+        <ErrorList errors={shown} total={stats?.errors} missed={missed} />
       </div>
     </section>
   );

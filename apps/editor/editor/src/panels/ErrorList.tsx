@@ -1,9 +1,9 @@
 // The error list (M9 A5b): the lines that aren't records, from
 // `parse.errors`, one entry per line (errors.ts, decision 81). It lists the
 // first SHOWN_ERRORS lines of the file; the count of all of them is the
-// summary's, from `parse.stats`. When the summary counts more than the list
-// has seen, the topic no longer holds the file's first errors (it keeps the
-// last 1,000), and the list says so rather than "No errors" or "The first".
+// summary's, from `parse.stats`. Once the parse is done, a list short of
+// those first lines says so (`missed`, from errors.ts), rather than "No
+// errors" or "The first".
 import type { LineError } from 'editor-contracts';
 import { SHOWN_ERRORS } from './errors.ts';
 
@@ -18,7 +18,7 @@ export const ERROR_TEXT = {
   line: (line: number) => `Line ${line.toLocaleString('en')}`,
   first: (total: number) =>
     `The first ${SHOWN_ERRORS} of ${total.toLocaleString('en')} lines with errors.`,
-  missed: 'This list started after these errors were reported, so it doesn’t show them.',
+  missed: `This list is missing some of the file’s first ${SHOWN_ERRORS} lines with errors.`,
 } as const;
 
 export type ErrorListProps = {
@@ -26,12 +26,11 @@ export type ErrorListProps = {
   errors: readonly LineError[];
   /** All the lines with errors, from the summary's count, when known. */
   total: number | undefined;
-  /** Distinct lines with errors the list has seen for the file. */
-  seen: number;
+  /** The list is missing some of the file's first lines with errors (`missedNote`). */
+  missed: boolean;
 };
 
-export function ErrorList({ errors, total, seen }: ErrorListProps) {
-  const missed = total !== undefined && total > seen;
+export function ErrorList({ errors, total, missed }: ErrorListProps) {
   return (
     <section
       class="panel"

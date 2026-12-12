@@ -80,6 +80,22 @@ for (const editor of ['isolate', 'main'] as const) {
 
 const entries = (page: Page) => errorList(page).locator('li');
 const inputFile = (page: Page) => page.locator('[data-viewer="input"]');
+/** Lines the engine has parsed, from the status line: "ready, N lines parsed". */
+const linesParsed = async (page: Page): Promise<number> =>
+  Number(
+    (await page.getByRole('status').locator('[data-engine]').textContent())?.match(
+      /(\d+) lines/,
+    )?.[1],
+  );
+/**
+ * The list says it's missing errors only once it has stayed short for 2 s
+ * (the editor's MISSED_AFTER_MS), so a check that it doesn't waits longer.
+ */
+const expectNoNote = async (page: Page): Promise<void> => {
+  await page.waitForTimeout(2_500);
+  await expect(errorList(page)).not.toHaveAttribute('data-missed');
+  await expect(errorList(page)).not.toContainText('missing');
+};
 
 for (const editor of ['isolate', 'main'] as const) {
   for (const engine of ['isolate', 'main'] as const) {
@@ -97,6 +113,22 @@ for (const editor of ['isolate', 'main'] as const) {
       await expect(entries(page)).toHaveCount(1, { timeout: 30_000 });
       await expect(entries(page).nth(0)).toHaveText('Line 7: not valid JSON');
       await expect(summary(page)).toHaveAttribute('data-errors', '1');
+    });
+
+    test(`editor=${editor}, engine=${engine}: lists the first 100 of 5,000 errors, with no note`, async ({
+      page,
+    }) => {
+      await page.goto(`./?editor=${editor}&engine=${engine}`);
+      await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
+        'data-engine',
+        'ready',
+      );
+      await openMade(page, 'bad', 5_000);
+      await expect(summary(page)).toHaveAttribute('data-errors', '5000', { timeout: 30_000 });
+      await expect(entries(page).first()).toHaveAttribute('data-error-line', '1');
+      await expect(entries(page)).toHaveCount(100);
+      await expect(errorList(page)).toContainText('The first 100 of 5,000 lines with errors.');
+      await expectNoNote(page);
     });
   }
 }
@@ -128,27 +160,25 @@ test('editor=isolate: lists the errors again after the editor restarts', async (
   await expect(errorList(page)).not.toContainText('No errors');
 });
 
-test('editor=isolate: says it missed the first errors after a restart mid-parse', async ({
+test('editor=isolate: lists the open file’s first errors again after a restart mid-parse', async ({
   page,
 }) => {
   test.setTimeout(180_000);
   await ready(page, 'isolate');
-  // Every line an error: far more than the 1,000 the topic keeps.
-  await openMade(page, 'bad', 400_000);
+  // Every line an error: far more than the 1,000 the topic keeps, but the
+  // engine publishes only the first 100, so the topic still holds them.
+  const lines = 2_000_000;
+  await openMade(page, 'bad', lines);
   await expect
     .poll(async () => Number(await summary(page).getAttribute('data-errors')), { timeout: 60_000 })
-    .toBeGreaterThan(5_000);
+    .toBeGreaterThan(0);
+  // The restart comes before the parse is done.
+  expect(await linesParsed(page)).toBeLessThan(lines);
   await killEditor(page);
-  await expect(summary(page)).toHaveAttribute('data-errors', '400000', { timeout: 120_000 });
-  await expect(errorList(page)).toHaveAttribute('data-missed', '', { timeout: 30_000 });
-  await expect(errorList(page)).toContainText(
-    'This list started after these errors were reported, so it doesn’t show them.',
-  );
-  await expect(errorList(page)).not.toContainText('The first 100');
-  await expect(errorList(page)).not.toContainText('No errors');
-  // The restarted list starts from what the topic still kept, the last
-  // 1,000 errors at the restart, so the file's first lines aren't in it.
-  // Without the restart the list would have them from the start.
-  const first = Number(await entries(page).first().getAttribute('data-error-line'));
-  expect(first).toBeGreaterThan(1_000);
+  await expect(entries(page)).toHaveCount(100, { timeout: 30_000 });
+  await expect(entries(page).first()).toHaveAttribute('data-error-line', '1');
+  await expect(entries(page).last()).toHaveAttribute('data-error-line', '100');
+  await expect(summary(page)).toHaveAttribute('data-errors', String(lines), { timeout: 120_000 });
+  await expect(errorList(page)).toContainText('The first 100 of 2,000,000 lines with errors.');
+  await expectNoNote(page);
 });
