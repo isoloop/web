@@ -115,6 +115,37 @@ describe('sweepParts', () => {
   });
 });
 
+describe('sweepParts after a failed generation', () => {
+  it('keeps a part a sync access handle holds by default, for the next sweep', async () => {
+    const part = `part-${ID1}-logs-1mib-seed1.ndjson`;
+    const { root, dir } = fakeRoot([part]);
+    dir('editor', 'files').files.set(part, 10);
+    expect(await sweepParts(root, fakeLocks([]))).toBe(0);
+    expect([...dir('editor', 'files').files.keys()]).toEqual([part]);
+  });
+
+  it('removes a part the killed worker still holds once it lets go, when told to try again', async () => {
+    const part = `part-${ID1}-logs-1mib-seed1.ndjson`;
+    const held = [part];
+    const { root, dir } = fakeRoot(held);
+    const files = dir('editor', 'files');
+    files.files.set(part, 10);
+    files.files.set(`part-${ID2}-a.ndjson`, 10);
+    // The worker lets go after the first try.
+    setTimeout(() => held.pop(), 5);
+    expect(await sweepParts(root, fakeLocks([openLock(ID2)]), { tries: 20, retryMs: 10 })).toBe(1);
+    expect([...files.files.keys()]).toEqual([`part-${ID2}-a.ndjson`]);
+  });
+
+  it('gives up on a part still held after its tries', async () => {
+    const part = `part-${ID1}-logs-1mib-seed1.ndjson`;
+    const { root, dir } = fakeRoot([part]);
+    dir('editor', 'files').files.set(part, 10);
+    expect(await sweepParts(root, fakeLocks([]), { tries: 3, retryMs: 1 })).toBe(0);
+    expect([...dir('editor', 'files').files.keys()]).toEqual([part]);
+  });
+});
+
 describe('removeKeepPart', () => {
   it('removes what a failed keep of the open file copied, waiting while a handle holds it', async () => {
     const part = `part-${ID1}-a.ndjson`;

@@ -400,6 +400,12 @@ test('keeps a file when asked again right after the engine crashed mid-keep', as
   const said = (await files(page).locator('[data-message]').allTextContents()).join(' ');
   test.skip(!seen && /Not enough storage/.test(said), 'this profile has no room for 100 MiB');
   expect(seen).toBe(true);
+  // The restarted engine's remote is slow to load, so the page is surely
+  // asked to keep while the engine is down, however fast the restart.
+  await page.route(`http://localhost:4801/**`, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    await route.continue();
+  });
   await killEngine(page);
   await expect(files(page).locator('[data-message]')).toHaveText(
     /The engine stopped while it kept the file|Kept/,
@@ -409,8 +415,10 @@ test('keeps a file when asked again right after the engine crashed mid-keep', as
     ((await files(page).locator('[data-message]').textContent()) ?? '').startsWith('Kept'),
     'the copy finished before the kill',
   );
+  // Not while the engine is down: a request then would wait out its timeout.
+  await expect(keep).toBeDisabled();
   // At once: the click waits until the restarted engine listens.
-  await keep.click({ timeout: 30_000 });
+  await keep.click({ timeout: 60_000 });
   await expect(files(page).locator('[data-message]')).toHaveText(/^Kept/, { timeout: 30_000 });
   const stored = Object.entries(await storedFiles(page));
   expect(stored).toHaveLength(1);
