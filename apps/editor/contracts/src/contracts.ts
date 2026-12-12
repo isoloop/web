@@ -166,7 +166,7 @@ export const parseProgress = topic('parse.progress.v1', {
     outputLines: count,
     ms: z.number().nonnegative(),
     reparsedBytes: count,
-    blocked: z.enum(['open_elsewhere']).exactOptional(),
+    blocked: z.enum(['open_elsewhere', 'no_space', 'failed']).exactOptional(),
   }),
   retention: { kind: 'last-n', n: 1 },
 });

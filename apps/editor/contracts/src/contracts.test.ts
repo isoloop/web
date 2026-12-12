@@ -185,7 +185,8 @@ describe('the editor topics', () => {
       reparsedBytes: 0,
     };
     expect(valid(parseProgress.schema, progress)).toBe(true);
-    expect(valid(parseProgress.schema, { ...progress, blocked: 'open_elsewhere' })).toBe(true);
+    for (const blocked of ['open_elsewhere', 'no_space', 'failed'])
+      expect(valid(parseProgress.schema, { ...progress, blocked })).toBe(true);
     expect(valid(parseProgress.schema, { ...progress, blocked: 'busy' })).toBe(false);
     expect(valid(parseProgress.schema, { ...progress, id: newFileId() })).toBe(true);
     expect(valid(parseProgress.schema, { ...progress, id: '' })).toBe(false);
