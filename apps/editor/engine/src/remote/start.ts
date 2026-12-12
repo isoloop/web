@@ -17,12 +17,13 @@
 // - The parse runs in slices of at most 10 ms, one engine call at a time,
 //   so a `results.page` request waits at most a slice (decision 26).
 // - Errors, progress, stats and the checkpoint go out together, at most
-//   every PUBLISH_EVERY_MS (sooner past ERRORS_PER_FLUSH errors), and once
-//   more when the parse is done.
+//   every PUBLISH_EVERY_MS, and once more when the parse is done. Only the
+//   errors of a file's first ERRORS_PER_FILE lines with errors go out.
 // - `file.keep` copies the open file into OPFS in pieces, between which the
 //   bus answers pages (decision 84).
 import {
   CURRENT,
+  ERRORS_PER_FILE,
   fileKeep,
   fileOpened,
   keptFileName,
@@ -66,8 +67,6 @@ export const PUBLISH_EVERY_MS = 100;
  * to say so.
  */
 export const WATCH_WAIT_MS = 1_000;
-/** Most errors in one flush, so the bus never has 1,000 calls waiting (it refuses more). */
-const ERRORS_PER_FLUSH = 500;
 /** Where the output files go in OPFS, apart from the bus's `isoloop/` (decision 29). */
 const OUTPUT_DIR = ['editor', 'output'] as const;
 
@@ -92,7 +91,29 @@ export interface StartOptions {
   estimate?: () => Promise<{ quota?: number; usage?: number }>;
 }
 
-const EMPTY_PROGRESS: Progress = { bytes: 0, lines: 0, ms: 0, reparsedBytes: 0 };
+const EMPTY_PROGRESS: Progress = {
+  bytes: 0,
+  lines: 0,
+  outputBytes: 0,
+  outputLines: 0,
+  ms: 0,
+  reparsedBytes: 0,
+};
+
+/** A page asked for past any output's end: it carries the output's total and no lines. */
+const PAST_END = Number.MAX_SAFE_INTEGER;
+
+/**
+ * The step's errors that are among the file's first ERRORS_PER_FILE lines
+ * with errors, the only ones published (decision 91). The step's stats count
+ * the file's errors so far, from its start: a restarted engine resumes them
+ * from the checkpoint, so the limit holds across a restart. The step's own
+ * errors are the last of that count, in line order.
+ */
+export function firstErrors(step: Pick<ParseStep, 'errors' | 'stats'>): ParseError[] {
+  const before = step.stats.errors - step.errors.length;
+  return step.errors.slice(0, Math.max(0, ERRORS_PER_FILE - before));
+}
 
 /**
  * Whether opening a file failed because another tab holds it (decision 30):
@@ -237,6 +258,16 @@ export async function readOpenedFile(opened: Opened): Promise<Blob> {
 
 const emptyPage = ({ of, from }: PageRequest): Page => ({ of, from, lines: [], cut: [], total: 0 });
 
+/** A step with what the wiring adds to its progress: the output's line count and the plan's id. */
+type Stamped = ParseStep & { outputLines: number; planId: string | undefined };
+
+/** A step's progress as `parse.progress` carries it, before the file's id and size. */
+const progressOf = ({ progress, outputLines, planId }: Stamped): Progress => ({
+  ...progress,
+  outputLines,
+  ...(planId === undefined ? {} : { planId }),
+});
+
 /**
  * Starts the engine on a bus.
  * @param bus The shell's kernel on the main thread, or `ctx.bus` in an isolate.
@@ -276,8 +307,9 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
    * then, since applying it empties the output and no parse would rebuild
    * it, so pages would show an empty or wrong result. The next open applies
    * it; a plan applied before that replaces it.
+   * Its `planId` goes with it, taken only when it is applied.
    */
-  let heldPlan: QueryPlan | undefined;
+  let heldPlan: { plan: QueryPlan; id: string } | undefined;
   /** Bumped on each open: a parse loop of an older one stops. */
   let generation = 0;
   let parsing = false;
@@ -302,6 +334,12 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
    * carry it next to `id`, so the viewer sizes its scroll range by bytes.
    */
   let openSize: number | undefined;
+  /**
+   * The id of the plan the engine runs, from `query` (decision 88): set in
+   * the same engine call as the plan, so a step is stamped with the plan it
+   * was made under, never one that arrived since.
+   */
+  let planId: string | undefined;
   const withId = (progress: Progress): Progress =>
     openId === undefined
       ? progress
@@ -321,30 +359,25 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
   let lastFlush = -Infinity;
 
   /**
-   * Sends the held errors, then progress, stats and the checkpoint. The last
-   * errors and the state are handed to the bus in one go, with no await
-   * between, and a crash ends a worker between two tasks, so a restarted
-   * engine doesn't resume from a checkpoint older than an error on the bus.
-   * Past ERRORS_PER_FLUSH errors, the earlier ones go out first, a batch at
-   * a time, so the bus never has 1,000 calls waiting; a crash between two
-   * batches reports those errors again after the restart. Once the engine
-   * stops, or another file opens, the rest goes unsent.
+   * Sends the held errors, then progress, stats and the checkpoint, handed
+   * to the bus in one go, with no await between: a crash ends a worker
+   * between two tasks, so a restarted engine doesn't resume from a
+   * checkpoint older than an error on the bus. At most ERRORS_PER_FILE
+   * errors are ever held ({@link firstErrors}), well under the 1,000 calls
+   * the bus lets wait. Once the engine stops, or another file opens, what's
+   * held goes unsent.
    */
-  const flush = async (step: ParseStep, current: () => boolean): Promise<void> => {
+  const flush = async (step: Stamped): Promise<void> => {
     lastFlush = performance.now();
     const errors = held;
     held = [];
-    const publish = (some: ParseError[]): Promise<void>[] =>
-      some.map((error) => bus.publish(parseErrors, error));
-    let from = 0;
-    for (; errors.length - from > ERRORS_PER_FLUSH; from += ERRORS_PER_FLUSH) {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- a batch at a time
-      await Promise.all(publish(errors.slice(from, from + ERRORS_PER_FLUSH)));
-      if (!current()) return;
-    }
+    // Each error names its file, as progress does, so a reader from `earliest` keeps the open file's.
+    const id = openId;
     await Promise.all([
-      ...publish(errors.slice(from)),
-      bus.publish(parseProgress, (shown = withId(step.progress))),
+      ...errors.map((error) =>
+        bus.publish(parseErrors, id === undefined ? error : { ...error, id }),
+      ),
+      bus.publish(parseProgress, (shown = withId(progressOf(step)))),
       bus.publish(parseStats, step.stats),
       ...(viewed || step.done
         ? [bus.publish(parseCheckpoint, step.checkpoint, { key: CURRENT })]
@@ -395,7 +428,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     // starts none while it's set.
     const canParse = (): boolean => current() && ready;
     /** The last slice whose state hasn't gone out: it goes out before a stop's code. */
-    let unsent: ParseStep | undefined;
+    let unsent: Stamped | undefined;
     try {
       // One slice, its publishes and a turn for the bus before the next:
       // each waits on the last, so the awaits are in the loop.
@@ -403,18 +436,22 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
       while (canParse()) {
         // This slice sees every plan applied so far.
         again = false;
-        const step = await run(haltingOn(mine, async () => engine.parse()));
+        const step = await run(
+          haltingOn(mine, async (): Promise<Stamped> => {
+            const made = await engine.parse();
+            // The output's line count, read in the same call as the step, so
+            // the pair matches: a page past the end carries the total alone.
+            const { total } = await engine.page({ of: 'output', from: PAST_END, count: 1 });
+            return { ...made, outputLines: total, planId };
+          }),
+        );
         if (!current()) return;
         at = step.checkpoint;
-        held.push(...step.errors);
+        held.push(...firstErrors(step));
         unsent = step;
-        if (
-          step.done ||
-          held.length >= ERRORS_PER_FLUSH ||
-          performance.now() - lastFlush >= publishEveryMs
-        ) {
+        if (step.done || performance.now() - lastFlush >= publishEveryMs) {
           unsent = undefined;
-          await flush(step, current);
+          await flush(step);
         }
         if (step.done) return;
         // Lets the bus deliver: a request, a new plan or a new file.
@@ -425,7 +462,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
       // The state of the last slice that went through goes out first, so the
       // stop's code carries the progress the engine had, not the last sent.
       if (unsent && current())
-        await flush(unsent, current).catch((error: unknown) => {
+        await flush(unsent).catch((error: unknown) => {
           console.error('The engine could not publish its state before stopping:', error);
         });
       stoppedBy(e, mine);
@@ -452,14 +489,16 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
    * in the queue, when the plan's turn comes, so a plan that arrives while
    * the slice that fails is still running is held too.
    */
-  const applyPlan = (plan: QueryPlan): void => {
+  const applyPlan = (plan: QueryPlan, id: string): void => {
     void run(() => {
       if (halted) {
-        heldPlan = plan;
+        heldPlan = { plan, id };
         return;
       }
       heldPlan = undefined;
       engine.query(plan);
+      // The plan's id is taken only once the engine runs it (decision 88).
+      planId = id;
     })
       // A held plan asks too: `parseAgain` refuses while stopped.
       .then(parseAgain)
@@ -480,9 +519,11 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     const from = saved.get(file.id);
     openId = file.id;
     openSize = undefined;
-    shown = withId(
-      from ? { ...EMPTY_PROGRESS, bytes: from.offset, lines: from.line } : EMPTY_PROGRESS,
-    );
+    shown = withId({
+      ...(from ? { ...EMPTY_PROGRESS, bytes: from.offset, lines: from.line } : EMPTY_PROGRESS),
+      // The plan applied so far, so a blocked record names the plan the output is under.
+      ...(planId === undefined ? {} : { planId }),
+    });
     at = from;
     void run(async () => {
       if (mine !== generation) return;
@@ -493,7 +534,10 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
       heldPlan = undefined;
       if (plan)
         try {
-          engine.query(plan);
+          engine.query(plan.plan);
+          // Its id only now that it's applied, on the records from here on.
+          planId = plan.id;
+          shown = { ...shown, planId };
         } catch (e) {
           console.error('The engine refused a plan:', e);
         }
@@ -672,8 +716,8 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     bus.subscribe(
       query,
       (record) => {
-        const plan: QueryPlan = record.value;
-        applyPlan(plan);
+        const { planId: id, ...plan }: QueryPlan & { planId: string } = record.value;
+        applyPlan(plan, id);
       },
       { from: 'earliest' },
     ),

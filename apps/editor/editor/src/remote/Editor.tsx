@@ -3,11 +3,24 @@
 // `useWatch` and `useRequest` from `@isoloop/preact` in an isolate, the
 // shell's kernel on the main thread. It shows where it runs, whether the
 // engine is up, why the engine stopped when it did (another tab holds the
-// file, storage is full, or another error; decision 78), and the input
-// viewer (A5a); the query box (A4) and the output viewer and panels (A5b)
-// go here.
-import type { Progress } from 'editor-contracts';
+// file, storage is full, or another error; decision 78), the input viewer
+// (A5a), and the output viewer, the summary and the error list (A5b); the
+// query box's input (A4b) goes here.
+import type { LineError, Progress, Stats } from 'editor-contracts';
+import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
+import {
+  addError,
+  addProgress,
+  MISSED_AFTER_MS,
+  missedNote,
+  missingFirst,
+  NO_ERRORS,
+  shownErrors,
+} from '../panels/errors.ts';
+import { ErrorList } from '../panels/ErrorList.tsx';
+import { Summary } from '../panels/Summary.tsx';
 import { InputViewer } from '../viewer/InputViewer.tsx';
+import { OutputViewer } from '../viewer/OutputViewer.tsx';
 import type { RequestPage } from '../viewer/pages.ts';
 
 /** What the page says for each code a stopped parse publishes on `parse.progress` (decision 78). */
@@ -27,11 +40,31 @@ export type EditorProps = {
   useProgress: () => Progress | undefined;
   /** Asks for a `results.page` page; the function must be stable. */
   useRequestPage: () => RequestPage;
+  /** The engine's newest `parse.stats`, or `undefined` before it has one. */
+  useStats: () => Stats | undefined;
+  /** Calls `onError` with each `parse.errors` record, from `earliest`; `onError` is stable. */
+  useErrors: (onError: (error: LineError) => void) => void;
 };
 
-export function Editor({ where, useProgress, useRequestPage }: EditorProps) {
+export function Editor({ where, useProgress, useRequestPage, useStats, useErrors }: EditorProps) {
   const progress = useProgress();
   const request = useRequestPage();
+  const stats = useStats();
+  const [errors, setErrors] = useState(NO_ERRORS);
+  useErrors(useCallback((error: LineError) => setErrors((list) => addError(list, error)), []));
+  useEffect(() => setErrors((list) => addProgress(list, progress?.id)), [progress]);
+  const shown = shownErrors(errors);
+  // The parse reached the file's end: a list short of its first errors then is missing some.
+  const done =
+    progress?.size !== undefined &&
+    progress.bytes >= progress.size &&
+    progress.blocked === undefined;
+  const short = missingFirst(shown.length, stats?.errors, done);
+  const [missed, setMissed] = useState(false);
+  const note = useMemo(() => missedNote(MISSED_AFTER_MS, setMissed), []);
+  useEffect(() => note.stop, [note]);
+  // Any change starts the wait again: errors just after the last progress record show no note.
+  useEffect(() => note.update(short), [note, short, errors, stats, progress]);
   return (
     <section class="editor" data-part="editor" data-where={where}>
       <h2>Editor</h2>
@@ -43,6 +76,11 @@ export function Editor({ where, useProgress, useRequestPage }: EditorProps) {
       </p>
       {progress?.blocked && <p role="alert">{BLOCKED_TEXT[progress.blocked]}</p>}
       <InputViewer progress={progress} request={request} />
+      <OutputViewer progress={progress} request={request} />
+      <div class="panels">
+        <Summary stats={stats} />
+        <ErrorList errors={shown} total={stats?.errors} missed={missed} />
+      </div>
     </section>
   );
 }

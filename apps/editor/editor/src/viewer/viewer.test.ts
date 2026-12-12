@@ -48,6 +48,8 @@ const record = (id: string | undefined, size: number, bytes: number, lines: numb
   ...(id === undefined ? {} : { id, size }),
   bytes,
   lines,
+  outputBytes: 0,
+  outputLines: 0,
   ms: 0,
   reparsedBytes: 0,
 });
