@@ -14,8 +14,8 @@
 // during the parse, and the viewer never scrolls the page itself. Those specs
 // start early in the parse and take one offset, not a search, so the parse's
 // speed leaves them room. A file of a few huge lines then many short ones,
-// and the reverse, reach their last line with End. A new file starts at its
-// top (decision 87).
+// and the reverse, reach their last line with End, in every engine. A new
+// file starts at its top (decision 87).
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import {
@@ -316,10 +316,7 @@ for (const editor of ['isolate', 'main'] as const) {
 for (const editor of ['isolate', 'main'] as const) {
   test(`editor=${editor}: a file that starts with huge lines reaches its last line with End`, async ({
     page,
-    browserName,
   }) => {
-    // The range is page logic, the same in every engine; WebKit's persistent profile makes it slow to start.
-    test.skip(browserName === 'webkit', 'Chromium and Firefox cover it');
     test.setTimeout(120_000);
     await page.goto(`./?editor=${editor}&engine=isolate`);
     await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
@@ -343,10 +340,7 @@ for (const editor of ['isolate', 'main'] as const) {
 for (const editor of ['isolate', 'main'] as const) {
   test(`editor=${editor}: a file that ends with huge lines reaches its last line with End`, async ({
     page,
-    browserName,
   }) => {
-    // The range is page logic, the same in every engine; WebKit's persistent profile makes it slow to start.
-    test.skip(browserName === 'webkit', 'Chromium and Firefox cover it');
     test.setTimeout(120_000);
     await page.goto(`./?editor=${editor}&engine=isolate`);
     await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
