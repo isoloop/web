@@ -4,15 +4,16 @@ import { PORTS } from './src/remotes.ts';
 // The editor, served by scripts/serve.ts: the built shell from `vite preview`
 // (with the CSP header) and each remote on its own port, in all three engines.
 // WebKit runs in a persistent profile (e2e/fixtures.ts), as decision 28 asks,
-// since its temporary sessions have no OPFS. The `-load` projects exist
-// because CI runs one per engine for every app; the editor has no timing
-// tests yet.
+// since its temporary sessions have no OPFS. The `-load` projects hold the
+// tests that time things under load (`*.load.spec.ts`); CI runs them alone,
+// one test at a time, after the rest.
 const ENGINES = [
   ['chromium', 'Desktop Chrome'],
   ['firefox', 'Desktop Firefox'],
   ['webkit', 'Desktop Safari'],
 ] as const;
 const shell = `http://localhost:${PORTS.shell}/`;
+const LOAD = /\.load\.spec\.ts$/;
 
 export default defineConfig({
   testDir: 'e2e',
@@ -29,7 +30,7 @@ export default defineConfig({
     reuseExistingServer: !process.env['CI'],
   },
   projects: ENGINES.flatMap(([name, device]) => [
-    { name, use: { ...devices[device] } },
-    { name: `${name}-load`, use: { ...devices[device] }, testMatch: /^$/ },
+    { name, use: { ...devices[device] }, testIgnore: LOAD },
+    { name: `${name}-load`, use: { ...devices[device] }, testMatch: LOAD },
   ]),
 });
