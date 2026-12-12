@@ -23,8 +23,11 @@ export default defineConfig({
   reporter: process.env['CI'] ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: { baseURL: shell },
   webServer: {
-    // The E2E build exposes the kernel to the specs (src/main.tsx).
-    command: 'VITE_EDITOR_E2E=1 pnpm build && pnpm preview',
+    // The E2E build exposes the kernel to the specs (src/main.tsx). The shell
+    // is a development build, so StrictMode runs each effect twice
+    // (e2e/strict-mode.spec.ts); the remotes are built as usual.
+    command:
+      'pnpm build:remotes && NODE_ENV=development VITE_EDITOR_E2E=1 pnpm exec vite build --configLoader runner && pnpm preview',
     timeout: 180_000,
     url: shell,
     reuseExistingServer: !process.env['CI'],
