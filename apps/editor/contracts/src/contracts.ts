@@ -31,7 +31,7 @@ export const MEMORY_MAX_BYTES = 60 * 1024 * 1024;
 
 /**
  * The most `parse.errors` records the engine publishes for one file: those
- * of its first 100 lines with errors (the plan), the ones the error list
+ * of its first 100 lines with errors (decision 91), the ones the error list
  * shows. `parse.stats` counts every line with an error.
  */
 export const ERRORS_PER_FILE = 100;

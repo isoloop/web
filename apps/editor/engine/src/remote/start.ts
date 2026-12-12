@@ -105,7 +105,7 @@ const PAST_END = Number.MAX_SAFE_INTEGER;
 
 /**
  * The step's errors that are among the file's first ERRORS_PER_FILE lines
- * with errors, the only ones published (the plan). The step's stats count
+ * with errors, the only ones published (decision 91). The step's stats count
  * the file's errors so far, from its start: a restarted engine resumes them
  * from the checkpoint, so the limit holds across a restart. The step's own
  * errors are the last of that count, in line order.

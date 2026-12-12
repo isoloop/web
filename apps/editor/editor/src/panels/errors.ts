@@ -1,6 +1,6 @@
 // What the error list keeps of `parse.errors` (decision 81): one entry per
 // line, the first SHOWN_ERRORS lines of the open file. The engine publishes
-// only those (ERRORS_PER_FILE, the plan), so the topic, which keeps the last
+// only those (ERRORS_PER_FILE, decision 91), so the topic, which keeps the last
 // 1,000, still holds the open file's when an editor restarts, and a reader
 // that falls behind loses none of them. How many lines aren't records is the
 // summary's count (`parse.stats`), which the engine keeps exact.
