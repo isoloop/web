@@ -788,6 +788,37 @@ describe('startEngine', () => {
       },
     );
 
+    it('holds a plan delivered while the open that fails is still reading the file', async () => {
+      const { bus, values, request } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const reading = gate();
+      const release = gate();
+      let fail = true;
+      stops.push(
+        startEngine(bus, {
+          publishEveryMs: 0,
+          readFile: async (file) => {
+            if (!fail) return delayed(0)(file);
+            reading.open();
+            await release.opened;
+            throw new Error('gone');
+          },
+        }),
+      );
+      await bus.publish(fileOpened, opened);
+      await reading.opened;
+      await bus.publish(query, PLANS['count'] ?? {}, { key: CURRENT });
+      release.open();
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('failed'));
+      fail = false;
+      await bus.publish(fileOpened, { ...opened, id: 'f2' });
+      await parsed(() => values(parseCheckpoint));
+      expect((await request({ of: 'output', from: 0, count: 5 })).lines).toEqual([
+        expect.stringMatching(COUNT_LINE),
+      ]);
+      error.mockRestore();
+    });
+
     it('applies the newer of two plans when the older was held and the newer is queued at the open', async () => {
       const { bus, values, request } = memoryBus();
       const error = vi.spyOn(console, 'error').mockImplementation(() => {});
