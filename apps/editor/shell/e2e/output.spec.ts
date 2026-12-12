@@ -6,9 +6,9 @@
 // new scrolling element (decisions 87 and 88). Past the memory cap the
 // viewer says why there are no lines (decision 79). The editor runs in an
 // isolate and on the main thread; the engine in an isolate (on the main
-// thread it can't answer pages yet: the shell README's "Not yet"). The page
-// has no query box input yet, so the specs publish plans through the kernel
-// the E2E build exposes, with a fresh `planId` as the query box does.
+// thread it can't answer pages yet: the shell README's "Not yet"). The specs
+// publish plans through the kernel the E2E build exposes, with a fresh
+// `planId` as the query box does; query.spec.ts types them into the box.
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import {

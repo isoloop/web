@@ -4,8 +4,8 @@
 // shell's kernel on the main thread. It shows where it runs, whether the
 // engine is up, why the engine stopped when it did (another tab holds the
 // file, storage is full, or another error; decision 78), the input viewer
-// (A5a), and the output viewer, the summary and the error list (A5b); the
-// query box's input (A4b) goes here.
+// (A5a), the query box's input (A4b), and the output viewer, the summary and
+// the error list (A5b).
 import type { LineError, Progress, Stats } from 'editor-contracts';
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
 import {
@@ -22,6 +22,7 @@ import { ErrorList } from '../panels/ErrorList.tsx';
 import { Summary } from '../panels/Summary.tsx';
 import { InputViewer } from '../viewer/InputViewer.tsx';
 import { OutputViewer } from '../viewer/OutputViewer.tsx';
+import { QueryBox, type PublishQuery } from '../query/QueryBox.tsx';
 import type { RequestPage } from '../viewer/pages.ts';
 
 /** What the page says for each code a stopped parse publishes on `parse.progress` (decision 78). */
@@ -45,10 +46,20 @@ export type EditorProps = {
   useStats: () => Stats | undefined;
   /** Calls `onError` with each `parse.errors` record, from `earliest`; `onError` is stable. */
   useErrors: (onError: (error: LineError) => void) => void;
+  /** Puts a plan on `query` under `CURRENT`; the function must be stable. */
+  usePublishQuery: () => PublishQuery;
 };
 
-export function Editor({ where, useProgress, useRequestPage, useStats, useErrors }: EditorProps) {
+export function Editor({
+  where,
+  useProgress,
+  useRequestPage,
+  useStats,
+  useErrors,
+  usePublishQuery,
+}: EditorProps) {
   const progress = useProgress();
+  const publishQuery = usePublishQuery();
   const request = useRequestPage();
   const stats = useStats();
   const [errors, setErrors] = useState(NO_ERRORS);
@@ -73,6 +84,7 @@ export function Editor({ where, useProgress, useRequestPage, useStats, useErrors
       </p>
       {progress?.blocked && <p role="alert">{BLOCKED_TEXT[progress.blocked]}</p>}
       <InputViewer progress={progress} request={request} />
+      <QueryBox publish={publishQuery} />
       <OutputViewer progress={progress} request={request} />
       <div class="panels">
         <Summary stats={stats} />
