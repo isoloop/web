@@ -247,7 +247,8 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
         writer?.terminate();
         writer = writerClient(start());
         // The failed worker's output files, which it couldn't remove: the
-        // new one removes them before it opens the next (decision 77).
+        // new one removes them in the background, and the open below
+        // doesn't wait for that (decision 77).
         for (const old of left)
           writer.removeOutput(old).catch((e: unknown) => {
             console.warn(`The output of ${old} was not removed:`, e);
