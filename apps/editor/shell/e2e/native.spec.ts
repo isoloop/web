@@ -4,7 +4,8 @@
 // runs the engine in a worker of the page's own, over `postMessage`. On each:
 // a parse completes, its pages and errors show, the progress names the file
 // and the plan, and only the file's first 100 errors are listed (decisions
-// 85, 86, 88, 89 and 91). On plain native, the writer worker writes the
+// 85, 86, 88, 89 and 91), and a file another build stored opens by its
+// path. On plain native, the writer worker writes the
 // output to OPFS and pages it from there, another tab's hold on that file
 // gives decision 30's message, and a full quota gives `no_space` (decision
 // 78). The specs use the page's own controls: these builds have no E2E hook.
@@ -138,6 +139,32 @@ for (const build of ['native', 'native-workers'] as const) {
     await pick(page, 'second.ndjson', made(300, 100));
     await expect(editor.locator('output')).toHaveText('ready, 300 lines parsed');
     await expect(errors).toHaveAttribute('data-shown', '3');
+  });
+}
+
+for (const build of ['native', 'native-workers'] as const) {
+  test(`${BUILDS[build].name}: opens a file another build stored, by its path`, async ({
+    page,
+  }) => {
+    await openBuild(page, build);
+    // As the Isoloop build's generator or "keep for later" leaves one in OPFS.
+    const name = `stored-${build}.ndjson`;
+    await page.evaluate(async (file) => {
+      const root = await navigator.storage.getDirectory();
+      const dir = await (
+        await root.getDirectoryHandle('editor', { create: true })
+      ).getDirectoryHandle('files', { create: true });
+      const writer = await (await dir.getFileHandle(file, { create: true })).createWritable();
+      await writer.write('{"s":1}\n{"s":2}\n');
+      await writer.close();
+    }, name);
+    const editor = await openBuild(page, build);
+    await page.getByRole('button', { name }).click();
+    await expect(editor.locator('output')).toHaveText('ready, 2 lines parsed');
+    await expect(page.locator('[data-current]')).not.toContainText('isn’t stored');
+    await expect(
+      editor.locator('[data-viewer="input"] .viewer-row[data-line="2"] .viewer-text'),
+    ).toHaveText('{"s":2}');
   });
 }
 

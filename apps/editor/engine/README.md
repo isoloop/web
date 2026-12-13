@@ -83,7 +83,7 @@ The two native builds have no kernel (decisions 8 and 68). Their parts call the 
 - **Plain native** calls `driveDefaultEngine({ writer, onState, onBlocked })` from `./Engine` on the main thread: the TypeScript engine, writing its output through the writer worker. Its `stop` ends the worker too.
 - **Native + worker** runs the engine in a worker of the shell's own, which calls `serveEngine(post)` from `./Engine` and gets the page's calls over `postMessage`. Each slice's state is one message. The worker has sync access handles, so the engine writes its output to OPFS itself, with no writer worker. The messages are in `editor-contracts/engine-port`.
 
-Neither build reads `parse.checkpoint` or answers `file.keep`: the page has no bus to keep a checkpoint on, and "keep for later" needs one.
+Neither build reads `parse.checkpoint` or answers `file.keep`. The page keeps the newest checkpoint it gets, for a restart (task A7c). "Keep for later" isn't offered in either native build: the plain native engine has no sync access handle, and the native + worker engine could copy the file in its worker, but A7b doesn't add that call.
 
 ## The stub engine
 
