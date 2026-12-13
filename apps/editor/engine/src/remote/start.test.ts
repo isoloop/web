@@ -29,6 +29,7 @@ import { PLANS } from '../contract/fixtures/plans.ts';
 import { createMemoryOutput, type SyncHandle } from '../ts/output.ts';
 import { createTsEngine } from '../ts/ts-engine.ts';
 import { firstErrors, startEngine, type KeepDirectory } from './start.ts';
+import { fakeDirectory, fakeWriterPort, type FakeDirectory } from './writer.fake.ts';
 
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- our own file, written by write-expected.ts
 const want = (expectedJson as Expected)['10mb'] ?? expect.fail('no 10mb in expected.json');
@@ -1662,5 +1663,144 @@ describe('file.keep (decision 84)', () => {
     await fake.bus.publish(fileOpened, { id: 'p1', name: 'a', size: 8, path: 'editor/files/a' });
     expect(await fake.ask<Kept>(fileKeep, { id: 'p1' })).toEqual({ path: 'editor/files/a' });
     expect(kept.calls.handles).toBe(0);
+  });
+});
+
+describe('startEngine with a writer worker, as on the main thread (decision 80)', () => {
+  const small = {
+    id: 'w1',
+    name: 'small.ndjson',
+    size: 24,
+    file: new Blob(['{"a":1}\n{"a":2}\n{"a":3}\n']),
+  };
+
+  it('writes its output through the worker and pages it back from there', async () => {
+    const dir = fakeDirectory();
+    const port = fakeWriterPort(dir);
+    const { bus, values, request } = memoryBus();
+    const stop = startEngine(bus, { writer: () => port });
+    await bus.publish(fileOpened, small);
+    await vi.waitFor(() => expect(values(parseCheckpoint).at(-1)?.offset).toBe(24));
+    expect(new TextDecoder().decode(dir.files.get('w1.ndjson'))).toBe(
+      '{"a":1}\n{"a":2}\n{"a":3}\n',
+    );
+    expect(await request({ of: 'output', from: 1, count: 2 })).toMatchObject({
+      lines: ['{"a":2}', '{"a":3}'],
+      total: 3,
+    });
+    // Stopping ends the worker, once the output is closed.
+    stop();
+    await vi.waitFor(() => expect(port.terminated).toBe(true));
+    expect(dir.files.has('w1.ndjson')).toBe(false);
+  });
+
+  it.each([
+    [
+      'open_elsewhere',
+      'another tab holds the output',
+      (dir: FakeDirectory) => {
+        dir.refuse = () => new DOMException('taken', 'NoModificationAllowedError');
+      },
+    ],
+    [
+      'open_elsewhere',
+      'WebKit’s word for the same',
+      (dir: FakeDirectory) => {
+        dir.refuse = () => new DOMException('taken', 'InvalidStateError');
+      },
+    ],
+    [
+      'no_space',
+      'the quota runs out',
+      (dir: FakeDirectory) => {
+        dir.room = 10;
+      },
+    ],
+  ])('publishes %s when %s in the worker', async (code, _what, set) => {
+    const dir = fakeDirectory();
+    set(dir);
+    const { bus, values } = memoryBus();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stops.push(startEngine(bus, { writer: () => fakeWriterPort(dir), publishEveryMs: 0 }));
+    await bus.publish(fileOpened, small);
+    await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe(code));
+    error.mockRestore();
+  });
+
+  it('publishes failed when the worker can’t load the engine remote’s serveWriter', async () => {
+    const port = fakeWriterPort(fakeDirectory());
+    const { bus, values } = memoryBus();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stops.push(startEngine(bus, { writer: () => port }));
+    port.failLoad('the engine remote has no serveWriter on ./Engine');
+    await bus.publish(fileOpened, small);
+    await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('failed'));
+    error.mockRestore();
+  });
+
+  it('starts a new writer worker on the next open after one failed, so opening again starts over', async () => {
+    const dir = fakeDirectory();
+    const ports = [fakeWriterPort(dir, { loadFails: true }), fakeWriterPort(dir)];
+    let started = 0;
+    const { bus, values } = memoryBus();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stops.push(
+      startEngine(bus, {
+        writer: () => {
+          const port = ports[started] ?? expect.fail('a third writer');
+          started += 1;
+          return port;
+        },
+      }),
+    );
+    await bus.publish(fileOpened, small);
+    await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('failed'));
+    await bus.publish(fileOpened, { ...small, id: 'w2' });
+    await vi.waitFor(() => expect(values(parseCheckpoint).at(-1)?.offset).toBe(24));
+    expect(values(parseProgress).at(-1)).not.toHaveProperty('blocked');
+    expect(started).toBe(2);
+    // The failed worker is ended.
+    expect(ports[0]?.terminated).toBe(true);
+    expect(new TextDecoder().decode(dir.files.get('w2.ndjson'))).toBe(
+      '{"a":1}\n{"a":2}\n{"a":3}\n',
+    );
+    error.mockRestore();
+  });
+
+  it('removes the output file of a writer that crashed mid-parse when the next file opens', async () => {
+    const dir = fakeDirectory();
+    // The first worker dies on its third call: an open, an append, then this.
+    const ports = [fakeWriterPort(dir, { crashAfter: 2 }), fakeWriterPort(dir)];
+    let started = 0;
+    const { bus, values } = memoryBus();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stops.push(
+      startEngine(bus, {
+        publishEveryMs: 0,
+        writer: () => {
+          const port = ports[started] ?? expect.fail('a third writer');
+          started += 1;
+          return port;
+        },
+      }),
+    );
+    await bus.publish(fileOpened, { ...opened, id: 'crashed' });
+    await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('failed'));
+    expect(dir.files.has('crashed.ndjson')).toBe(true);
+    await bus.publish(fileOpened, small);
+    await vi.waitFor(() => expect(values(parseCheckpoint).at(-1)?.offset).toBe(24));
+    expect([...dir.files.keys()]).toEqual(['w1.ndjson']);
+    error.mockRestore();
+  });
+
+  it('keeps the output in memory where the worker has no OPFS (decision 28)', async () => {
+    const { bus, values, request } = memoryBus();
+    stops.push(startEngine(bus, { writer: () => fakeWriterPort(undefined) }));
+    await bus.publish(fileOpened, small);
+    await vi.waitFor(() => expect(values(parseCheckpoint).at(-1)?.offset).toBe(24));
+    expect(await request({ of: 'output', from: 0, count: 1 })).toMatchObject({
+      lines: ['{"a":1}'],
+      total: 3,
+    });
   });
 });

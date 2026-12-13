@@ -49,13 +49,9 @@ import type {
   ProgressBlocked,
 } from '../contract/engine.ts';
 import type { QueryPlan } from '../contract/plan.ts';
-import {
-  createMemoryOutput,
-  createOpfsOutput,
-  type OutputDirectory,
-  type SyncHandle,
-  writeAll,
-} from '../ts/output.ts';
+import { type OutputDirectory, type OutputStore, type SyncHandle, writeAll } from '../ts/output.ts';
+import { opfsOrMemoryOutput, syncDirectory, syncDirectoryAt } from './opfs.ts';
+import { writerClient, type WriterPort } from './writer.ts';
 import { createTsEngine, PIECE_BYTES } from '../ts/ts-engine.ts';
 
 /** How often progress, stats and the checkpoint go out during a parse. */
@@ -67,8 +63,6 @@ export const PUBLISH_EVERY_MS = 100;
  * to say so.
  */
 export const WATCH_WAIT_MS = 1_000;
-/** Where the output files go in OPFS, apart from the bus's `isoloop/` (decision 29). */
-const OUTPUT_DIR = ['editor', 'output'] as const;
 
 /** A `file.opened` record's value. */
 export type Opened = { id: string; name: string; size: number } & (
@@ -77,8 +71,19 @@ export type Opened = { id: string; name: string; size: number } & (
 );
 
 export interface StartOptions {
-  /** The engine to run. Default: the TypeScript engine, writing its output to OPFS where a worker can. */
+  /**
+   * The engine to run. Default: the TypeScript engine, writing its output to
+   * OPFS: itself in a worker, through `writer` on the main thread, and to
+   * memory where neither can.
+   */
   createEngine?: () => Engine;
+  /**
+   * Starts the writer worker the default engine writes its output through,
+   * for an engine on the main thread, which has no sync access handle
+   * (decision 80). The worker ends when the engine stops. Default: none, so
+   * output goes to OPFS where this context can, and to memory elsewhere.
+   */
+  writer?: () => WriterPort;
   /** The bytes of a `file.opened` record. Default: its `file`, or its `path` in OPFS. */
   readFile?: (opened: Opened) => Promise<Blob>;
   /** How often progress, stats and the checkpoint go out during a parse. Default {@link PUBLISH_EVERY_MS}. */
@@ -130,27 +135,6 @@ const blockedBy = (e: unknown): ProgressBlocked => {
   if (e instanceof DOMException && e.name === 'QuotaExceededError') return 'no_space';
   return 'failed';
 };
-
-/** The OPFS directory at `path`, or undefined where a sync access handle can't be had. */
-async function syncDirectoryAt(
-  path: readonly string[],
-): Promise<FileSystemDirectoryHandle | undefined> {
-  const syncHandles =
-    typeof FileSystemFileHandle !== 'undefined' &&
-    'createSyncAccessHandle' in FileSystemFileHandle.prototype;
-  if (!syncHandles || typeof navigator === 'undefined' || !navigator.storage?.getDirectory)
-    return undefined;
-  try {
-    let dir = await navigator.storage.getDirectory();
-    for (const name of path)
-      // oxlint-disable-next-line eslint/no-await-in-loop -- one level at a time
-      dir = await dir.getDirectoryHandle(name, { create: true });
-    return dir;
-  } catch {
-    // No OPFS, as in WebKit's temporary sessions (decision 28): output stays in memory.
-    return undefined;
-  }
-}
 
 /** How long `file.keep` waits between tries for a file another handle still holds. */
 const HELD_RETRY_MS = 250;
@@ -205,42 +189,16 @@ async function storageEstimate(): Promise<{ quota?: number; usage?: number }> {
   return navigator.storage?.estimate ? navigator.storage.estimate() : {};
 }
 
-const isSyncHandle = (value: unknown): value is SyncHandle =>
-  typeof value === 'object' &&
-  value !== null &&
-  ['read', 'write', 'truncate', 'flush', 'close'].every(
-    (call) => typeof Reflect.get(value, call) === 'function',
-  );
-
-/** An OPFS directory as the output store uses it: `createSyncAccessHandle` is in workers only, and not in the DOM's types. */
-function syncDirectory(dir: FileSystemDirectoryHandle): OutputDirectory {
-  return {
-    async getFileHandle(name, options) {
-      const file = await dir.getFileHandle(name, options);
-      return {
-        async createSyncAccessHandle() {
-          const create: unknown = Reflect.get(file, 'createSyncAccessHandle');
-          if (typeof create !== 'function') throw new Error('no sync access handles here');
-          const handle: unknown = await Reflect.apply(create, file, []);
-          if (!isSyncHandle(handle)) throw new Error('not a sync access handle');
-          return handle;
-        },
-      };
-    },
-    removeEntry: (name) => dir.removeEntry(name),
-  };
-}
-
-/** The TypeScript engine, with output in OPFS from a worker and in memory elsewhere. */
-export function createDefaultEngine(): Engine {
-  const dir = syncDirectoryAt(OUTPUT_DIR);
-  return createTsEngine({
-    openOutput: async (id) => {
-      const found = await dir;
-      if (!found) return createMemoryOutput();
-      return createOpfsOutput(syncDirectory(found), `${encodeURIComponent(id)}.ndjson`);
-    },
-  });
+/**
+ * The TypeScript engine, writing its output where `openOutput` says.
+ * @param openOutput Default: OPFS from a worker, memory elsewhere
+ *   ({@link opfsOrMemoryOutput}). On the main thread the app passes a writer
+ *   worker's ({@link writerClient}, decision 80).
+ */
+export function createDefaultEngine(
+  openOutput: (id: string) => Promise<OutputStore> = opfsOrMemoryOutput(),
+): Engine {
+  return createTsEngine({ openOutput });
 }
 
 /** A `file.opened` record's bytes: the dropped `File` itself, or the OPFS file at `path`. */
@@ -275,7 +233,34 @@ const progressOf = ({ progress, outputLines, planId }: Stamped): Progress => ({
  * @returns Stops it.
  */
 export function startEngine(bus: EditorBus, options: StartOptions = {}): () => void {
-  const engine = (options.createEngine ?? createDefaultEngine)();
+  /**
+   * The writer worker, started with the engine so it loads while the page
+   * does. One that failed, such as one whose engine remote didn't load, is
+   * replaced on the next open, so opening a file again starts over.
+   */
+  let writer = options.writer && writerClient(options.writer());
+  const throughWriter =
+    (start: () => WriterPort) =>
+    (id: string): Promise<OutputStore> => {
+      if (!writer || writer.failed) {
+        const left = writer?.unclosed ?? [];
+        writer?.terminate();
+        writer = writerClient(start());
+        // The failed worker's output files, which it couldn't remove: the
+        // new one removes them in the background, and the open below
+        // doesn't wait for that (decision 77).
+        for (const old of left)
+          writer.removeOutput(old).catch((e: unknown) => {
+            console.warn(`The output of ${old} was not removed:`, e);
+          });
+      }
+      return writer.openOutput(id);
+    };
+  const engine = (
+    options.createEngine ??
+    (() => createDefaultEngine(options.writer && throughWriter(options.writer)))
+  )();
+  const endWriter = (): void => writer?.terminate();
   const readFile = options.readFile ?? readOpenedFile;
   const publishEveryMs = options.publishEveryMs ?? PUBLISH_EVERY_MS;
   const watchWaitMs = options.watchWaitMs ?? WATCH_WAIT_MS;
@@ -755,6 +740,6 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     clearTimeout(waiting);
     generation += 1;
     for (const off of offs) off();
-    void run(() => engine.close());
+    void run(() => engine.close()).then(endWriter, endWriter);
   };
 }

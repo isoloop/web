@@ -7,9 +7,13 @@
 // handle writes what fits and returns a shorter count, which the engine
 // turns into the same error. WebKit has no way for a test to set its quota,
 // and filling the real one would take gigabytes, so it skips; the engine's
-// unit tests cover the code itself, short writes included.
+// unit tests cover the code itself, short writes included. Each runs with the
+// engine in its isolate and on the main thread, where its output goes through
+// the writer worker (decision 80).
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
+
+type Engine = 'isolate' | 'main';
 
 /** Lines in the file: about 14 MB, every record copied to the output in OPFS. */
 const LINES = 100_000;
@@ -18,9 +22,9 @@ const ROOM = 2 * 1024 * 1024;
 /** Firefox: the whole temporary storage limit, in KiB, far less than the output. */
 const FIREFOX_LIMIT_KIB = 4096;
 
-/** Opens the editor and waits for the engine. */
-async function openEditor(page: Page) {
-  await page.goto('./');
+/** Opens the editor, with the engine where `engine` says, and waits for it. */
+async function openEditor(page: Page, engine: Engine) {
+  await page.goto(`./?engine=${engine}`);
   await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
     'data-engine',
     'ready',
@@ -80,35 +84,41 @@ async function expectStorageFull(page: Page): Promise<void> {
   expect(input.total).toBeLessThan(LINES);
 }
 
-test('says storage is full when the output runs out of quota, and still pages the input', async ({
-  page,
-  browserName,
-  baseURL,
-  playwright,
-}) => {
-  test.skip(
-    browserName === 'webkit',
-    'WebKit has no way for a test to set its quota, and filling the real one would take gigabytes',
-  );
-  if (browserName === 'chromium') {
-    await openEditor(page);
-    const origin = new URL(baseURL ?? page.url()).origin;
-    const usage = await page.evaluate(async () => (await navigator.storage.estimate()).usage ?? 0);
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: usage + ROOM });
-    await expectStorageFull(page);
-    await cdp.send('Storage.overrideQuotaForOrigin', { origin });
-    return;
-  }
-  // The limit is a launch preference, so this test launches its own Firefox.
-  const firefox = await playwright.firefox.launch({
-    firefoxUserPrefs: { 'dom.quotaManager.temporaryStorage.fixedLimit': FIREFOX_LIMIT_KIB },
+// On the main thread the engine writes through its writer worker (decision
+// 80), whose full quota comes back as the same code.
+for (const engine of ['isolate', 'main'] as const) {
+  test(`engine=${engine}: says storage is full when the output runs out of quota, and still pages the input`, async ({
+    page,
+    browserName,
+    baseURL,
+    playwright,
+  }) => {
+    test.skip(
+      browserName === 'webkit',
+      'WebKit has no way for a test to set its quota, and filling the real one would take gigabytes',
+    );
+    if (browserName === 'chromium') {
+      await openEditor(page, engine);
+      const origin = new URL(baseURL ?? page.url()).origin;
+      const usage = await page.evaluate(
+        async () => (await navigator.storage.estimate()).usage ?? 0,
+      );
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Storage.overrideQuotaForOrigin', { origin, quotaSize: usage + ROOM });
+      await expectStorageFull(page);
+      await cdp.send('Storage.overrideQuotaForOrigin', { origin });
+      return;
+    }
+    // The limit is a launch preference, so this test launches its own Firefox.
+    const firefox = await playwright.firefox.launch({
+      firefoxUserPrefs: { 'dom.quotaManager.temporaryStorage.fixedLimit': FIREFOX_LIMIT_KIB },
+    });
+    try {
+      const limited = await (await firefox.newContext(baseURL ? { baseURL } : {})).newPage();
+      await openEditor(limited, engine);
+      await expectStorageFull(limited);
+    } finally {
+      await firefox.close();
+    }
   });
-  try {
-    const limited = await (await firefox.newContext(baseURL ? { baseURL } : {})).newPage();
-    await openEditor(limited);
-    await expectStorageFull(limited);
-  } finally {
-    await firefox.close();
-  }
-});
+}
