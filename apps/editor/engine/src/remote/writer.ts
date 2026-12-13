@@ -25,6 +25,7 @@ export type WriterCall = { n: number } & (
   | { call: 'page'; store: number; from: number; count: number }
   | { call: 'clear'; store: number }
   | { call: 'close'; store: number }
+  | { call: 'remove'; id: string }
 );
 
 /**
@@ -105,6 +106,12 @@ export function serveWriter(
         await s?.close();
         return undefined;
       }
+      case 'remove': {
+        const found = await dir;
+        // In the background, so the next open doesn't wait for it.
+        if (found) void removeOutput(found, outputFileName(call.id));
+        return undefined;
+      }
       default:
         throw new Error('the writer was sent a call it does not know');
     }
@@ -118,6 +125,41 @@ export function serveWriter(
         (e: unknown) => post({ n: call.n, error: sendError(e) }),
       );
   };
+}
+
+/** How long a removal waits between tries while a handle still holds the file. */
+const HELD_RETRY_MS = 250;
+/** How many tries a removal makes, so about 2 s in all. */
+const HELD_TRIES = 8;
+
+const isHeld = (e: unknown): boolean =>
+  e instanceof DOMException &&
+  (e.name === 'NoModificationAllowedError' || e.name === 'InvalidStateError');
+
+/**
+ * Removes an output file a failed writer left. A worker that died lets go of
+ * its handle when the browser tears it down, which can lag, so it tries again
+ * for a while; a file another tab still holds stays, as when another file
+ * opens (the shell removes it later), and so does one already gone.
+ */
+async function removeOutput(dir: OutputDirectory, name: string): Promise<void> {
+  for (let tries = 1; ; tries++) {
+    try {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one try at a time
+      await dir.removeEntry(name);
+      return;
+    } catch (e) {
+      if (!isHeld(e)) return;
+      if (tries >= HELD_TRIES) {
+        console.warn(`The output file ${name} was not removed:`, e);
+        return;
+      }
+    }
+    // oxlint-disable-next-line eslint/no-await-in-loop -- waits between tries
+    await new Promise((resolve) => {
+      setTimeout(resolve, HELD_RETRY_MS);
+    });
+  }
 }
 
 async function opfsDirectory(): Promise<OutputDirectory | undefined> {
@@ -138,6 +180,13 @@ export interface WriterClient {
   openOutput(id: string): Promise<OutputStore>;
   /** The worker failed: every call fails from now on, and a new client is needed. */
   readonly failed: boolean;
+  /**
+   * The ids whose output file this worker may have made and hasn't closed:
+   * after a failure, what the next worker removes.
+   */
+  readonly unclosed: readonly string[];
+  /** Removes the output file of `id`, unless another tab holds it. */
+  removeOutput(id: string): Promise<void>;
   /** Ends the worker once the calls sent so far are answered. */
   terminate(): void;
 }
@@ -153,6 +202,8 @@ export function writerClient(port: WriterPort): WriterClient {
   let failed: Error | undefined;
   const waiting = new Map<number, { resolve(value: unknown): void; reject(e: Error): void }>();
   let ending = false;
+  /** Ids opened in the worker and not closed there. */
+  const open = new Set<string>();
 
   const failAll = (error: Error): void => {
     failed = error;
@@ -196,9 +247,18 @@ export function writerClient(port: WriterPort): WriterClient {
     get failed() {
       return failed !== undefined;
     },
+    get unclosed() {
+      return [...open];
+    },
+    removeOutput: (id) => call<undefined>({ call: 'remove', id }),
     async openOutput(id) {
+      // Counted from the call on: the worker may make the file and then fail.
+      open.add(id);
       const { store } = await call<{ store: number | undefined }>({ call: 'open', id });
-      if (store === undefined) return createMemoryOutput();
+      if (store === undefined) {
+        open.delete(id);
+        return createMemoryOutput();
+      }
       let total = 0;
       return {
         get total() {
@@ -216,12 +276,15 @@ export function writerClient(port: WriterPort): WriterClient {
         },
         async close() {
           total = 0;
-          // A failed worker holds nothing to close, and the next file must
-          // still open, through a new worker.
+          // A failed worker can't close it, and the next file must still
+          // open: the next worker removes the file (`unclosed`).
           if (failed) return;
-          await call<undefined>({ call: 'close', store }).catch((e: unknown) => {
-            if (!failed) throw e;
-          });
+          await call<undefined>({ call: 'close', store }).then(
+            () => open.delete(id),
+            (e: unknown) => {
+              if (!failed) throw e;
+            },
+          );
         },
       };
     },

@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, it } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { fakeDirectory, fakeWriterPort } from './writer.fake.ts';
 import { writerClient, type WriterPort } from './writer.ts';
 
@@ -98,6 +98,44 @@ describe('the writer worker (decision 80)', () => {
     const store = await client.openOutput('f1');
     port.fail('the worker crashed');
     await expect(store.close()).resolves.toBeUndefined();
+  });
+
+  it('removes a failed writer’s output file through the next writer', async () => {
+    const dir = fakeDirectory();
+    const port = fakeWriterPort(dir);
+    const first = writerClient(port);
+    const store = await first.openOutput('old');
+    await store.append(['{"a":1}']);
+    port.fail('crashed');
+    await store.close();
+    expect(first.unclosed).toEqual(['old']);
+    expect([...dir.files.keys()]).toEqual(['old.ndjson']);
+    await writerClient(fakeWriterPort(dir)).removeOutput('old');
+    await vi.waitFor(() => expect([...dir.files.keys()]).toEqual([]));
+  });
+
+  it('counts a store closed in the worker as closed', async () => {
+    const client = writerClient(fakeWriterPort(fakeDirectory()));
+    const store = await client.openOutput('a');
+    await store.close();
+    expect(client.unclosed).toEqual([]);
+  });
+
+  it('leaves a file another tab holds, as another open does', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const dir = fakeDirectory();
+    await (await writerClient(fakeWriterPort(dir)).openOutput('held')).append(['x']);
+    dir.holdsRemove = () => new DOMException('taken', 'NoModificationAllowedError');
+    vi.useFakeTimers();
+    try {
+      await writerClient(fakeWriterPort(dir)).removeOutput('held');
+      await vi.runAllTimersAsync();
+      expect([...dir.files.keys()]).toEqual(['held.ndjson']);
+      expect(warn).toHaveBeenCalledOnce();
+    } finally {
+      warn.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it('ends the worker once the calls sent are answered', async () => {

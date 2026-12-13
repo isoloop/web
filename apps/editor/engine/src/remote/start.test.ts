@@ -1767,6 +1767,32 @@ describe('startEngine with a writer worker, as on the main thread (decision 80)'
     error.mockRestore();
   });
 
+  it('removes the output file of a writer that crashed mid-parse when the next file opens', async () => {
+    const dir = fakeDirectory();
+    // The first worker dies on its third call: an open, an append, then this.
+    const ports = [fakeWriterPort(dir, { crashAfter: 2 }), fakeWriterPort(dir)];
+    let started = 0;
+    const { bus, values } = memoryBus();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    stops.push(
+      startEngine(bus, {
+        publishEveryMs: 0,
+        writer: () => {
+          const port = ports[started] ?? expect.fail('a third writer');
+          started += 1;
+          return port;
+        },
+      }),
+    );
+    await bus.publish(fileOpened, { ...opened, id: 'crashed' });
+    await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('failed'));
+    expect(dir.files.has('crashed.ndjson')).toBe(true);
+    await bus.publish(fileOpened, small);
+    await vi.waitFor(() => expect(values(parseCheckpoint).at(-1)?.offset).toBe(24));
+    expect([...dir.files.keys()]).toEqual(['w1.ndjson']);
+    error.mockRestore();
+  });
+
   it('keeps the output in memory where the worker has no OPFS (decision 28)', async () => {
     const { bus, values, request } = memoryBus();
     stops.push(startEngine(bus, { writer: () => fakeWriterPort(undefined) }));

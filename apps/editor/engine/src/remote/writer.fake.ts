@@ -12,6 +12,8 @@ export interface FakeDirectory extends OutputDirectory {
   refuse: (() => Error) | undefined;
   /** Bytes a file may hold; a write past it writes what fits, as Firefox does. */
   room: number;
+  /** Refuses removals with this, as another tab's hold does. */
+  holdsRemove: (() => Error) | undefined;
   /** The most sync access handles that were open at once. */
   readonly mostOpen: number;
 }
@@ -27,6 +29,7 @@ export function fakeDirectory(): FakeDirectory {
   const dir: FakeDirectory = {
     files,
     refuse: undefined,
+    holdsRemove: undefined,
     room: Number.POSITIVE_INFINITY,
     get mostOpen() {
       return mostOpen;
@@ -67,6 +70,7 @@ export function fakeDirectory(): FakeDirectory {
       };
     },
     async removeEntry(name) {
+      if (dir.holdsRemove) throw dir.holdsRemove();
       files.delete(name);
     },
   };
@@ -76,12 +80,16 @@ export function fakeDirectory(): FakeDirectory {
 /**
  * A writer worker in this thread, serving `directory` (undefined: no OPFS).
  * With `loadFails`, it answers every call with `{ failed }`, as the shell's
- * worker file does when the engine remote doesn't load in it.
+ * worker file does when the engine remote doesn't load in it. With
+ * `crashAfter`, it dies on the call after that many, as a crashed worker:
+ * that call and the rest get no answer, and its `error` event fires.
  */
 export function fakeWriterPort(
   directory: OutputDirectory | undefined,
-  { loadFails = false }: { loadFails?: boolean } = {},
+  { loadFails = false, crashAfter }: { loadFails?: boolean; crashAfter?: number } = {},
 ) {
+  let calls = 0;
+  let dead = false;
   const answers = new Set<(e: { data: WriterAnswer }) => void>();
   const errors = new Set<(e: { message?: string }) => void>();
   let terminated = false;
@@ -98,6 +106,13 @@ export function fakeWriterPort(
   } = {
     postMessage(call: WriterCall) {
       if (terminated) throw new Error('posted to a terminated worker');
+      if (dead) return;
+      calls += 1;
+      if (crashAfter !== undefined && calls > crashAfter) {
+        dead = true;
+        queueMicrotask(() => port.fail('the writer crashed'));
+        return;
+      }
       if (loadFails) {
         queueMicrotask(() => port.failLoad('the engine remote did not load'));
         return;

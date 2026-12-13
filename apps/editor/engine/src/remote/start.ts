@@ -243,8 +243,15 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     (start: () => WriterPort) =>
     (id: string): Promise<OutputStore> => {
       if (!writer || writer.failed) {
+        const left = writer?.unclosed ?? [];
         writer?.terminate();
         writer = writerClient(start());
+        // The failed worker's output files, which it couldn't remove: the
+        // new one removes them before it opens the next (decision 77).
+        for (const old of left)
+          writer.removeOutput(old).catch((e: unknown) => {
+            console.warn(`The output of ${old} was not removed:`, e);
+          });
       }
       return writer.openOutput(id);
     };
