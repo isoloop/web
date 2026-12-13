@@ -41,7 +41,7 @@ export interface ParseStore extends EngineListener {
   progress: Watched<Progress>;
   stats: Watched<Stats>;
   errors: EditorSource['errors'];
-  /** The newest checkpoint the engine sent, for a restart (A7c). */
+  /** The newest checkpoint the engine sent. A restart takes the one the native + worker engine keeps (src/native/engine.ts). */
   checkpoint(): EngineCheckpoint | undefined;
 }
 

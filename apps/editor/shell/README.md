@@ -52,8 +52,6 @@ The native shells carry no Isoloop code. A native build fails when a module of a
 
 "Generate logs" and "keep for later" need the kernel: the generator is an isolate, and a keep is a request on the bus. The native builds don't offer them, and the files panel says so for the generator; the files the Isoloop build generated or kept are in the same OPFS, so they're listed and open there. Each native tab holds the same Web Locks for the file it has open as an Isoloop tab, since a tab of any build removes the output that no tab holds.
 
-Crash and block controls come in task A7c.
-
 ## Block and crash
 
 Under the file controls, each part has two controls (decisions 12, 93, 95 and 97): **Block for 3 s** busy-loops the part on the thread it runs on, and **Crash** crashes it. Both wait until the part is up.
