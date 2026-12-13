@@ -1,7 +1,7 @@
 // The parse loop with no bus (decisions 8 and 68), as the native builds run
 // it: the same stamping the Isoloop build publishes, and the same over
 // `postMessage` in a worker (`serveEngine` and `engineClient`).
-import { ERRORS_PER_FILE } from 'editor-contracts';
+import { BLOCK_MS, busy, ERRORS_PER_FILE } from 'editor-contracts';
 import {
   engineClient,
   type EngineCall,
@@ -18,6 +18,12 @@ import type { Engine } from '../contract/engine.ts';
 import { createTsEngine } from '../ts/ts-engine.ts';
 import { driveEngine, type DriverState } from './drive.ts';
 import { serveEngine } from './serve.ts';
+
+// The block control's busy loop, counted instead of run: 3 s a call.
+vi.mock('editor-contracts/values', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('editor-contracts/values')>()),
+  busy: vi.fn(),
+}));
 
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- our own file, written by write-expected.ts
 const want = (expectedJson as Expected)['10mb'] ?? expect.fail('no 10mb in expected.json');
@@ -112,6 +118,64 @@ describe('the parse loop with no bus', () => {
     error.mockRestore();
   });
 
+  it('stops with `failed` on a crash mid-parse, sends nothing after, and parses the next open', async () => {
+    const events: string[] = [];
+    const states: DriverState[] = [];
+    const blocked: { blocked?: string; id?: string }[] = [];
+    const driver = driveEngine({
+      engine: createTsEngine(),
+      publishEveryMs: 0,
+      onState: (state) => {
+        events.push('state');
+        states.push(state);
+      },
+      onBlocked: (progress) => {
+        events.push('blocked');
+        blocked.push(progress);
+      },
+    });
+    driver.open(opened);
+    await vi.waitFor(() => expect(states.length).toBeGreaterThan(2));
+    driver.crash();
+    await vi.waitFor(() => expect(blocked).toHaveLength(1));
+    expect(blocked[0]).toMatchObject({ id: 'f1', blocked: 'failed' });
+    expect(driver.halted).toBe(true);
+    // A slice queued ahead of the crash may send its state; nothing after the code does.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(events.at(-1)).toBe('blocked');
+    expect(states.at(-1)?.done).toBe(false);
+    // Nothing restarts it; opening the file again parses it whole.
+    driver.open({ ...opened, id: 'f2' });
+    await vi.waitFor(() => expect(states.at(-1)?.done).toBe(true), { timeout: 20_000 });
+    expect(states.at(-1)?.progress).toMatchObject({ id: 'f2', bytes: bytes.length });
+    expect(driver.halted).toBe(false);
+    await driver.stop();
+  });
+
+  it('stops with `failed` on a crash with no file open', async () => {
+    const { driver, blocked } = drive();
+    driver.crash();
+    await vi.waitFor(() => expect(blocked).toHaveLength(1));
+    expect(blocked[0]).toMatchObject({ bytes: 0, blocked: 'failed' });
+    await driver.stop();
+  });
+
+  it('crashes nothing once stopped', async () => {
+    const { driver, blocked } = drive();
+    await driver.stop();
+    driver.crash();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(blocked).toEqual([]);
+  });
+
+  it('blocks its thread for BLOCK_MS', async () => {
+    vi.mocked(busy).mockClear();
+    const { driver } = drive();
+    driver.block();
+    expect(busy).toHaveBeenCalledExactlyOnceWith(BLOCK_MS);
+    await driver.stop();
+  });
+
   it('opens a file from a checkpoint, and resumes from it', async () => {
     const first = drive();
     first.driver.open(opened);
@@ -181,6 +245,36 @@ describe('the engine in a worker of the page’s own (native + worker)', () => {
     const page = await client.page({ of: 'output', from: 0, count: 3 });
     expect(page).toMatchObject({ of: 'output', from: 0, total: want.stats.records });
     expect(page.lines).toHaveLength(3);
+  });
+
+  it('blocks the worker when the page asks', () => {
+    vi.mocked(busy).mockClear();
+    const client = workerPair({
+      started: () => {},
+      state: () => {},
+      blocked: () => {},
+      failed: (m) => expect.fail(m),
+    });
+    client.block();
+    expect(busy).toHaveBeenCalledExactlyOnceWith(BLOCK_MS);
+  });
+
+  it('rejects waiting pages when the page ends the worker, without telling the page', async () => {
+    const failed = vi.fn();
+    const ended = vi.fn();
+    const { port } = pagePort(() => {});
+    const client = engineClient({ ...port, terminate: ended }, {
+      started: () => {},
+      state: () => {},
+      blocked: () => {},
+      failed,
+    });
+    const waiting = client.page({ of: 'input', from: 0, count: 1 });
+    client.terminate();
+    await expect(waiting).rejects.toThrow('ended');
+    await expect(client.page({ of: 'input', from: 0, count: 1 })).rejects.toThrow('ended');
+    expect(ended).toHaveBeenCalledOnce();
+    expect(failed).not.toHaveBeenCalled();
   });
 
   it('fails waiting and new pages, and tells the page, when the engine remote didn’t load', async () => {

@@ -5,7 +5,7 @@
 // plan.ts), and contracts.test.ts checks that they agree.
 import { contracts, topic, type OutputOf, type ReplyOutputOf } from '@isoloop/bus';
 import { z } from 'zod';
-import { STATS_MAX_KEY_LENGTH, STATS_MAX_KEYS } from './values.ts';
+import { PARTS, STATS_MAX_KEY_LENGTH, STATS_MAX_KEYS } from './values.ts';
 
 // No `new Function` fast path (decision 31): the app's CSP has no
 // 'unsafe-eval', and Zod would otherwise probe for it and Firefox would log a
@@ -203,6 +203,17 @@ export const resultsPage = topic('results.page.v1', {
 /** A `results.page` reply, as the asker gets it: the engine's `Page`. */
 export type PageReply = ReplyOutputOf<typeof resultsPage>;
 
+/**
+ * Blocks a part for {@link BLOCK_MS} (decisions 12 and 95): the shell
+ * publishes the part's name, and the part busy-loops in its own handler, on
+ * whatever thread it runs. Memory, the last one: each part reads from
+ * `latest`, so a part that restarts never blocks on a record from before.
+ */
+export const partBlock = topic('part.block.v1', {
+  schema: z.strictObject({ part: z.enum(PARTS) }),
+  retention: { kind: 'last-n', n: 1 },
+});
+
 export default contracts(
   fileOpened,
   fileKeep,
@@ -212,4 +223,5 @@ export default contracts(
   parseErrors,
   parseCheckpoint,
   resultsPage,
+  partBlock,
 );

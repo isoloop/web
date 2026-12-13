@@ -15,8 +15,11 @@
 //   `publishEveryMs`, and once more when the parse is done;
 // - a parse that stops on an error says why and stays stopped until the next
 //   file (decision 78): a plan that comes meanwhile, or while the slice that
-//   fails still runs, waits for it.
-import { ERRORS_PER_FILE } from 'editor-contracts/values';
+//   fails still runs, waits for it;
+// - the crash control, where nothing supervises the engine, is such an error
+//   (decision 93), and `block` busy-loops the thread the engine runs on
+//   (decision 12).
+import { BLOCK_MS, busy, ERRORS_PER_FILE } from 'editor-contracts/values';
 import type { LineError, Progress } from 'editor-contracts';
 import type {
   Checkpoint,
@@ -147,9 +150,20 @@ export interface Driver {
   readonly halted: boolean;
   /** The newest checkpoint of the open file: the one it was opened from, then the engine's own. */
   readonly at: Checkpoint | undefined;
+  /** Keeps the thread the engine runs on busy for `BLOCK_MS`, at once (decision 12). */
+  block(): void;
+  /**
+   * Throws in the engine, as a crash where nothing supervises it (decision
+   * 93): in the queue, so it comes before any call made after it, a slice or
+   * not, and the parse stops with `failed` (decision 78) until the next open.
+   */
+  crash(): void;
   /** Ends the parse and closes the engine; settles once it's closed. */
   stop(): Promise<void>;
 }
+
+/** What the crash control throws in the engine. */
+export const CRASH_MESSAGE = 'the crash control threw in the engine';
 
 /** A step with what the driver adds to its progress: the output's line count and the plan's id. */
 type Stamped = ParseStep & { outputLines: number; planId: string | undefined };
@@ -294,9 +308,10 @@ export function driveEngine(options: DriverOptions): Driver {
   const loop = async (mine: number): Promise<void> => {
     parsing = true;
     const current = (): boolean => !stopped && mine === generation;
-    // `halted` is set only by an error that ends this loop, and `parseAgain`
-    // starts none while it's set.
-    const canParse = (): boolean => current() && ready;
+    // `halted` is set by an error that ends this loop, or by a crash between
+    // two slices, and `parseAgain` starts none while it's set.
+    // The crash control sets `halted` from the queue, between two slices.
+    const canParse = (): boolean => current() && ready && !halted;
     /** The last slice whose state hasn't gone out: it goes out before a stop's code. */
     let unsent: Stamped | undefined;
     try {
@@ -315,7 +330,9 @@ export function driveEngine(options: DriverOptions): Driver {
             return { ...made, outputLines: total, planId };
           }),
         );
-        if (!current()) return;
+        // A crash queued behind this slice may have run already: its code is
+        // out, and no state may follow it.
+        if (!current() || halted) return;
         at = step.checkpoint;
         held.push(...firstErrors(step));
         unsent = step;
@@ -426,6 +443,19 @@ export function driveEngine(options: DriverOptions): Driver {
           parseAgain();
         })
         .catch((e: unknown) => stoppedBy(e, mine));
+    },
+
+    block() {
+      busy(BLOCK_MS);
+    },
+
+    crash() {
+      if (stopped) return;
+      const mine = generation;
+      void run(() => {
+        if (mine === generation) halted = true;
+        throw new Error(CRASH_MESSAGE);
+      }).catch((e: unknown) => stoppedBy(e, mine));
     },
 
     page: (request) =>

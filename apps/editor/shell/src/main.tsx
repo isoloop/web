@@ -2,10 +2,18 @@
 // (shared/browser-check.ts); otherwise the page's notice names what's missing.
 import '../../../../shared/guard.ts';
 import './page.css';
-import { newFileId, parseProgress, resultsPage, type Progress } from 'editor-contracts';
+import {
+  newFileId,
+  parseProgress,
+  partBlock,
+  resultsPage,
+  type PartHandle,
+  type Progress,
+} from 'editor-contracts';
 import { holdResponder } from 'editor-contracts/bus';
 import { StrictMode, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Controls, type PartControl } from './Controls.tsx';
 import { watchDurability } from './durability.ts';
 import { watchEngineReady } from './engine-ready.ts';
 import { createFiles, type Current } from './files.ts';
@@ -16,9 +24,10 @@ import { OpenFiles } from './OpenFiles.tsx';
 import { isStoredAt, opfsRoot, sweepLeftovers } from './storage.ts';
 import type { MainThreadRemotes } from './main-thread.ts';
 import { modesFrom } from './mode.ts';
+import { watchParts } from './part-status.ts';
 import { startParts } from './parts.ts';
 import { basesFrom, entriesOf, type RemoteName } from './remotes.ts';
-import { Shell, type Failures } from './Shell.tsx';
+import { failureText, Shell, type Failures } from './Shell.tsx';
 import '../../../../shared/booted.ts';
 
 const entries = entriesOf(
@@ -33,6 +42,10 @@ const kernel = createEditorKernel(entries);
 const durability = watchDurability(kernel);
 // Before the engine starts, so its first record is heard.
 const engineReady = watchEngineReady(kernel);
+// Before the parts are spawned, so no ready is missed: the controls wait for it.
+const partStatus = watchParts(kernel);
+// One reader, for the crash control (decision 95). `@experimental`.
+const inspector = kernel.inspect();
 // With the engine on the main thread, the host answers `results.page`
 // (decisions 70 and 71). The responder reads from `latest`, so it's
 // registered here, before the editor isolate starts and asks, and once: the
@@ -94,6 +107,52 @@ function App() {
     (fn) => engineReady.subscribe(fn),
     () => engineReady.get(),
   );
+  const states = useSyncExternalStore(
+    (fn) => partStatus.subscribe(fn),
+    () => partStatus.get(),
+  );
+  // A part back after the fallback's Retry no longer shows why it stopped.
+  useEffect(
+    () =>
+      kernel.on('isolate:ready', ({ id }) =>
+        setFailures((f) =>
+          id in f ? Object.fromEntries(Object.entries(f).filter(([part]) => part !== id)) : f,
+        ),
+      ),
+    [],
+  );
+  /** The main-thread parts once started, and whether the editor's crash control has thrown. */
+  const [handles, setHandles] = useState<Partial<Record<RemoteName, PartHandle>>>({});
+  const [editorCrashed, setEditorCrashed] = useState(false);
+  const controls = useMemo(() => {
+    const control = (part: RemoteName): PartControl => {
+      const block = (): void => {
+        // On the part's own thread, from its handler (decision 95).
+        void kernel.publish(partBlock, { part }).catch((e: unknown) => console.error(e));
+      };
+      if (modes[part] === 'isolate')
+        return {
+          up: states[part].up,
+          where: 'isolate',
+          block,
+          crash: () => {
+            void inspector.kill(part).catch((e: unknown) => console.error(e));
+          },
+        };
+      const handle = handles[part];
+      return {
+        // The editor's boundary has caught its crash: a reload is the way back.
+        up: handle !== undefined && !(part === 'editor' && editorCrashed),
+        where: 'main',
+        block,
+        crash: () => {
+          if (part === 'editor') setEditorCrashed(true);
+          handle?.crash();
+        },
+      };
+    };
+    return { engine: control('engine'), editor: control('editor') };
+  }, [states, handles, editorCrashed]);
   // Starts both parts once the surface is in the page; the cleanup stops them.
   // Each part keeps its own failure, so two failed parts both show.
   const onSurface = useCallback(
@@ -105,10 +164,12 @@ function App() {
         mainThread,
         (part: RemoteName, e: unknown) => {
           console.error(e);
-          const message = `The ${part} didn't start: ${e instanceof Error ? e.message : String(e)}`;
+          // After a good start, the fourth crash within the kernel's rule (decision 97).
+          const message = failureText(part, partStatus.get()[part].started, e);
           setFailures((f) => ({ ...f, [part]: message }));
         },
         held,
+        (part, handle) => setHandles((h) => ({ ...h, [part]: handle })),
       ),
     [],
   );
@@ -119,6 +180,8 @@ function App() {
       useProgress={useProgress}
       onSurface={onSurface}
       failures={failures}
+      controls={<Controls parts={controls} />}
+      restarts={modes.engine === 'isolate' ? states.engine.restarts : 0}
       openSize={current?.size}
       durability={durability}
       files={

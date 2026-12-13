@@ -83,3 +83,35 @@ export const newPlanId = (): string => crypto.randomUUID();
 export const STATS_MAX_KEYS = 256;
 /** The longest key a stats map keeps, in UTF-16 code units: the engine's `STATS_MAX_KEY_LENGTH`. */
 export const STATS_MAX_KEY_LENGTH = 64;
+
+/** The app's two parts, by the names the shell and the topics use. */
+export const PARTS = ['engine', 'editor'] as const;
+/** One of {@link PARTS}. */
+export type PartName = (typeof PARTS)[number];
+
+/**
+ * A part started on the main thread, or the engine in the native builds, as
+ * the shell holds it: the block and crash controls call it (decisions 12 and
+ * 93), and `stop` ends it.
+ */
+export interface PartHandle {
+  stop(): void;
+  /** Keeps the thread the part runs on busy for {@link BLOCK_MS}. */
+  block(): void;
+  /** Crashes the part as nothing supervises it: decision 93 says what that does. */
+  crash(): void;
+}
+
+/** How long the block control keeps a part busy (decision 12). */
+export const BLOCK_MS = 3_000;
+
+/**
+ * Busy-waits for `ms`, as a long synchronous computation would: the thread
+ * that runs it does nothing else meanwhile. The block control's work.
+ */
+export function busy(ms: number): void {
+  const until = performance.now() + ms;
+  while (performance.now() < until) {
+    // Nothing: the point is the wait.
+  }
+}

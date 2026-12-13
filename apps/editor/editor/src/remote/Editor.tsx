@@ -48,6 +48,12 @@ export type EditorProps = {
   useErrors: (onError: (error: LineError) => void) => void;
   /** Puts a plan on `query` under `CURRENT`; the function must be stable. */
   usePublishQuery: () => PublishQuery;
+  /**
+   * Listens for the block control while the editor is mounted, and blocks
+   * the thread it runs on (decision 12): `part.block` in the Isoloop build
+   * (decision 95), the shell's call in the native builds.
+   */
+  useBlock: () => void;
 };
 
 export function Editor({
@@ -57,7 +63,9 @@ export function Editor({
   useStats,
   useErrors,
   usePublishQuery,
+  useBlock,
 }: EditorProps) {
+  useBlock();
   const progress = useProgress();
   const publishQuery = usePublishQuery();
   const request = useRequestPage();

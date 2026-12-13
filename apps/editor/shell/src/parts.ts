@@ -11,6 +11,7 @@ import {
   type KernelBus,
 } from 'editor-contracts/bus';
 import { EDITOR_GRANTS, ENGINE_GRANTS } from 'editor-contracts/grants';
+import type { PartHandle } from 'editor-contracts/values';
 import type { MainThreadRemotes } from './main-thread.ts';
 import { POOLS, type Modes } from './mode.ts';
 import { PARTS, type RemoteName } from './remotes.ts';
@@ -43,7 +44,7 @@ export function manifestOf(part: RemoteName, surface: Element): IsolateManifest 
 }
 
 /** A main-thread part, loaded and ready to run: it starts on `bus` (the editor into `surface`). */
-type Mount = (surface: Element, bus: EditorBus) => Stop;
+type Mount = (surface: Element, bus: EditorBus) => PartHandle;
 
 /** Loads a part's `./Engine` or `./Editor` on the main thread, without starting it. */
 async function loadOnMain(
@@ -53,7 +54,7 @@ async function loadOnMain(
   const loaded = await remotes();
   if (part === 'engine') {
     const { startEngine } = await loaded.load<{
-      startEngine: (bus: EditorBus, options: { writer: () => Worker }) => Stop;
+      startEngine: (bus: EditorBus, options: { writer: () => Worker }) => PartHandle;
     }>('engine', 'Engine');
     // Its output goes through the writer worker (decision 80).
     return (_surface, bus) => startEngine(bus, { writer: startWriter });
@@ -74,6 +75,9 @@ async function loadOnMain(
  * engine before anything started (decisions 70 and 71): the engine's
  * `respond` attaches to them, and if it doesn't load, their waiting requests
  * settle at once (ADR 0030, decision 6); the callers still time out.
+ *
+ * `onMount` gets each main-thread part's handle once it has started, for
+ * the crash control (decision 93); it hears nothing after the stop.
  */
 export function startParts(
   kernel: PartsKernel,
@@ -82,6 +86,7 @@ export function startParts(
   remotes: () => Promise<MainThreadRemotes>,
   onFail: (part: RemoteName, error: unknown) => void,
   held: readonly HeldResponder[] = [],
+  onMount: (part: RemoteName, handle: PartHandle) => void = () => {},
 ): Stop {
   let stopped = false;
   const stops: Stop[] = [];
@@ -109,7 +114,10 @@ export function startParts(
     } else {
       void loadOnMain(part, remotes)
         .then((mount) => {
-          if (!stopped) stops.push(mount(surface, bus));
+          if (stopped) return;
+          const handle = mount(surface, bus);
+          stops.push(() => handle.stop());
+          onMount(part, handle);
         })
         .catch((e: unknown) => {
           if (part === 'engine') for (const h of held) h.fail(e);

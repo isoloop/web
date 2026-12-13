@@ -1,8 +1,8 @@
 /* The editor's page. Colours and spacing come from ui's tokens (ADR 0003). */
 .editor-app {
   display: grid;
-  /* The header, the file controls, the editor's surface, the status bar. */
-  grid-template-rows: auto auto 1fr auto;
+  /* The header, the file controls, the block and crash controls, the editor's surface, the status bar. */
+  grid-template-rows: auto auto auto 1fr auto;
   min-height: 100vh;
 }
 .editor-header {
@@ -26,6 +26,17 @@
 }
 .status-bar [data-failure] {
   color: var(--ui-bad);
+}
+.part-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-4);
+  margin: 0 var(--ui-space-4) var(--ui-space-3);
+}
+.part-controls [role='group'] {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
 }
 .open-files {
   display: grid;

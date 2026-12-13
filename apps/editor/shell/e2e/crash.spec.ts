@@ -1,0 +1,209 @@
+// The crash control in every build (M9 A7c1, decisions 12, 93 and 97), with
+// the page's own controls and file input:
+//
+// - an engine in an isolate (Isoloop build) or in the page's worker (native +
+//   worker) is restarted and resumes the file from its checkpoint, the
+//   viewer showing its lines again; a fourth crash in a row stops it, on the
+//   same presses in both builds;
+// - an engine on the main thread (`?engine=main`, plain native) stops the
+//   parse with `failed`, and nothing restarts it;
+// - an editor in an isolate comes back; on the main thread (`?editor=main`,
+//   both native builds) an error boundary shows why, and only a reload
+//   brings it back.
+import type { Page } from '@playwright/test';
+import { LOCAL_BASES } from '../src/remotes.ts';
+import { expect, test } from './fixtures.ts';
+import { crashOnHeld, HELD_CHANNEL, HELD_KILLS, HELD_SHIM, heldOf } from './held.ts';
+import { scrollTo } from './viewer-file.ts';
+
+type Build = 'isoloop' | 'engine=main' | 'editor=main' | 'native' | 'native-workers';
+const PATHS: Readonly<Record<Build, string>> = {
+  isoloop: './',
+  'engine=main': './?engine=main',
+  'editor=main': './?editor=main',
+  native: './native/',
+  'native-workers': './native-workers/',
+};
+/** Where each build runs each part. */
+const WHERE: Readonly<Record<Build, { engine: 'isolate' | 'main' | 'worker'; editor: 'isolate' | 'main' }>> = {
+  isoloop: { engine: 'isolate', editor: 'isolate' },
+  'engine=main': { engine: 'main', editor: 'isolate' },
+  'editor=main': { engine: 'isolate', editor: 'main' },
+  native: { engine: 'main', editor: 'main' },
+  'native-workers': { engine: 'worker', editor: 'main' },
+};
+const BUILDS = Object.keys(PATHS) as Build[];
+
+const LINES = 2_000;
+/** `lines` records, every 100th not JSON. */
+const made = (lines: number): string =>
+  Array.from({ length: lines }, (_, i) =>
+    (i + 1) % 100 === 0
+      ? `not json ${i + 1}`
+      : JSON.stringify({ n: i + 1, level: ['info', 'warn', 'error'][i % 3], pad: 'x'.repeat(100) }),
+  ).join('\n') + '\n';
+
+const status = (page: Page) => page.getByRole('status');
+const editorOf = (page: Page) => page.locator('[data-surface="editor"] [data-part="editor"]');
+const control = (page: Page, part: 'engine' | 'editor', name: 'block' | 'crash') =>
+  page.getByRole('group', { name: part === 'engine' ? 'Engine' : 'Editor' }).locator(`button[name="${name}"]`);
+
+async function openBuild(page: Page, build: Build): Promise<void> {
+  await page.goto(PATHS[build]);
+  await expect(status(page).locator('[data-engine]')).toHaveAttribute('data-engine', 'ready');
+}
+
+/** Opens `text` with the page's file input, as a user picking a file. */
+async function pick(page: Page, text: string, name = 'crash.ndjson'): Promise<void> {
+  await page
+    .getByRole('region', { name: 'Files' })
+    .locator('input[type=file]')
+    .setInputFiles({ name, mimeType: 'application/x-ndjson', buffer: Buffer.from(text) });
+}
+
+/** Waits until the status bar says the open file is parsed whole. */
+const parsed = (page: Page, lines = LINES) =>
+  expect(status(page).locator('[data-engine]')).toHaveText(
+    `${lines.toLocaleString('en')} lines, 100% parsed`,
+    { timeout: 60_000 },
+  );
+
+/** The input viewer's row for `line`, which shows once its page has come. */
+const row = (page: Page, line: number) =>
+  editorOf(page).locator(`.viewer-row[data-line="${line}"] .viewer-text`).first();
+
+/** Presses the engine's Crash control once it's enabled. */
+async function crashEngine(page: Page): Promise<void> {
+  await expect(control(page, 'engine', 'crash')).toBeEnabled({ timeout: 20_000 });
+  await control(page, 'engine', 'crash').click();
+}
+
+for (const build of BUILDS) {
+  const where = WHERE[build];
+
+  test(`${build}: the controls say what a crash does here, and wait for each part`, async ({
+    page,
+  }) => {
+    await openBuild(page, build);
+    for (const part of ['engine', 'editor'] as const) {
+      await expect(page.getByRole('group', { name: part === 'engine' ? 'Engine' : 'Editor' })).toBeVisible();
+      await expect(control(page, part, 'block')).toHaveAttribute(
+        'title',
+        `Keep the ${part} busy for 3 s`,
+      );
+      await expect(control(page, part, 'block')).toBeEnabled();
+      await expect(control(page, part, 'crash')).toBeEnabled();
+    }
+    await expect(control(page, 'engine', 'crash')).toHaveAttribute(
+      'title',
+      {
+        isolate: 'End the engine’s worker, as a crash would. Isoloop restarts it.',
+        worker: 'End the engine’s worker. The page starts a new one from the last checkpoint.',
+        main: 'Throw an error in the engine, on the main thread. Nothing restarts it.',
+      }[where.engine],
+    );
+    await expect(control(page, 'editor', 'crash')).toHaveAttribute(
+      'title',
+      where.editor === 'isolate'
+        ? 'End the editor’s worker, as a crash would. Isoloop restarts it.'
+        : 'Throw an error while rendering. An error boundary catches it.',
+    );
+  });
+
+  test(`${build}: the engine's crash does what decision 93 says`, async ({ page }) => {
+    await openBuild(page, build);
+    await pick(page, made(LINES));
+    await parsed(page);
+    await expect(row(page, 1)).toContainText('"n":1,');
+    await crashEngine(page);
+    if (where.engine === 'main') {
+      // Nothing supervises it: the parse stops with `failed`, and nothing restarts it.
+      await expect(editorOf(page).locator('output')).toHaveAttribute('data-blocked', 'failed');
+      await expect(editorOf(page).getByRole('alert')).toHaveText(
+        'The parse stopped on an error. Open the file again to start over.',
+      );
+      await expect(status(page).locator('[data-restarts]')).toHaveCount(0);
+      // Opening the file again starts over.
+      await pick(page, made(LINES), 'again.ndjson');
+      await parsed(page);
+      await expect(editorOf(page).locator('output')).not.toHaveAttribute('data-blocked');
+      return;
+    }
+    // Restarted: from its checkpoint, the file and the viewer back.
+    await expect(status(page).locator('[data-restarts]')).toHaveText('Engine restarts: 1');
+    await parsed(page);
+    // Pages asked of the new engine come: lines the viewer never showed before the crash.
+    await scrollTo(page, 1_501);
+    await expect(editorOf(page).locator('output')).not.toHaveAttribute('data-blocked');
+    await expect(status(page).locator('[data-failure]')).toHaveCount(0);
+  });
+
+  test(`${build}: the editor's crash does what decision 93 says`, async ({ page }) => {
+    await openBuild(page, build);
+    await pick(page, made(LINES));
+    await parsed(page);
+    await expect(control(page, 'editor', 'crash')).toBeEnabled();
+    await control(page, 'editor', 'crash').click();
+    if (where.editor === 'isolate') {
+      // The kernel restarts it, and it comes back with the parse's values.
+      await expect(editorOf(page).locator('output')).toHaveText(`ready, ${LINES} lines parsed`, {
+        timeout: 20_000,
+      });
+      await expect(row(page, 1)).toContainText('"n":1,');
+      await expect(control(page, 'editor', 'crash')).toBeEnabled();
+      return;
+    }
+    const crashed = page.locator('[data-surface="editor"] [data-crashed="editor"]');
+    await expect(crashed).toHaveText(
+      'The editor crashed: the crash control threw while renderingReload the page to start it again.',
+    );
+    await expect(crashed.getByRole('button')).toHaveCount(0);
+    await expect(editorOf(page)).toHaveCount(0);
+    // A reload is the only way back: the controls are off, the shell and the engine work on.
+    await expect(control(page, 'editor', 'crash')).toBeDisabled();
+    await expect(control(page, 'editor', 'block')).toBeDisabled();
+    await pick(page, made(500), 'after.ndjson');
+    await parsed(page, 500);
+  });
+}
+
+for (const build of ['isoloop', 'native-workers'] as const) {
+  test(`${build}: a fourth crash in a row stops the engine, until a reload`, async ({ page }) => {
+    await openBuild(page, build);
+    for (let n = 1; n <= 3; n += 1) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one crash, then its restart
+      await crashEngine(page);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- the restart before the next crash
+      await expect(status(page).locator('[data-restarts]')).toHaveText(`Engine restarts: ${n}`);
+    }
+    await crashEngine(page);
+    await expect(status(page).locator('[data-failure="engine"]')).toContainText(
+      'The engine stopped: ',
+    );
+    await expect(status(page).locator('[data-failure="engine"]')).not.toContainText("didn't start");
+    await expect(control(page, 'engine', 'crash')).toBeDisabled();
+    await expect(status(page).locator('[data-restarts]')).toHaveText('Engine restarts: 3');
+  });
+}
+
+test('native + worker: never reports its own output file as open elsewhere after a crash mid-write', async ({
+  page,
+}) => {
+  // As engine.spec.ts's test for the Isoloop build: the engine's worker is
+  // ended three times while it holds a sync access handle on its output
+  // file, and the new worker opens that file again at once.
+  await page.context().route(`${LOCAL_BASES.engine}remoteEntry.js`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: HELD_SHIM + (await response.text()) });
+  });
+  await page.addInitScript(crashOnHeld, { channel: HELD_CHANNEL, kills: HELD_KILLS });
+  await openBuild(page, 'native-workers');
+  const lines = 120_000;
+  await pick(page, made(lines), 'held.ndjson');
+  await parsed(page, lines);
+  await expect(editorOf(page).locator('output')).not.toHaveAttribute('data-blocked');
+  await expect(status(page).locator('[data-restarts]')).toHaveText(`Engine restarts: ${HELD_KILLS}`);
+  const held = await heldOf(page);
+  expect(held.killed).toBe(HELD_KILLS);
+  expect(held.asked).toBeGreaterThan(HELD_KILLS);
+});
