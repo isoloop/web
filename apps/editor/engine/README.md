@@ -83,7 +83,7 @@ The two native builds have no kernel (decisions 8 and 68). Their parts call the 
 - **Plain native** calls `driveDefaultEngine({ writer, onState, onBlocked })` from `./Engine` on the main thread: the TypeScript engine, writing its output through the writer worker. Its `stop` ends the worker too.
 - **Native + worker** runs the engine in a worker of the shell's own, which calls `serveEngine(post)` from `./Engine` and gets the page's calls over `postMessage`. Each slice's state is one message. The worker has sync access handles, so the engine writes its output to OPFS itself, with no writer worker. The messages are in `editor-contracts/engine-port`.
 
-Neither build reads `parse.checkpoint` or answers `file.keep`. The page keeps the newest checkpoint it gets, for a restart (task A7c). "Keep for later" is offered in the Isoloop build only: the native builds don't offer it, and A9 reports the keep copy for the Isoloop build only.
+Neither build reads `parse.checkpoint` or answers `file.keep`. The page keeps the newest checkpoint it gets, for a restart (task A7c). A keep is a request on the bus (decision 84), so the native builds don't offer "keep for later", and A9 reports the keep copy for the Isoloop build only.
 
 A replacement engine served at the same `remoteEntry.js` address needs `driveDefaultEngine` on `./Engine` for the plain native build and `serveEngine` for the native + worker build, speaking the messages in `editor-contracts/engine-port`. Without them, that build's status bar says the engine didn't start.
 
