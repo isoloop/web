@@ -12,6 +12,9 @@ export const PORTS = { shell: 4797, devShell: 4802, editor: 4800, engine: 4801 }
 
 export type RemoteName = 'editor' | 'engine';
 
+/** The parts, in the order they start. */
+export const PARTS: readonly RemoteName[] = ['engine', 'editor'];
+
 /** Each remote's base URL, ending in `/`. */
 export type RemoteBases = Readonly<Record<RemoteName, string>>;
 
@@ -48,3 +51,12 @@ export const entriesOf = (bases: RemoteBases): Record<RemoteName, string> => ({
 export const originsOf = (bases: RemoteBases): string[] => [
   ...new Set(Object.values(bases).map((b) => new URL(b).origin)),
 ];
+
+/** Each remote's `remoteEntry.js`, from the bases the build was pointed at. */
+export const entriesFromEnv = (): Record<RemoteName, string> =>
+  entriesOf(
+    basesFrom({
+      editor: import.meta.env.VITE_EDITOR_REMOTE,
+      engine: import.meta.env.VITE_ENGINE_REMOTE,
+    }),
+  );

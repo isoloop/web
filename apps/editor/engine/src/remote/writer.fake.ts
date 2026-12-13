@@ -14,6 +14,8 @@ export interface FakeDirectory extends OutputDirectory {
   room: number;
   /** Refuses removals with this, as another tab's hold does. */
   holdsRemove: (() => Error) | undefined;
+  /** Refuses this many removals as held, then allows them, as a dead worker's handle that the browser lets go of late. */
+  heldRemovals: number;
   /** The most sync access handles that were open at once. */
   readonly mostOpen: number;
 }
@@ -30,6 +32,7 @@ export function fakeDirectory(): FakeDirectory {
     files,
     refuse: undefined,
     holdsRemove: undefined,
+    heldRemovals: 0,
     room: Number.POSITIVE_INFINITY,
     get mostOpen() {
       return mostOpen;
@@ -71,6 +74,10 @@ export function fakeDirectory(): FakeDirectory {
     },
     async removeEntry(name) {
       if (dir.holdsRemove) throw dir.holdsRemove();
+      if (dir.heldRemovals > 0) {
+        dir.heldRemovals -= 1;
+        throw new DOMException('still held', 'NoModificationAllowedError');
+      }
       files.delete(name);
     },
   };

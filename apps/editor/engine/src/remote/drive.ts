@@ -247,7 +247,7 @@ export function driveEngine(options: DriverOptions): Driver {
     const id = openId;
     shown = withId(progressOf(step));
     await onState({
-      errors: errors.map((error) => (id === undefined ? error : { ...error, id })),
+      errors: id === undefined ? errors : errors.map(({ line, reason }) => ({ line, reason, id })),
       progress: shown,
       stats: step.stats,
       checkpoint: step.checkpoint,
@@ -429,7 +429,9 @@ export function driveEngine(options: DriverOptions): Driver {
     },
 
     page: (request) =>
-      ready ? run(() => engine.page(request)).catch(() => emptyPage(request)) : Promise.resolve(emptyPage(request)),
+      ready
+        ? run(() => engine.page(request)).catch(() => emptyPage(request))
+        : Promise.resolve(emptyPage(request)),
 
     stop() {
       stopped = true;

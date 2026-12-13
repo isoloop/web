@@ -1,0 +1,201 @@
+// The parse loop with no bus (decisions 8 and 68), as the native builds run
+// it: the same stamping the Isoloop build publishes, and the same over
+// `postMessage` in a worker (`serveEngine` and `engineClient`).
+import { ERRORS_PER_FILE } from 'editor-contracts';
+import {
+  engineClient,
+  type EngineCall,
+  type EngineEvent,
+  type EnginePort,
+  type EngineState,
+} from 'editor-contracts/engine-port';
+import { describe, expect, it, vi } from 'vitest';
+import type { Expected } from '../contract/fixtures/expected.ts';
+import expectedJson from '../contract/fixtures/expected.json';
+import { FIXTURES, generate } from '../contract/fixtures/generate.ts';
+import { PLANS } from '../contract/fixtures/plans.ts';
+import type { Engine } from '../contract/engine.ts';
+import { createTsEngine } from '../ts/ts-engine.ts';
+import { driveEngine, type DriverState } from './drive.ts';
+import { serveEngine } from './serve.ts';
+
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- our own file, written by write-expected.ts
+const want = (expectedJson as Expected)['10mb'] ?? expect.fail('no 10mb in expected.json');
+const fixture = FIXTURES.find((f) => f.name === '10mb') ?? expect.fail('no 10mb fixture');
+const bytes = generate(fixture);
+const opened = { id: 'f1', name: '10mb.ndjson', size: 1, file: new Blob([bytes]) };
+
+/** Drives a TypeScript engine with output in memory, keeping every state and stop. */
+function drive(engine: Engine = createTsEngine()) {
+  const states: DriverState[] = [];
+  const blocked: unknown[] = [];
+  const driver = driveEngine({
+    engine,
+    publishEveryMs: 0,
+    onState: (state) => {
+      states.push(state);
+    },
+    onBlocked: (progress) => blocked.push(progress),
+  });
+  const done = () => vi.waitFor(() => expect(states.at(-1)?.done).toBe(true), { timeout: 20_000 });
+  return { driver, states, blocked, done };
+}
+
+describe('the parse loop with no bus', () => {
+  it('stamps progress with the file’s id and size, the output’s count and the plan’s id', async () => {
+    const { driver, states, done } = drive();
+    driver.query(PLANS['count-by-service'] ?? expect.fail('no plan'), 'p1');
+    driver.open(opened);
+    await done();
+    const last = states.at(-1) ?? expect.fail('no state');
+    // The blob's own size, not the one the opener wrote (decision 86).
+    expect(last.progress).toMatchObject({
+      id: 'f1',
+      size: bytes.length,
+      planId: 'p1',
+      bytes: bytes.length,
+      outputBytes: bytes.length,
+    });
+    expect(last.progress.outputLines).toBe(want.outputs['count-by-service']?.total);
+    expect(last.checkpoint.offset).toBe(bytes.length);
+    expect(states.every((s) => s.progress.id === 'f1' && s.progress.planId === 'p1')).toBe(true);
+    await driver.stop();
+  });
+
+  it('sends each error with the file’s id, and only the file’s first ERRORS_PER_FILE', async () => {
+    const { driver, states, done } = drive();
+    driver.open(opened);
+    await done();
+    const errors = states.flatMap((s) => s.errors);
+    expect(want.errors.length).toBeGreaterThan(ERRORS_PER_FILE);
+    expect(errors).toEqual(
+      want.errors.slice(0, ERRORS_PER_FILE).map(({ line, reason }) => ({ line, reason, id: 'f1' })),
+    );
+    expect(states.at(-1)?.stats.errors).toBe(want.errors.length);
+    await driver.stop();
+  });
+
+  it('answers pages of the open file, and empty ones before a file is open', async () => {
+    const { driver, done } = drive();
+    expect(await driver.page({ of: 'input', from: 0, count: 2 })).toMatchObject({
+      lines: [],
+      total: 0,
+    });
+    driver.open(opened);
+    await done();
+    const page = await driver.page({ of: 'input', from: 0, count: 2 });
+    expect(page.lines).toHaveLength(2);
+    expect(page.total).toBe(want.lines);
+    await driver.stop();
+  });
+
+  it('says why the parse stopped, with the file’s id, and holds a plan until the next open', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const engine = createTsEngine();
+    const parse = vi
+      .spyOn(engine, 'parse')
+      .mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError'));
+    const { driver, blocked, states } = drive(engine);
+    driver.open(opened);
+    await vi.waitFor(() => expect(blocked).toHaveLength(1));
+    expect(blocked[0]).toMatchObject({ id: 'f1', size: bytes.length, blocked: 'no_space' });
+    expect(driver.halted).toBe(true);
+    driver.query(PLANS['count'] ?? expect.fail('no plan'), 'p2');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(states).toEqual([]);
+    expect(parse).toHaveBeenCalledOnce();
+    // The next open applies the held plan.
+    driver.open({ ...opened, id: 'f2' });
+    await vi.waitFor(() => expect(states.at(-1)?.done).toBe(true), { timeout: 20_000 });
+    expect(states.at(-1)?.progress).toMatchObject({ id: 'f2', planId: 'p2', outputLines: 1 });
+    await driver.stop();
+    error.mockRestore();
+  });
+
+  it('opens a file from a checkpoint, and resumes from it', async () => {
+    const first = drive();
+    first.driver.open(opened);
+    await first.done();
+    const middle =
+      first.states.find((s) => s.checkpoint.offset > bytes.length / 2)?.checkpoint ??
+      expect.fail('no checkpoint past the middle');
+    await first.driver.stop();
+    const second = drive();
+    second.driver.open(opened, middle);
+    await second.done();
+    expect(second.states[0]?.progress.bytes).toBeGreaterThanOrEqual(middle.offset);
+    expect(second.states.flatMap((s) => s.errors).every((e) => e.line > middle.line)).toBe(true);
+    await second.driver.stop();
+  });
+});
+
+type ToPage = (e: { data: EngineEvent }) => void;
+
+/** The page's side of a worker: `post` takes each call; `send` delivers an event, cloned. */
+function pagePort(post: (call: EngineCall) => void) {
+  const toPage = new Set<ToPage>();
+  const port: EnginePort = {
+    postMessage: post,
+    addEventListener(type: 'message' | 'error', fn: ToPage | ((e: { message?: string }) => void)) {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the type names which listener it is
+      if (type === 'message') toPage.add(fn as ToPage);
+    },
+    terminate() {},
+  };
+  const send = (event: EngineEvent): void => {
+    for (const fn of toPage) fn({ data: structuredClone(event) });
+  };
+  return { port, send };
+}
+
+/** `serveEngine` and `engineClient` joined in one thread, with structured clones, as a worker's messages are. */
+function workerPair(listener: Parameters<typeof engineClient>[1]) {
+  let take: ((call: EngineCall) => void) | undefined;
+  const { port, send } = pagePort((call) => take?.(structuredClone(call)));
+  const client = engineClient(port, listener);
+  take = serveEngine(send, { publishEveryMs: 0 });
+  return client;
+}
+
+describe('the engine in a worker of the page’s own (native + worker)', () => {
+  it('says it started, sends each slice’s state in one message, and answers pages', async () => {
+    const states: EngineState[] = [];
+    const started = vi.fn();
+    const client = workerPair({
+      started,
+      state: (s) => states.push(s),
+      blocked: () => expect.fail('blocked'),
+      failed: (m) => expect.fail(m),
+    });
+    expect(started).toHaveBeenCalledOnce();
+    client.query(PLANS['all'] ?? expect.fail('no plan'), 'p1');
+    client.open(opened);
+    await vi.waitFor(() => expect(states.at(-1)?.done).toBe(true), { timeout: 20_000 });
+    expect(states.at(-1)?.progress).toMatchObject({
+      id: 'f1',
+      size: bytes.length,
+      planId: 'p1',
+      outputLines: want.stats.records,
+    });
+    expect(states.flatMap((s) => s.errors)).toHaveLength(ERRORS_PER_FILE);
+    const page = await client.page({ of: 'output', from: 0, count: 3 });
+    expect(page).toMatchObject({ of: 'output', from: 0, total: want.stats.records });
+    expect(page.lines).toHaveLength(3);
+  });
+
+  it('fails waiting and new pages, and tells the page, when the engine remote didn’t load', async () => {
+    const failed = vi.fn();
+    const { port, send } = pagePort(() => {});
+    const client = engineClient(port, {
+      started: () => {},
+      state: () => {},
+      blocked: () => {},
+      failed,
+    });
+    const waiting = client.page({ of: 'input', from: 0, count: 1 });
+    send({ failed: { name: 'Error', message: 'no remote', dom: false } });
+    await expect(waiting).rejects.toThrow('no remote');
+    await expect(client.page({ of: 'input', from: 0, count: 1 })).rejects.toThrow('no remote');
+    expect(failed).toHaveBeenCalledWith('no remote');
+  });
+});

@@ -13,7 +13,7 @@ import {
 import { EDITOR_GRANTS, ENGINE_GRANTS } from 'editor-contracts/grants';
 import type { MainThreadRemotes } from './main-thread.ts';
 import { POOLS, type Modes } from './mode.ts';
-import type { RemoteName } from './remotes.ts';
+import { PARTS, type RemoteName } from './remotes.ts';
 import { startWriter } from './writer.ts';
 
 export type Stop = () => void;
@@ -27,8 +27,7 @@ export type PartsKernel = KernelBus & {
   on(event: 'isolate:failed', fn: (e: KernelEvents['isolate:failed']) => void): () => void;
 };
 
-/** The parts, in the order they start. */
-export const PARTS: readonly RemoteName[] = ['engine', 'editor'];
+export { PARTS } from './remotes.ts';
 
 /** A part as an isolate: its `mf:` src, its grants and its pool; the editor renders into `surface`. */
 export function manifestOf(part: RemoteName, surface: Element): IsolateManifest {

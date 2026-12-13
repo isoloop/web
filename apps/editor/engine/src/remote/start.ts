@@ -43,12 +43,7 @@ import { driveEngine, EMPTY_PROGRESS, isOpenElsewhere, type Opened } from './dri
 import { opfsOrMemoryOutput, syncDirectory, syncDirectoryAt } from './opfs.ts';
 import { writerOutput, type WriterPort } from './writer.ts';
 
-export {
-  firstErrors,
-  PUBLISH_EVERY_MS,
-  readOpenedFile,
-  type Opened,
-} from './drive.ts';
+export { firstErrors, PUBLISH_EVERY_MS, readOpenedFile, type Opened } from './drive.ts';
 
 /**
  * How long the engine waits, once a file has arrived, for the first view of

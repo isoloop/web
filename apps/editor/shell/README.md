@@ -1,6 +1,6 @@
 # Large-file editor
 
-An editor and parser for large NDJSON files (M9, [plan](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-large-file-editor.md)), built from a shell and two Module Federation remotes. This folder is the shell; the remotes are [`../editor`](../editor/) and [`../engine`](../engine/), and the topics they share are in [`../contracts`](../contracts/). Each part starts, the page opens files (task A6), the engine parses them and answers `results.page` (tasks A1 and A3), and the editor shows their lines in its input viewer (A5a).
+An editor and parser for large NDJSON files (M9, [plan](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-large-file-editor.md)), built from a shell and two Module Federation remotes. This folder is the shell; the remotes are [`../editor`](../editor/) and [`../engine`](../engine/), and the topics they share are in [`../contracts`](../contracts/). Each part starts, the page opens files (task A6), the engine parses them and answers `results.page` (tasks A1 and A3), and the editor shows their lines in its input viewer (A5a). It comes in three builds of the same remotes (task A7b): Isoloop, native, and native + worker.
 
 It builds on `@isoloop/*@0.3.0-next.4`, a preview with source schemes and `@isoloop/federation` (isoloop ADR 0027), and moves to `0.3.0` when it's released.
 
@@ -31,6 +31,29 @@ A remote that can't start shows why in the status bar, wherever it runs, one mes
 
 The shell spawns the isolates before `startParts` returns, and its stop never starts a main-thread part that loads afterwards, so an unmount and a remount right after never find an id taken or start a part twice. The shell runs under React's StrictMode, which runs each effect twice in a development build: an isolate is spawned, stopped and spawned again at once under the same id, and a main-thread part starts once, since the first run is stopped before the part has loaded. `e2e/strict-mode.spec.ts` runs on a development build of the shell and checks that the status bar and the editor still show the engine's progress, in all four mode pairs. The other specs run on the production build.
 
+## The three builds
+
+One code base, three builds of the same two remotes (decision 8), each at its own path:
+
+| Build | Path | Editor | Engine |
+| --- | --- | --- | --- |
+| Isoloop | `/` | an isolate, or the main thread with `?editor=main` | an isolate, or the main thread with `?engine=main` |
+| Native | `/native/` | main thread | main thread; its output through the writer worker |
+| Native + worker | `/native-workers/` | main thread | a worker of the page's own |
+
+`vite build --mode native` and `--mode native-workers` build them into `dist/native/` and `dist/native-workers/` ([`vite.config.ts`](vite.config.ts)), after the Isoloop build, which empties `dist/`. The URL parameters above apply to the Isoloop build only.
+
+The native builds have no kernel, no bus and no watchers (decision 68). The engine's parse loop runs with no bus (`driveEngine` in the engine remote), and the page keeps what the topics would carry in a plain store ([`src/native/store.ts`](src/native/store.ts)): the newest progress and stats, the last 1,000 errors, and the newest checkpoint. The editor mounts on that store with `mountNativeEditor` from `./Editor`, and reads it with no watchers. The file's id and size, `outputLines`, `outputBytes` and `planId` on progress, the file's id on each error, and the limit of 100 errors a file come from the same code as in the Isoloop build, so the editor shows the same.
+
+- **Native** loads `./Editor` and `./Engine` on the main thread with Module Federation's runtime, and calls `driveDefaultEngine` from `./Engine`. The main thread has no sync access handle, so the engine writes its output through the writer worker, as with `?engine=main` (decision 80), and another tab's hold and a full quota give the same messages.
+- **Native + worker** loads `./Editor` on the main thread, and starts the engine in a hand-written worker, [`src/engine.worker.ts`](src/engine.worker.ts), served from the shell's origin as the writer worker's script is. It loads `./Engine` with Module Federation's runtime and runs its `serveEngine`; the page talks to it over `postMessage` (`engineClient` in `editor-contracts/engine-port`), and each slice's state is one message. The worker has sync access handles, so the engine writes its output to OPFS itself.
+
+The native shells carry no Isoloop code: `scripts/check-builds.ts` checks the built files after `pnpm build`. The remotes are the same in every build, so the `./Editor` and `./Engine` a native page loads still hold the topic definitions from `editor-contracts`, which use `@isoloop/bus`; nothing on the page calls them.
+
+"Generate logs" and "keep for later" need the kernel: the generator is an isolate, and a keep is a request on the bus. The native builds don't offer them, and say so; the files the Isoloop build generated or kept are in the same OPFS, so they're listed and open there. Each native tab holds the same Web Locks for the file it has open as an Isoloop tab, since a tab of any build removes the output that no tab holds.
+
+Crash and block controls come in task A7c.
+
 ## Opening files
 
 The page opens a file three ways, and each publishes it on `file.opened` with a fresh id (`newFileId`):
@@ -51,7 +74,7 @@ Without OPFS (decision 28) the stored files, their controls and "keep for later"
 
 ## The status bar
 
-Where each part runs; the engine's lines parsed and the share of the open file, from `kernel.watch` on `parse.progress`; why the bus keeps its persistent topics in memory, from the kernel's `bus:durability_degraded`, when it does (listened to from the task the kernel is made in, so the one-time event is never missed); the count of `mf:` messages; and why a part didn't start.
+The build, and where each part runs; the engine's lines parsed and the share of the open file, from `kernel.watch` on `parse.progress` (the page's store in the native builds); why the bus keeps its persistent topics in memory, from the kernel's `bus:durability_degraded`, when it does (listened to from the task the kernel is made in, so the one-time event is never missed); the count of `mf:` messages; and why a part didn't start.
 
 ## Shared Preact
 
@@ -67,14 +90,14 @@ Sent as a header on every dev and preview response ([`csp.ts`](csp.ts)), since a
 
 ```sh
 pnpm dev      # builds both remotes, serves them on :4800 and :4801, and the shell's dev server on :4797
-pnpm build    # both remotes, then the shell
-pnpm preview  # the built remotes and the built shell, on the same ports
-pnpm e2e      # the smoke, strict-mode, start-failure, engine, open-files, viewer and storage-full specs on Chromium, Firefox and WebKit (WebKit in a persistent profile, and one spec in a temporary session, which has no OPFS)
+pnpm build    # both remotes, then the shell's three builds, then checks the native ones carry no Isoloop code
+pnpm preview  # the built remotes and the built shell, on the same ports: the Isoloop build at /, the native ones at /native/ and /native-workers/
+pnpm e2e      # the smoke, strict-mode, start-failure, engine, open-files, viewer, storage-full and native specs on Chromium, Firefox and WebKit (WebKit in a persistent profile, and one spec in a temporary session, which has no OPFS)
 pnpm test     # unit tests
 ```
 
 The `-load` projects (`pnpm e2e --project=chromium-load`) run the `*.load.spec.ts` specs, which time things under load: how long a scroll takes to show its lines while a 200 MB file is parsed, its median against a 250 ms budget, doubled on CI (`PERF_BUDGET_SCALE`). CI runs them alone, one test at a time.
 
-The E2E specs run against a build made with `VITE_EDITOR_E2E=1` (`playwright.config.ts` sets it), which puts the kernel and the topics on `globalThis.editorE2E`, since the page has no controls for what the specs need yet. The engine and viewer specs publish generated files on `file.opened`, each with a fresh id from `newFileId()` (the viewer's largest is 200 MB, built in 1 MB pieces). The engine spec also kills the engine's worker through `kernel.inspect()`, and holds the output file from a second tab to see the editor say so; that test and the storage-full spec run with the engine in its isolate and on the main thread. The storage-full spec sets the quota on Chromium through the DevTools protocol (`Storage.overrideQuotaForOrigin`), and on Firefox by launching its own browser with the `dom.quotaManager.temporaryStorage.fixedLimit` preference. WebKit skips it: a test has no way to set its quota. A file published that way takes no lock, so another tab's start can remove its output; the spec whose second tab must leave it alone opens its file from the page. A7 removes the hook. Other builds leave it out. `e2e/strict-mode.spec.ts` runs against a second build of the shell, made with `NODE_ENV=development` too and served on :4802, so React runs each effect twice.
+The E2E specs run against a build made with `VITE_EDITOR_E2E=1` (`playwright.config.ts` sets it), which puts the kernel and the topics on `globalThis.editorE2E`, since the page has no controls for what the specs need yet. The engine and viewer specs publish generated files on `file.opened`, each with a fresh id from `newFileId()` (the viewer's largest is 200 MB, built in 1 MB pieces). The engine spec also kills the engine's worker through `kernel.inspect()`, and holds the output file from a second tab to see the editor say so; that test and the storage-full spec run with the engine in its isolate and on the main thread. The storage-full spec sets the quota on Chromium through the DevTools protocol (`Storage.overrideQuotaForOrigin`), and on Firefox by launching its own browser with the `dom.quotaManager.temporaryStorage.fixedLimit` preference. WebKit skips it: a test has no way to set its quota. A file published that way takes no lock, so another tab's start can remove its output; the spec whose second tab must leave it alone opens its file from the page. A7c removes the hook. Other builds leave it out, and the native builds never have it: `e2e/native.spec.ts` opens files with the page's file input. For the second tab's hold it needs the next file's id before the page opens the file, so an init script replaces `crypto.randomUUID`, which `newFileId` calls, to hand out the id the test sets. `e2e/strict-mode.spec.ts` runs against a second build of the shell, made with `NODE_ENV=development` too and served on :4802, so React runs each effect twice.
 
 `VITE_EDITOR_REMOTE` and `VITE_ENGINE_REMOTE` at build time point the shell at remotes served elsewhere (base URLs ending in `/`); the CSP follows them. Each is trimmed; unset, empty or only spaces, it falls back on its local port.
