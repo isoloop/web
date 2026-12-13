@@ -413,7 +413,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): PartHan
   void bus.publish(parseProgress, EMPTY_PROGRESS);
 
   return {
-    stop() {
+    stop: () => {
       if (stopped) return;
       stopped = true;
       clearTimeout(waiting);

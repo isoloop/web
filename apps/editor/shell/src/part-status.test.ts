@@ -6,7 +6,7 @@ type Ev = 'isolate:ready' | 'isolate:crash' | 'isolate:failed';
 
 /** A kernel whose events the test sends. */
 function eventKernel() {
-  const on = new Map<Ev, Set<(e: never) => void>>();
+  const on = new Map<Ev, Set<(...args: never[]) => void>>();
   const kernel: StatusKernel = {
     on(event, fn) {
       const set = on.get(event) ?? new Set();
@@ -16,7 +16,7 @@ function eventKernel() {
     },
   };
   const emit = <E extends Ev>(event: E, e: KernelEvents[E]): void => {
-    for (const fn of on.get(event) ?? []) (fn as (e: KernelEvents[E]) => void)(e);
+    for (const fn of on.get(event) ?? []) Reflect.apply(fn, undefined, [e]);
   };
   return { kernel, emit };
 }

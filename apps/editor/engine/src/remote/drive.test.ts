@@ -263,12 +263,15 @@ describe('the engine in a worker of the page’s own (native + worker)', () => {
     const failed = vi.fn();
     const ended = vi.fn();
     const { port } = pagePort(() => {});
-    const client = engineClient({ ...port, terminate: ended }, {
-      started: () => {},
-      state: () => {},
-      blocked: () => {},
-      failed,
-    });
+    const client = engineClient(
+      { ...port, terminate: ended },
+      {
+        started: () => {},
+        state: () => {},
+        blocked: () => {},
+        failed,
+      },
+    );
     const waiting = client.page({ of: 'input', from: 0, count: 1 });
     client.terminate();
     await expect(waiting).rejects.toThrow('ended');

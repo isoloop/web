@@ -95,11 +95,11 @@ export type PartName = (typeof PARTS)[number];
  * 93), and `stop` ends it.
  */
 export interface PartHandle {
-  stop(): void;
+  stop: () => void;
   /** Keeps the thread the part runs on busy for {@link BLOCK_MS}. */
-  block(): void;
+  block: () => void;
   /** Crashes the part as nothing supervises it: decision 93 says what that does. */
-  crash(): void;
+  crash: () => void;
 }
 
 /** How long the block control keeps a part busy (decision 12). */

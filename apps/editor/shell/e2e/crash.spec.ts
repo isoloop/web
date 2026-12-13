@@ -25,14 +25,22 @@ const PATHS: Readonly<Record<Build, string>> = {
   'native-workers': './native-workers/',
 };
 /** Where each build runs each part. */
-const WHERE: Readonly<Record<Build, { engine: 'isolate' | 'main' | 'worker'; editor: 'isolate' | 'main' }>> = {
+const WHERE: Readonly<
+  Record<Build, { engine: 'isolate' | 'main' | 'worker'; editor: 'isolate' | 'main' }>
+> = {
   isoloop: { engine: 'isolate', editor: 'isolate' },
   'engine=main': { engine: 'main', editor: 'isolate' },
   'editor=main': { engine: 'isolate', editor: 'main' },
   native: { engine: 'main', editor: 'main' },
   'native-workers': { engine: 'worker', editor: 'main' },
 };
-const BUILDS = Object.keys(PATHS) as Build[];
+const BUILDS: readonly Build[] = [
+  'isoloop',
+  'engine=main',
+  'editor=main',
+  'native',
+  'native-workers',
+];
 
 const LINES = 2_000;
 /** `lines` records, every 100th not JSON. */
@@ -46,7 +54,9 @@ const made = (lines: number): string =>
 const status = (page: Page) => page.getByRole('status');
 const editorOf = (page: Page) => page.locator('[data-surface="editor"] [data-part="editor"]');
 const control = (page: Page, part: 'engine' | 'editor', name: 'block' | 'crash') =>
-  page.getByRole('group', { name: part === 'engine' ? 'Engine' : 'Editor' }).locator(`button[name="${name}"]`);
+  page
+    .getByRole('group', { name: part === 'engine' ? 'Engine' : 'Editor' })
+    .locator(`button[name="${name}"]`);
 
 async function openBuild(page: Page, build: Build): Promise<void> {
   await page.goto(PATHS[build]);
@@ -85,8 +95,11 @@ for (const build of BUILDS) {
     page,
   }) => {
     await openBuild(page, build);
+    /* oxlint-disable eslint/no-await-in-loop -- one part's controls, then the other's */
     for (const part of ['engine', 'editor'] as const) {
-      await expect(page.getByRole('group', { name: part === 'engine' ? 'Engine' : 'Editor' })).toBeVisible();
+      await expect(
+        page.getByRole('group', { name: part === 'engine' ? 'Engine' : 'Editor' }),
+      ).toBeVisible();
       await expect(control(page, part, 'block')).toHaveAttribute(
         'title',
         `Keep the ${part} busy for 3 s`,
@@ -94,6 +107,7 @@ for (const build of BUILDS) {
       await expect(control(page, part, 'block')).toBeEnabled();
       await expect(control(page, part, 'crash')).toBeEnabled();
     }
+    /* oxlint-enable eslint/no-await-in-loop */
     await expect(control(page, 'engine', 'crash')).toHaveAttribute(
       'title',
       {
@@ -170,12 +184,12 @@ for (const build of BUILDS) {
 for (const build of ['isoloop', 'native-workers'] as const) {
   test(`${build}: a fourth crash in a row stops the engine, until a reload`, async ({ page }) => {
     await openBuild(page, build);
+    /* oxlint-disable eslint/no-await-in-loop -- one crash, then its restart, before the next */
     for (let n = 1; n <= 3; n += 1) {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- one crash, then its restart
       await crashEngine(page);
-      // oxlint-disable-next-line eslint/no-await-in-loop -- the restart before the next crash
       await expect(status(page).locator('[data-restarts]')).toHaveText(`Engine restarts: ${n}`);
     }
+    /* oxlint-enable eslint/no-await-in-loop */
     await crashEngine(page);
     await expect(status(page).locator('[data-failure="engine"]')).toContainText(
       'The engine stopped: ',
@@ -202,7 +216,9 @@ test('native + worker: never reports its own output file as open elsewhere after
   await pick(page, made(lines), 'held.ndjson');
   await parsed(page, lines);
   await expect(editorOf(page).locator('output')).not.toHaveAttribute('data-blocked');
-  await expect(status(page).locator('[data-restarts]')).toHaveText(`Engine restarts: ${HELD_KILLS}`);
+  await expect(status(page).locator('[data-restarts]')).toHaveText(
+    `Engine restarts: ${HELD_KILLS}`,
+  );
   const held = await heldOf(page);
   expect(held.killed).toBe(HELD_KILLS);
   expect(held.asked).toBeGreaterThan(HELD_KILLS);

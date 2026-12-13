@@ -177,10 +177,11 @@ export function workerEngine(
   /** The newest checkpoint any worker sent. */
   let checkpoint: EngineCheckpoint | undefined;
 
-  const show = (): void => status.set({ up: client !== undefined && startedAt !== undefined, restarts });
+  const show = (): void =>
+    status.set({ up: client !== undefined && startedAt !== undefined, restarts });
 
   /** The worker `mine` ended, for `why`: start another, or stay down. */
-  const ended = (mine: EngineClient, why: string): void => {
+  const ended = (mine: EngineClient, cause: string): void => {
     if (stopped || client !== mine) return;
     const ran = startedAt === undefined ? undefined : now() - startedAt;
     client = undefined;
@@ -189,7 +190,7 @@ export function workerEngine(
     show();
     const wait = rule.crashed(ran);
     if (wait === undefined) {
-      listener.failed(why);
+      listener.failed(cause);
       return;
     }
     cancel = after(wait, () => {
@@ -216,7 +217,7 @@ export function workerEngine(
       blocked(progress) {
         if (client === mine) listener.blocked(progress);
       },
-      failed: (why) => ended(mine, why),
+      failed: (cause) => ended(mine, cause),
     });
     client = mine;
     show();

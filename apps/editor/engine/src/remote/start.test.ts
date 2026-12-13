@@ -920,7 +920,9 @@ describe('startEngine', () => {
         const error = vi.spyOn(console, 'error').mockImplementation(() => {});
         const failing = { on: true, gate: { inFlight: gate(), release: gate() } };
         const { inFlight, release } = failing.gate;
-        stops.push(startEngine(bus, { publishEveryMs, createEngine: quotaEngine(failing).create }).stop);
+        stops.push(
+          startEngine(bus, { publishEveryMs, createEngine: quotaEngine(failing).create }).stop,
+        );
         await bus.publish(fileOpened, opened);
         await inFlight.opened;
         // Queued behind the slice that fails, so it answers with the output made before the stop.

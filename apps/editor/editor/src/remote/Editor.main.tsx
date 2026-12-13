@@ -201,7 +201,7 @@ function mountWith(el: Element, { useBlock, ...hooks }: Hooks): PartHandle {
     el,
   );
   return {
-    stop() {
+    stop: () => {
       render(null, el);
       document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => !sheets.includes(s));
     },

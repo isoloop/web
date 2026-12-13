@@ -37,10 +37,11 @@ export interface PartStatus {
 
 const DOWN: PartState = { up: false, started: false, restarts: 0 };
 
+const isPart = (id: string): id is RemoteName => (PARTS as readonly string[]).includes(id);
+
 export function watchParts(kernel: StatusKernel): PartStatus {
   let states: PartStates = { engine: DOWN, editor: DOWN };
   const listeners = new Set<() => void>();
-  const isPart = (id: string): id is RemoteName => (PARTS as readonly string[]).includes(id);
   const update = (id: string, next: (s: PartState) => PartState): void => {
     if (!isPart(id)) return;
     states = { ...states, [id]: next(states[id]) };

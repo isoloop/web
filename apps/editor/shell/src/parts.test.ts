@@ -252,11 +252,11 @@ describe('the parts on the main thread', () => {
   it('hand each part’s handle on once started, for the crash control, and stop through it', async () => {
     const { kernel } = hostLikeKernel();
     const main = slowRemotes();
-    const onMount = vi.fn();
+    const onMount = vi.fn<(part: RemoteName, handle: { crash: () => void }) => void>();
     const stop = startParts(kernel, ON_MAIN, surface, main.remotes, vi.fn(), [], onMount);
     await main.settle();
-    expect(onMount.mock.calls.map((call: unknown[]) => call[0])).toEqual(['engine', 'editor']);
-    expect(onMount.mock.calls[0]?.[1]).toMatchObject({ crash: expect.any(Function) });
+    expect(onMount.mock.calls.map(([part]) => part)).toEqual(['engine', 'editor']);
+    expect(typeof onMount.mock.calls[0]?.[1].crash).toBe('function');
     stop();
     expect(main.stopped.toSorted()).toEqual(['editor', 'engine']);
   });
