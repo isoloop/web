@@ -200,6 +200,21 @@ for (const build of ['isoloop', 'native-workers'] as const) {
   });
 }
 
+for (const build of ['native', 'native-workers'] as const) {
+  test(`${build}: an engine that never starts says so, and no longer shows as starting`, async ({
+    page,
+  }) => {
+    // Unreachable: in native + worker, the page tries three new workers first, by the restart rule.
+    await page.context().route(`${LOCAL_BASES.engine}remoteEntry.js`, (route) => route.abort());
+    await page.goto(PATHS[build]);
+    const failure = status(page).locator('[data-failure="engine"]');
+    await expect(failure).toHaveText(/^The engine didn't start: \S/, { timeout: 30_000 });
+    await expect(status(page).locator('[data-engine]')).toHaveCount(0);
+    if (build === 'native') await expect(status(page).locator('[data-restarts]')).toHaveCount(0);
+    else await expect(status(page).locator('[data-restarts]')).toHaveText('Engine restarts: 3');
+  });
+}
+
 test('native + worker: never reports its own output file as open elsewhere after a crash mid-write', async ({
   page,
 }) => {

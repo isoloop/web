@@ -72,6 +72,9 @@ for (const part of PARTS)
         });
         await expect(failure).toHaveText(SAYS[mode][fault]);
         expect(caught()).toBeGreaterThan(0);
+        // A failed engine no longer shows as starting.
+        if (part === 'engine')
+          await expect(page.getByRole('status').locator('[data-engine]')).toHaveCount(0);
         // The other part starts as usual, and the failure still names only the broken one.
         if (other === 'editor')
           await expect(

@@ -95,9 +95,12 @@ export function Shell({
         <span data-build={build}>Build: {BUILD_NAMES[build]}</span>
         <span data-mode="editor">Editor: {WHERE[where.editor]}</span>
         <span data-mode="engine">Engine: {WHERE[where.engine]}</span>
-        <span data-engine={progress ? 'ready' : 'waiting'}>
-          {progress ? progressText(progress, openSize) : 'Engine starting'}
-        </span>
+        {/* An engine that failed before its first record isn't starting any more: its failure says why. */}
+        {(progress || !failures.engine) && (
+          <span data-engine={progress ? 'ready' : 'waiting'}>
+            {progress ? progressText(progress, openSize) : 'Engine starting'}
+          </span>
+        )}
         {restarts > 0 && <span data-restarts={restarts}>Engine restarts: {restarts}</span>}
         {degraded && (
           <span data-degraded={degraded}>Topics kept in memory only: {DEGRADED[degraded]}</span>
