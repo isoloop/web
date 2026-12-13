@@ -19,7 +19,7 @@ await startNative({
   mainThread,
   engine: (store) =>
     mainThreadEngine(
-      () => remotes.load<{ driveDefaultEngine: DriveDefaultEngine }>('engine', 'Engine'),
+      () => remotes.load<{ driveDefaultEngine?: DriveDefaultEngine }>('engine', 'Engine'),
       startWriter,
       store,
     ),

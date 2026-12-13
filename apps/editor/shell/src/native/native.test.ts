@@ -130,6 +130,14 @@ describe('the plain native engine on the main thread', () => {
     await expect(engine.page({ of: 'input', from: 0, count: 1 })).rejects.toThrow('no remote');
     expect(failed).toHaveBeenCalledWith('no remote');
   });
+
+  it('says so when its remote has no driveDefaultEngine', async () => {
+    const failed = vi.fn();
+    const engine = mainThreadEngine(async () => ({}), vi.fn(), createParseStore(failed));
+    const why = 'the engine remote has no driveDefaultEngine on ./Engine';
+    await expect(engine.page({ of: 'input', from: 0, count: 1 })).rejects.toThrow(why);
+    expect(failed).toHaveBeenCalledWith(why);
+  });
 });
 
 /** Locks that record what is held now. */

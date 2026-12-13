@@ -44,12 +44,15 @@ const why = (e: unknown): string => (e instanceof Error ? e.message : String(e))
  * @param writer Starts the writer worker its output goes through (decision 80).
  */
 export function mainThreadEngine(
-  load: () => Promise<{ driveDefaultEngine: DriveDefaultEngine }>,
+  load: () => Promise<{ driveDefaultEngine?: DriveDefaultEngine }>,
   writer: () => Worker,
   listener: EngineListener,
 ): NativeEngine {
   let stopped = false;
   const loading = load().then(({ driveDefaultEngine }) => {
+    // A replacement engine at the same address may not have it.
+    if (typeof driveDefaultEngine !== 'function')
+      throw new Error('the engine remote has no driveDefaultEngine on ./Engine');
     const driver = driveDefaultEngine({
       writer,
       onState: (state) => listener.state(state),
