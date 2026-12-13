@@ -1,12 +1,21 @@
 // After the build: the native shells carry no Isoloop code (decision 8).
 // Minified code keeps string literals, so it looks for ones Isoloop carries:
-// its packages' names, its render format, route topic and bus worker name. The
+// its packages' names, its render format, route topic and bus worker name, and
+// the topic definitions' `~isoloop` key and `isoloop/unchecked` schema id. The
+// module graph itself is checked during the build (no-isoloop.ts). The
 // remotes are the same in every build and are checked by none of this: what
 // a native page loads from them is the README's to say.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const ISOLOOP = ['@isoloop/', 'isoloop-dom@', 'isoloop.route.', 'isoloop-bus'];
+const ISOLOOP = [
+  '@isoloop/',
+  'isoloop-dom@',
+  'isoloop.route.',
+  'isoloop-bus',
+  '~isoloop',
+  'isoloop/unchecked',
+];
 const NATIVE = ['dist/native', 'dist/native-workers'];
 
 const files = (dir: string, skip: readonly string[] = []): string[] =>

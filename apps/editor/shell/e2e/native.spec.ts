@@ -4,11 +4,12 @@
 // runs the engine in a worker of the page's own, over `postMessage`. On each:
 // a parse completes, its pages and errors show, the progress names the file
 // and the plan, and only the file's first 100 errors are listed (decisions
-// 85, 86, 88, 89 and 91), and a file another build stored opens by its
-// path. On plain native, the writer worker writes the
-// output to OPFS and pages it from there, another tab's hold on that file
-// gives decision 30's message, and a full quota gives `no_space` (decision
-// 78). The specs use the page's own controls: these builds have no E2E hook.
+// 85, 86, 88, 89 and 91), a file another build stored opens by its path,
+// and output left by closed tabs is removed at start (decision 77). On plain
+// native, the writer worker writes the output to OPFS and pages it from
+// there, another tab's hold on that file gives decision 30's message, and a
+// full quota gives `no_space` (decision 78). The specs use the page's own
+// controls: these builds have no E2E hook.
 import type { Page } from '@playwright/test';
 import { LOCAL_BASES, originsOf } from '../src/remotes.ts';
 import { expect, test } from './fixtures.ts';
@@ -142,6 +143,9 @@ for (const build of ['native', 'native-workers'] as const) {
   });
 }
 
+/** The output file of `id`, as the writer worker keeps it in OPFS. */
+const outputName = (id: string): string => `${encodeURIComponent(id)}.ndjson`;
+
 for (const build of ['native', 'native-workers'] as const) {
   test(`${BUILDS[build].name}: opens a file another build stored, by its path`, async ({
     page,
@@ -166,10 +170,55 @@ for (const build of ['native', 'native-workers'] as const) {
       editor.locator('[data-viewer="input"] .viewer-row[data-line="2"] .viewer-text'),
     ).toHaveText('{"s":2}');
   });
-}
 
-/** The output file of `id`, as the writer worker keeps it in OPFS. */
-const outputName = (id: string): string => `${encodeURIComponent(id)}.ndjson`;
+  test(`${BUILDS[build].name}: removes the output of closed tabs at start, and keeps an open tab’s`, async ({
+    page,
+  }) => {
+    await openBuild(page, build);
+    // Another tab holds `open-tab` open, as a page of any build does for its file.
+    const other = await page.context().newPage();
+    await openBuild(other, build);
+    await other.evaluate(
+      () =>
+        new Promise<void>((held) => {
+          void navigator.locks.request('editor-open:open-tab', () => {
+            held();
+            return new Promise(() => {});
+          });
+        }),
+    );
+    const names = ['closed-tab', 'open-tab'].map(outputName);
+    await page.evaluate(async (outputs) => {
+      const root = await navigator.storage.getDirectory();
+      const dir = await (
+        await root.getDirectoryHandle('editor', { create: true })
+      ).getDirectoryHandle('output', { create: true });
+      for (const name of outputs) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- two files
+        const writer = await (await dir.getFileHandle(name, { create: true })).createWritable();
+        // oxlint-disable-next-line eslint/no-await-in-loop -- two files
+        await writer.write('{"a":1}\n');
+        // oxlint-disable-next-line eslint/no-await-in-loop -- two files
+        await writer.close();
+      }
+    }, names);
+    await openBuild(page, build);
+    const left = async () =>
+      page.evaluate(async () => {
+        const root = await navigator.storage.getDirectory();
+        const dir = await (await root.getDirectoryHandle('editor')).getDirectoryHandle('output');
+        const out: string[] = [];
+        // values() isn't in the DOM's types.
+        const entries = Reflect.apply(Reflect.get(dir, 'values'), dir, []) as AsyncIterable<{
+          name: string;
+        }>;
+        for await (const entry of entries) out.push(entry.name);
+        return out.toSorted();
+      });
+    await expect.poll(left).toEqual([outputName('open-tab')]);
+    await other.close();
+  });
+}
 
 test('native: writes the output to OPFS through the writer worker, and pages it from there', async ({
   page,

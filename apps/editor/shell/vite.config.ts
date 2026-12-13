@@ -4,6 +4,7 @@ import { defineConfig, type Plugin } from 'vite';
 import { browserCheck } from '../../../shared/browser-check.ts';
 import { unindexed } from '../../../shared/search.ts';
 import { editorCsp } from './csp.ts';
+import { noIsoloop } from './scripts/no-isoloop.ts';
 import { basesFrom, originsOf, PORTS } from './src/remotes.ts';
 
 // The large-file editor's shell (M9, decision 6): React, built with Vite. It
@@ -18,7 +19,9 @@ import { basesFrom, originsOf, PORTS } from './src/remotes.ts';
 // | `native-workers` | dist/native-workers/  | main thread | a worker of the page's own    |
 //
 // The native builds have no kernel and no `@isoloop/vite`, so the shell
-// carries no Isoloop code (scripts/check-builds.ts). The Isoloop build goes
+// carries no Isoloop code: a native build fails when an `@isoloop/*` module
+// is in it, its workers' included (scripts/no-isoloop.ts), and
+// scripts/check-builds.ts scans the built files after. The Isoloop build goes
 // first: it empties dist/.
 const bases = basesFrom({
   editor: process.env['VITE_EDITOR_REMOTE'],
@@ -58,11 +61,11 @@ export default defineConfig(({ mode }) => {
       browserCheck(build === 'isoloop' ? 'isoloop' : 'native-workers'),
       ...(build === 'isoloop'
         ? [isoloop({ csp: editorCsp(originsOf(bases)) })]
-        : [nativeEntry(build)]),
+        : [nativeEntry(build), noIsoloop()]),
       ui({ meta: () => unindexed(TITLE[build]) }),
     ],
     base: './',
-    worker: { format: 'es' },
+    worker: { format: 'es', plugins: () => (build === 'isoloop' ? [] : [noIsoloop()]) },
     build: {
       target: 'esnext',
       outDir: build === 'isoloop' ? 'dist' : `dist/${build}`,
