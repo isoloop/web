@@ -200,6 +200,31 @@ for (const build of ['isoloop', 'native-workers'] as const) {
   });
 }
 
+test('isoloop: a fourth crash in a row stops the editor, and the kernel’s Retry brings it back', async ({
+  page,
+}) => {
+  await openBuild(page, 'isoloop');
+  const crash = control(page, 'editor', 'crash');
+  /* oxlint-disable eslint/no-await-in-loop -- one crash, then its restart, before the next */
+  for (let n = 1; n <= 4; n += 1) {
+    await expect(crash).toBeEnabled({ timeout: 20_000 });
+    await crash.click();
+    await expect(crash).toBeDisabled();
+  }
+  /* oxlint-enable eslint/no-await-in-loop */
+  const failure = status(page).locator('[data-failure="editor"]');
+  await expect(failure).toContainText('The editor stopped: ');
+  await expect(failure).not.toContainText("didn't start");
+  // The kernel's own fallback, in the surface: no app fallback replaces it.
+  const retry = page.locator('[data-surface="editor"]').getByRole('button', { name: 'Retry' });
+  await retry.click();
+  await expect(editorOf(page).locator('output')).toHaveAttribute('data-engine', 'ready', {
+    timeout: 20_000,
+  });
+  await expect(failure).toHaveCount(0);
+  await expect(crash).toBeEnabled();
+});
+
 for (const build of ['native', 'native-workers'] as const) {
   test(`${build}: an engine that never starts says so, and no longer shows as starting`, async ({
     page,
@@ -210,8 +235,8 @@ for (const build of ['native', 'native-workers'] as const) {
     const failure = status(page).locator('[data-failure="engine"]');
     await expect(failure).toHaveText(/^The engine didn't start: \S/, { timeout: 30_000 });
     await expect(status(page).locator('[data-engine]')).toHaveCount(0);
-    if (build === 'native') await expect(status(page).locator('[data-restarts]')).toHaveCount(0);
-    else await expect(status(page).locator('[data-restarts]')).toHaveText('Engine restarts: 3');
+    // Restarts count engines that started again, as in the Isoloop build: none here.
+    await expect(status(page).locator('[data-restarts]')).toHaveCount(0);
   });
 }
 

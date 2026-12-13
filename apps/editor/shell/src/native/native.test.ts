@@ -336,7 +336,8 @@ describe('the native + worker engine’s restarts (decisions 93 and 97)', () => 
     expect(workers).toHaveLength(4);
     expect(workers.every((w) => w.ended)).toBe(true);
     expect(failed).toHaveBeenCalledExactlyOnceWith(CRASH_WHY);
-    expect(engine.status.get()).toEqual({ up: false, restarts: 3 });
+    // Two workers started, so one restart: the ones that never started don't count.
+    expect(engine.status.get()).toEqual({ up: false, restarts: 1 });
   });
 
   it('keeps restarting a worker that runs 60 s between crashes', () => {

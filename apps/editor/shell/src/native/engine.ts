@@ -171,6 +171,8 @@ export function workerEngine(
   let client: EngineClient | undefined;
   /** When the running worker said it started. */
   let startedAt: number | undefined;
+  /** A worker has started before: each one that starts after it is a restart, as the kernel counts readies. */
+  let everStarted = false;
   let cancel: (() => void) | undefined;
   let file: EngineFile | undefined;
   let plan: { plan: EnginePlan; planId: string } | undefined;
@@ -196,7 +198,6 @@ export function workerEngine(
     cancel = after(wait, () => {
       cancel = undefined;
       if (stopped) return;
-      restarts += 1;
       boot();
     });
   };
@@ -205,6 +206,8 @@ export function workerEngine(
     const mine: EngineClient = engineClient(start(), {
       started() {
         if (client !== mine) return;
+        if (everStarted) restarts += 1;
+        everStarted = true;
         startedAt = now();
         listener.started();
         show();
