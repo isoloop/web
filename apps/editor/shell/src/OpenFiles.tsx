@@ -235,7 +235,8 @@ export function OpenFiles({
         </div>
       ) : (
         <p className="open-files-row" data-no-generator>
-          Generating logs needs the Isoloop build. The files it stored open here too.
+          Generating logs needs the Isoloop build.
+          {root && ' Files stored there are listed below.'}
         </p>
       )}
       {root && (

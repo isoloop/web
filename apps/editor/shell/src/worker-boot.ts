@@ -11,7 +11,7 @@
 type Served = { serve: 'serveWriter' | 'serveEngine'; what: string };
 
 const WRITER: Served = { serve: 'serveWriter', what: 'the output writer' };
-const ENGINE: Served = { serve: 'serveEngine', what: 'the engine’s worker' };
+const ENGINE: Served = { serve: 'serveEngine', what: 'its worker' };
 
 /**
  * Starts serving the writer's calls once `load` gives the engine remote's
