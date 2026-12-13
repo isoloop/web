@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { bootWriter } from './writer-boot.ts';
+import { bootWriter } from './worker-boot.ts';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 

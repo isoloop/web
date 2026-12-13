@@ -1,30 +1,77 @@
 import { isoloop } from '@isoloop/vite';
 import { ui } from 'ui/vite';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import { browserCheck } from '../../../shared/browser-check.ts';
 import { unindexed } from '../../../shared/search.ts';
 import { editorCsp } from './csp.ts';
+import { noIsoloop } from './scripts/no-isoloop.ts';
 import { basesFrom, originsOf, PORTS } from './src/remotes.ts';
 
 // The large-file editor's shell (M9, decision 6): React, built with Vite. It
-// loads the editor and engine remotes, each on the main thread or as an
-// isolate (decision 14), from their own origins, whose CSP entries come from
-// the bases the build points at (src/remotes.ts).
+// loads the editor and engine remotes from their own origins, whose CSP
+// entries come from the bases the build points at (src/remotes.ts). One code
+// base, three builds of the same remotes (decision 8), picked by `--mode`:
+//
+// | mode             | output                | editor      | engine                        |
+// | ---------------- | --------------------- | ----------- | ----------------------------- |
+// | (default)        | dist/                 | `?editor=`  | `?engine=` (isolate or main)  |
+// | `native`         | dist/native/          | main thread | main thread, writer worker    |
+// | `native-workers` | dist/native-workers/  | main thread | a worker of the page's own    |
+//
+// The native builds have no kernel and no `@isoloop/vite`, so the shell
+// carries no Isoloop code: a native build fails when an `@isoloop/*` module
+// is in it, its workers' included (scripts/no-isoloop.ts), and
+// scripts/check-builds.ts scans the built files after. The Isoloop build goes
+// first: it empties dist/.
 const bases = basesFrom({
   editor: process.env['VITE_EDITOR_REMOTE'],
   engine: process.env['VITE_ENGINE_REMOTE'],
 });
 
-export default defineConfig({
-  oxc: { jsx: { runtime: 'automatic', importSource: 'react' } },
-  plugins: [
-    browserCheck('isoloop'),
-    isoloop({ csp: editorCsp(originsOf(bases)) }),
-    ui({ meta: () => unindexed('Large-file editor') }),
-  ],
-  base: './',
-  worker: { format: 'es' },
-  build: { target: 'esnext' },
-  server: { port: PORTS.shell, strictPort: true },
-  preview: { port: PORTS.shell, strictPort: true },
+type Build = 'isoloop' | 'native' | 'native-workers';
+const BUILDS: readonly Build[] = ['isoloop', 'native', 'native-workers'];
+
+/** Each native build's entry, in place of src/main.tsx in index.html. */
+const NATIVE_ENTRY = {
+  native: './src/native/main.ts',
+  'native-workers': './src/native/main-workers.ts',
+} as const;
+
+const TITLE = {
+  isoloop: 'Large-file editor',
+  native: 'Large-file editor (native)',
+  'native-workers': 'Large-file editor (native + worker)',
+} as const;
+
+/** Points index.html at a native build's entry. */
+const nativeEntry = (build: Exclude<Build, 'isoloop'>): Plugin => ({
+  name: 'editor-native-entry',
+  transformIndexHtml: {
+    order: 'pre',
+    handler: (html) => html.replace('./src/main.tsx', NATIVE_ENTRY[build]),
+  },
+});
+
+export default defineConfig(({ mode }) => {
+  const build: Build = BUILDS.find((b) => b === mode) ?? 'isoloop';
+  return {
+    oxc: { jsx: { runtime: 'automatic', importSource: 'react' } },
+    plugins: [
+      // Both native builds start a worker: the writer, or the engine's own.
+      browserCheck(build === 'isoloop' ? 'isoloop' : 'native-workers'),
+      ...(build === 'isoloop'
+        ? [isoloop({ csp: editorCsp(originsOf(bases)) })]
+        : [nativeEntry(build), noIsoloop()]),
+      ui({ meta: () => unindexed(TITLE[build]) }),
+    ],
+    base: './',
+    worker: { format: 'es', plugins: () => (build === 'isoloop' ? [] : [noIsoloop()]) },
+    build: {
+      target: 'esnext',
+      outDir: build === 'isoloop' ? 'dist' : `dist/${build}`,
+      emptyOutDir: true,
+    },
+    server: { port: PORTS.shell, strictPort: true },
+    preview: { port: PORTS.shell, strictPort: true },
+  };
 });

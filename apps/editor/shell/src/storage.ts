@@ -8,7 +8,7 @@
 // has a file open and the browser lets go of when the tab closes or crashes
 // (src/locks.ts). Sync access handles can't tell: the engine opens one only
 // while it reads or writes (decision 30).
-import { keptFileOf, partFileName, partFileOf } from 'editor-contracts';
+import { keptFileOf, partFileName, partFileOf } from 'editor-contracts/values';
 import { FILES_DIR } from 'editor-generator';
 import { fileLock, openLock, type Locks } from './locks.ts';
 

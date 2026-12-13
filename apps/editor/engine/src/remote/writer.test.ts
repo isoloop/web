@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { fakeDirectory, fakeWriterPort } from './writer.fake.ts';
-import { writerClient, type WriterPort } from './writer.ts';
+import { writerClient, writerOutput, type WriterPort } from './writer.ts';
 
 const decoded = (bytes: Uint8Array | undefined): string => new TextDecoder().decode(bytes);
 
@@ -148,5 +148,76 @@ describe('the writer worker (decision 80)', () => {
     await closing;
     expect(port.terminated).toBe(true);
     await expect(client.openOutput('f2')).rejects.toThrow('ended');
+  });
+  it('tries a removal again while the dead worker’s handle still holds the file', async () => {
+    const dir = fakeDirectory();
+    await (await writerClient(fakeWriterPort(dir)).openOutput('late')).append(['x']);
+    dir.heldRemovals = 1;
+    vi.useFakeTimers();
+    try {
+      await writerClient(fakeWriterPort(dir)).removeOutput('late');
+      await vi.runAllTimersAsync();
+      expect(dir.heldRemovals).toBe(0);
+      expect([...dir.files.keys()]).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('forgets an open the worker refused, which left no file of this tab’s', async () => {
+    const dir = fakeDirectory();
+    dir.refuse = () => new DOMException('taken', 'NoModificationAllowedError');
+    const client = writerClient(fakeWriterPort(dir));
+    await expect(client.openOutput('refused')).rejects.toMatchObject({
+      name: 'NoModificationAllowedError',
+    });
+    expect(client.unclosed).toEqual([]);
+  });
+
+  it('keeps an open the worker died on, since it may have made the file', async () => {
+    const client = writerClient(fakeWriterPort(fakeDirectory(), { crashAfter: 0 }));
+    await expect(client.openOutput('lost')).rejects.toThrow('the writer crashed');
+    expect(client.unclosed).toEqual(['lost']);
+  });
+});
+
+describe('writer workers in turn, as the main-thread engine starts them (decision 80)', () => {
+  it('removes a crashed worker’s output through the first worker that works, past one that failed to load', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const dir = fakeDirectory();
+    // Writer 1 crashes on its second call; writer 2 can't load the engine remote; writer 3 works.
+    const ports = [
+      fakeWriterPort(dir, { crashAfter: 1 }),
+      fakeWriterPort(dir, { loadFails: true }),
+      fakeWriterPort(dir),
+    ];
+    let started = 0;
+    const output = writerOutput(() => {
+      const port = ports[started] ?? expect.fail('a fourth writer');
+      started += 1;
+      return port;
+    });
+    try {
+      const first = await output.openOutput('a');
+      await expect(first.append(['{"a":1}'])).rejects.toThrow('the writer crashed');
+      await first.close();
+      expect([...dir.files.keys()]).toEqual(['a.ndjson']);
+      await expect(output.openOutput('b')).rejects.toThrow('did not load');
+      const third = await output.openOutput('c');
+      await third.append(['{"c":1}']);
+      expect(started).toBe(3);
+      await vi.waitFor(() => expect([...dir.files.keys()]).toEqual(['c.ndjson']));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('starts its first worker at once, so it loads while the page does', () => {
+    let started = 0;
+    writerOutput(() => {
+      started += 1;
+      return fakeWriterPort(fakeDirectory());
+    });
+    expect(started).toBe(1);
   });
 });

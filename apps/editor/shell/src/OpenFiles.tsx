@@ -2,7 +2,8 @@
 // generate one, reopen a stored one, and clear them. Without OPFS (decision
 // 28) the stored files are hidden and the generator offers only the sizes
 // that fit in memory.
-import { MEMORY_MAX_BYTES, type KeepReply } from 'editor-contracts';
+import type { KeepReply } from 'editor-contracts';
+import { MEMORY_MAX_BYTES } from 'editor-contracts/values';
 import { bytesOf, generatedName, SIZES_MIB } from 'editor-generator';
 import { useCallback, useEffect, useState, type DragEvent } from 'react';
 import type { Current, Files } from './files.ts';
@@ -31,6 +32,12 @@ export type OpenFilesProps = {
    * handle, the engine answers `file.keep` with `no_opfs` (decisions 80, 84).
    */
   canKeep: boolean;
+  /**
+   * Whether "generate logs" is offered: only in the Isoloop build, where the
+   * generator runs as an isolate (decision 5). The native builds open the
+   * files it stored. Default: offered.
+   */
+  canGenerate?: boolean;
   /**
    * Whether the engine is listening for `file.keep` now (src/engine-ready.ts):
    * Keep waits while it starts or restarts, since a request sent then is lost.
@@ -100,7 +107,15 @@ export async function generateLogs(
   return undefined;
 }
 
-export function OpenFiles({ files, root, locks, current, canKeep, engineReady }: OpenFilesProps) {
+export function OpenFiles({
+  files,
+  root,
+  locks,
+  current,
+  canKeep,
+  canGenerate = true,
+  engineReady,
+}: OpenFilesProps) {
   const [stored, setStored] = useState<Stored[]>([]);
   const [busy, setBusy] = useState<string>();
   const [message, setMessage] = useState<string>();
@@ -180,41 +195,50 @@ export function OpenFiles({ files, root, locks, current, canKeep, engineReady }:
         </label>
         <span>or drop one here. It's read where it is and never leaves the device.</span>
       </div>
-      <div className="open-files-row">
-        <label>
-          Size{' '}
-          <select
-            value={mib}
-            onChange={(e) => setMib(Number(e.currentTarget.value))}
-            data-sizes={sizes.join(',')}
+      {canGenerate ? (
+        <div className="open-files-row">
+          <label>
+            Size{' '}
+            <select
+              value={mib}
+              onChange={(e) => setMib(Number(e.currentTarget.value))}
+              data-sizes={sizes.join(',')}
+            >
+              {sizes.map((s) => (
+                <option key={s} value={s}>
+                  {s} MiB
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Seed{' '}
+            <input
+              type="number"
+              min={1}
+              step={1}
+              value={seed}
+              onChange={(e) => setSeed(Math.max(1, Math.floor(Number(e.currentTarget.value)) || 1))}
+            />
+          </label>
+          <button
+            type="button"
+            className="ui-button"
+            disabled={busy !== undefined}
+            onClick={generate}
           >
-            {sizes.map((s) => (
-              <option key={s} value={s}>
-                {s} MiB
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Seed{' '}
-          <input
-            type="number"
-            min={1}
-            step={1}
-            value={seed}
-            onChange={(e) => setSeed(Math.max(1, Math.floor(Number(e.currentTarget.value)) || 1))}
-          />
-        </label>
-        <button
-          type="button"
-          className="ui-button"
-          disabled={busy !== undefined}
-          onClick={generate}
-        >
-          Generate logs
-        </button>
-        {!root && <span>Without storage for the page, files over 60 MiB can't be generated.</span>}
-      </div>
+            Generate logs
+          </button>
+          {!root && (
+            <span>Without storage for the page, files over 60 MiB can't be generated.</span>
+          )}
+        </div>
+      ) : (
+        <p className="open-files-row" data-no-generator>
+          Generating logs needs the Isoloop build.
+          {root && ' Files stored there are listed below.'}
+        </p>
+      )}
       {root && (
         <div className="open-files-row" data-stored={stored.length}>
           <span>Stored on this device:</span>

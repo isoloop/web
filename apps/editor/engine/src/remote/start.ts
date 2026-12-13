@@ -1,6 +1,7 @@
 // The engine remote's one piece of code, run on the main thread by `./Engine`
 // and in an isolate by `./Engine.isolate` (decision 7): the topics of
-// decision 10 wired to an `Engine`.
+// decision 10 wired to the parse loop (drive.ts), which the native builds
+// run with no bus.
 //
 // - `file.opened`, `query` and `parse.checkpoint` are read from `earliest`,
 //   so a restarted engine gets the file, the plan and where it got to back
@@ -11,19 +12,15 @@
 //   its first publish is never below it. A checkpoint that comes later
 //   anyway, ahead of the parse, opens the file again from it, unless the
 //   parse stopped on an error (decision 78).
-// - A parse that stops on an error says why on `parse.progress` and stays
-//   stopped until the next file: a plan that comes meanwhile, or while the
-//   slice that fails still runs, waits for it.
-// - The parse runs in slices of at most 10 ms, one engine call at a time,
-//   so a `results.page` request waits at most a slice (decision 26).
-// - Errors, progress, stats and the checkpoint go out together, at most
-//   every PUBLISH_EVERY_MS, and once more when the parse is done. Only the
-//   errors of a file's first ERRORS_PER_FILE lines with errors go out.
+// - What the parse loop sends after a slice goes out on the bus together:
+//   errors on `parse.errors`, then `parse.progress`, `parse.stats` and
+//   `parse.checkpoint`. A stopped parse's code goes on `parse.progress`.
+// - `results.page` is answered from the loop, at most a slice late
+//   (decision 26).
 // - `file.keep` copies the open file into OPFS in pieces, between which the
 //   bus answers pages (decision 84).
 import {
   CURRENT,
-  ERRORS_PER_FILE,
   fileKeep,
   fileOpened,
   keptFileName,
@@ -36,26 +33,18 @@ import {
   query,
   resultsPage,
   type KeepReply,
-  type Progress,
 } from 'editor-contracts';
 import type { EditorBus } from 'editor-contracts/bus';
-import type {
-  Checkpoint,
-  Engine,
-  Page,
-  PageRequest,
-  ParseError,
-  ParseStep,
-  ProgressBlocked,
-} from '../contract/engine.ts';
+import type { Checkpoint, Engine } from '../contract/engine.ts';
 import type { QueryPlan } from '../contract/plan.ts';
 import { type OutputDirectory, type OutputStore, type SyncHandle, writeAll } from '../ts/output.ts';
-import { opfsOrMemoryOutput, syncDirectory, syncDirectoryAt } from './opfs.ts';
-import { writerClient, type WriterPort } from './writer.ts';
 import { createTsEngine, PIECE_BYTES } from '../ts/ts-engine.ts';
+import { driveEngine, EMPTY_PROGRESS, isOpenElsewhere, type Opened } from './drive.ts';
+import { opfsOrMemoryOutput, syncDirectory, syncDirectoryAt } from './opfs.ts';
+import { writerOutput, type WriterPort } from './writer.ts';
 
-/** How often progress, stats and the checkpoint go out during a parse. */
-export const PUBLISH_EVERY_MS = 100;
+export { firstErrors, PUBLISH_EVERY_MS, readOpenedFile, type Opened } from './drive.ts';
+
 /**
  * How long the engine waits, once a file has arrived, for the first view of
  * its watch on `parse.checkpoint` before it opens the file without it. A
@@ -63,12 +52,6 @@ export const PUBLISH_EVERY_MS = 100;
  * to say so.
  */
 export const WATCH_WAIT_MS = 1_000;
-
-/** A `file.opened` record's value. */
-export type Opened = { id: string; name: string; size: number } & (
-  | { file: Blob }
-  | { path: string }
-);
 
 export interface StartOptions {
   /**
@@ -95,46 +78,6 @@ export interface StartOptions {
   /** The storage left, as `navigator.storage.estimate()` gives it. Default: that. */
   estimate?: () => Promise<{ quota?: number; usage?: number }>;
 }
-
-const EMPTY_PROGRESS: Progress = {
-  bytes: 0,
-  lines: 0,
-  outputBytes: 0,
-  outputLines: 0,
-  ms: 0,
-  reparsedBytes: 0,
-};
-
-/** A page asked for past any output's end: it carries the output's total and no lines. */
-const PAST_END = Number.MAX_SAFE_INTEGER;
-
-/**
- * The step's errors that are among the file's first ERRORS_PER_FILE lines
- * with errors, the only ones published (decision 91). The step's stats count
- * the file's errors so far, from its start: a restarted engine resumes them
- * from the checkpoint, so the limit holds across a restart. The step's own
- * errors are the last of that count, in line order.
- */
-export function firstErrors(step: Pick<ParseStep, 'errors' | 'stats'>): ParseError[] {
-  const before = step.stats.errors - step.errors.length;
-  return step.errors.slice(0, Math.max(0, ERRORS_PER_FILE - before));
-}
-
-/**
- * Whether opening a file failed because another tab holds it (decision 30):
- * `NoModificationAllowedError` on Chromium and Firefox, `InvalidStateError`
- * on WebKit.
- */
-const isOpenElsewhere = (e: unknown): boolean =>
-  e instanceof DOMException &&
-  (e.name === 'NoModificationAllowedError' || e.name === 'InvalidStateError');
-
-/** The code a parse that stopped on `e` publishes (decision 78). */
-const blockedBy = (e: unknown): ProgressBlocked => {
-  if (isOpenElsewhere(e)) return 'open_elsewhere';
-  if (e instanceof DOMException && e.name === 'QuotaExceededError') return 'no_space';
-  return 'failed';
-};
 
 /** How long `file.keep` waits between tries for a file another handle still holds. */
 const HELD_RETRY_MS = 250;
@@ -193,7 +136,7 @@ async function storageEstimate(): Promise<{ quota?: number; usage?: number }> {
  * The TypeScript engine, writing its output where `openOutput` says.
  * @param openOutput Default: OPFS from a worker, memory elsewhere
  *   ({@link opfsOrMemoryOutput}). On the main thread the app passes a writer
- *   worker's ({@link writerClient}, decision 80).
+ *   worker's ({@link writerOutput}, decision 80).
  */
 export function createDefaultEngine(
   openOutput: (id: string) => Promise<OutputStore> = opfsOrMemoryOutput(),
@@ -201,136 +144,21 @@ export function createDefaultEngine(
   return createTsEngine({ openOutput });
 }
 
-/** A `file.opened` record's bytes: the dropped `File` itself, or the OPFS file at `path`. */
-export async function readOpenedFile(opened: Opened): Promise<Blob> {
-  if ('file' in opened) return opened.file;
-  const parts = opened.path.split('/').filter(Boolean);
-  const name = parts.pop();
-  if (!name) throw new Error(`no file at "${opened.path}"`);
-  let dir = await navigator.storage.getDirectory();
-  for (const part of parts)
-    // oxlint-disable-next-line eslint/no-await-in-loop -- one level at a time
-    dir = await dir.getDirectoryHandle(part);
-  return (await dir.getFileHandle(name)).getFile();
-}
-
-const emptyPage = ({ of, from }: PageRequest): Page => ({ of, from, lines: [], cut: [], total: 0 });
-
-/** A step with what the wiring adds to its progress: the output's line count and the plan's id. */
-type Stamped = ParseStep & { outputLines: number; planId: string | undefined };
-
-/** A step's progress as `parse.progress` carries it, before the file's id and size. */
-const progressOf = ({ progress, outputLines, planId }: Stamped): Progress => ({
-  ...progress,
-  outputLines,
-  ...(planId === undefined ? {} : { planId }),
-});
-
 /**
- * Starts the engine on a bus.
+ * Starts the engine on a bus: the parse loop ({@link driveEngine}) with
+ * decision 10's topics around it.
  * @param bus The shell's kernel on the main thread, or `ctx.bus` in an isolate.
  * @param options The engine and how files are read; the defaults are the app's.
  * @returns Stops it.
  */
 export function startEngine(bus: EditorBus, options: StartOptions = {}): () => void {
-  /**
-   * The writer worker, started with the engine so it loads while the page
-   * does. One that failed, such as one whose engine remote didn't load, is
-   * replaced on the next open, so opening a file again starts over.
-   */
-  let writer = options.writer && writerClient(options.writer());
-  const throughWriter =
-    (start: () => WriterPort) =>
-    (id: string): Promise<OutputStore> => {
-      if (!writer || writer.failed) {
-        const left = writer?.unclosed ?? [];
-        writer?.terminate();
-        writer = writerClient(start());
-        // The failed worker's output files, which it couldn't remove: the
-        // new one removes them in the background, and the open below
-        // doesn't wait for that (decision 77).
-        for (const old of left)
-          writer.removeOutput(old).catch((e: unknown) => {
-            console.warn(`The output of ${old} was not removed:`, e);
-          });
-      }
-      return writer.openOutput(id);
-    };
-  const engine = (
-    options.createEngine ??
-    (() => createDefaultEngine(options.writer && throughWriter(options.writer)))
-  )();
-  const endWriter = (): void => writer?.terminate();
-  const readFile = options.readFile ?? readOpenedFile;
-  const publishEveryMs = options.publishEveryMs ?? PUBLISH_EVERY_MS;
+  const writer = options.writer && writerOutput(options.writer);
+  const endWriter = (): void => writer?.end();
   const watchWaitMs = options.watchWaitMs ?? WATCH_WAIT_MS;
   const keepDirectory = options.keepDirectory ?? keptDirectory;
   const estimate = options.estimate ?? storageEstimate;
   let stopped = false;
 
-  // One engine call at a time, as the contract asks: parse slices, pages
-  // and plan changes queue here.
-  let queue: Promise<unknown> = Promise.resolve();
-  const run = <T>(call: () => T | Promise<T>): Promise<T> => {
-    const result = queue.then(call);
-    queue = result.catch(() => {});
-    return result;
-  };
-
-  let opened: Opened | undefined;
-  /** The engine has the file open and can page it. */
-  let ready = false;
-  /**
-   * The parse of the open file stopped on an error (decision 78): no slice
-   * runs until the next open, a new plan included, so the refused call isn't
-   * retried and the code stays on the page. A failing slice sets it inside
-   * its queued call, so every call queued behind that one sees it.
-   */
-  let halted = false;
-  /**
-   * The newest plan that came while the parse was stopped. It isn't applied
-   * then, since applying it empties the output and no parse would rebuild
-   * it, so pages would show an empty or wrong result. The next open applies
-   * it; a plan applied before that replaces it.
-   * Its `planId` goes with it, taken only when it is applied.
-   */
-  let heldPlan: { plan: QueryPlan; id: string } | undefined;
-  /** Bumped on each open: a parse loop of an older one stops. */
-  let generation = 0;
-  let parsing = false;
-  /**
-   * A new plan asked for a parse while a loop ran: the loop may have just
-   * taken its last slice under the old plan, so it runs again when it ends.
-   */
-  let again = false;
-  /** The newest checkpoint of the open file: the engine's own, or one read from the bus. */
-  let at: Checkpoint | undefined;
-  /**
-   * The progress last published for the open file. Every record after the
-   * first carries the file's `id` (decision 85), so the viewer can tell a
-   * resumed parse from another file; the start-up record has none.
-   */
-  let shown: Progress = EMPTY_PROGRESS;
-  /** The id of the file open now, which each progress record carries. */
-  let openId: string | undefined;
-  /**
-   * The size of the file open now, in bytes, once it's read: the blob's own,
-   * not `file.opened`'s, which a publisher writes (decision 86). Records
-   * carry it next to `id`, so the viewer sizes its scroll range by bytes.
-   */
-  let openSize: number | undefined;
-  /**
-   * The id of the plan the engine runs, from `query` (decision 88): set in
-   * the same engine call as the plan, so a step is stamped with the plan it
-   * was made under, never one that arrived since.
-   */
-  let planId: string | undefined;
-  const withId = (progress: Progress): Progress =>
-    openId === undefined
-      ? progress
-      : { ...progress, id: openId, ...(openSize === undefined ? {} : { size: openSize }) };
-  /** The newest checkpoint read from the bus for each file id. */
-  const saved = new Map<string, Checkpoint>();
   /**
    * The watch on `parse.checkpoint` has given its first view. Until then the
    * engine may parse (after the wait) but publishes no checkpoint short of
@@ -339,206 +167,39 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
    */
   let viewed = false;
 
-  /** Errors found since the last flush: they go out with the checkpoint past them. */
-  let held: ParseError[] = [];
-  let lastFlush = -Infinity;
+  const driver = driveEngine({
+    engine: (
+      options.createEngine ?? (() => createDefaultEngine(writer && ((id) => writer.openOutput(id))))
+    )(),
+    ...(options.readFile && { readFile: options.readFile }),
+    ...(options.publishEveryMs !== undefined && { publishEveryMs: options.publishEveryMs }),
+    /**
+     * The errors, then progress, stats and the checkpoint, handed to the bus
+     * in one go, with no await between: a crash ends a worker between two
+     * tasks, so a restarted engine doesn't resume from a checkpoint older
+     * than an error on the bus. At most ERRORS_PER_FILE errors go out at
+     * once, well under the 1,000 calls the bus lets wait.
+     */
+    onState: async ({ errors, progress, stats, checkpoint, done }) => {
+      await Promise.all([
+        ...errors.map((error) => bus.publish(parseErrors, error)),
+        bus.publish(parseProgress, progress),
+        bus.publish(parseStats, stats),
+        ...(viewed || done ? [bus.publish(parseCheckpoint, checkpoint, { key: CURRENT })] : []),
+      ]);
+    },
+    onBlocked: (progress) => void bus.publish(parseProgress, progress),
+  });
 
-  /**
-   * Sends the held errors, then progress, stats and the checkpoint, handed
-   * to the bus in one go, with no await between: a crash ends a worker
-   * between two tasks, so a restarted engine doesn't resume from a
-   * checkpoint older than an error on the bus. At most ERRORS_PER_FILE
-   * errors are ever held ({@link firstErrors}), well under the 1,000 calls
-   * the bus lets wait. Once the engine stops, or another file opens, what's
-   * held goes unsent.
-   */
-  const flush = async (step: Stamped): Promise<void> => {
-    lastFlush = performance.now();
-    const errors = held;
-    held = [];
-    // Each error names its file, as progress does, so a reader from `earliest` keeps the open file's.
-    const id = openId;
-    await Promise.all([
-      ...errors.map((error) =>
-        bus.publish(parseErrors, id === undefined ? error : { ...error, id }),
-      ),
-      bus.publish(parseProgress, (shown = withId(progressOf(step)))),
-      bus.publish(parseStats, step.stats),
-      ...(viewed || step.done
-        ? [bus.publish(parseCheckpoint, step.checkpoint, { key: CURRENT })]
-        : []),
-    ]);
-  };
-
-  /**
-   * The parse of open number `mine` stopped on `e`. The progress it had goes
-   * out again with `blocked`, and the engine waits for the next file, so no
-   * stop is silent (decision 78): `open_elsewhere` when another tab holds a
-   * file, where the page offers what to do (decision 30); `no_space` when
-   * storage is full; `failed` for any other error. Pages stay answered
-   * after `no_space` and `failed`, from what the engine has (input pages
-   * only while the file can be read); after another tab's hold they're
-   * empty.
-   */
-  const stoppedBy = (e: unknown, mine: number): void => {
-    // A stop or a newer open since makes the error moot.
-    if (stopped || mine !== generation) return;
-    console.error(`The engine stopped on ${opened?.name ?? 'a file'}:`, e);
-    const blocked = blockedBy(e);
-    if (blocked === 'open_elsewhere') ready = false;
-    halted = true;
-    void bus.publish(parseProgress, { ...shown, blocked });
-  };
-
-  /**
-   * `call`, a slice of parse number `mine`, setting `halted` before its
-   * error goes on: a plan queued behind the slice that fails is then held,
-   * whatever the loop awaits before {@link stoppedBy}.
-   */
-  const haltingOn =
-    <T>(mine: number, call: () => Promise<T>) =>
-    async (): Promise<T> => {
-      try {
-        return await call();
-      } catch (e) {
-        if (!stopped && mine === generation) halted = true;
-        throw e;
-      }
-    };
-
-  const loop = async (mine: number): Promise<void> => {
-    parsing = true;
-    const current = (): boolean => !stopped && mine === generation;
-    // `halted` is set only by an error that ends this loop, and `parseAgain`
-    // starts none while it's set.
-    const canParse = (): boolean => current() && ready;
-    /** The last slice whose state hasn't gone out: it goes out before a stop's code. */
-    let unsent: Stamped | undefined;
-    try {
-      // One slice, its publishes and a turn for the bus before the next:
-      // each waits on the last, so the awaits are in the loop.
-      /* oxlint-disable eslint/no-await-in-loop */
-      while (canParse()) {
-        // This slice sees every plan applied so far.
-        again = false;
-        const step = await run(
-          haltingOn(mine, async (): Promise<Stamped> => {
-            const made = await engine.parse();
-            // The output's line count, read in the same call as the step, so
-            // the pair matches: a page past the end carries the total alone.
-            const { total } = await engine.page({ of: 'output', from: PAST_END, count: 1 });
-            return { ...made, outputLines: total, planId };
-          }),
-        );
-        if (!current()) return;
-        at = step.checkpoint;
-        held.push(...firstErrors(step));
-        unsent = step;
-        if (step.done || performance.now() - lastFlush >= publishEveryMs) {
-          unsent = undefined;
-          await flush(step);
-        }
-        if (step.done) return;
-        // Lets the bus deliver: a request, a new plan or a new file.
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      }
-      /* oxlint-enable eslint/no-await-in-loop */
-    } catch (e) {
-      // The state of the last slice that went through goes out first, so the
-      // stop's code carries the progress the engine had, not the last sent.
-      if (unsent && current())
-        await flush(unsent).catch((error: unknown) => {
-          console.error('The engine could not publish its state before stopping:', error);
-        });
-      stoppedBy(e, mine);
-    } finally {
-      if (mine === generation) {
-        parsing = false;
-        if (again) parseAgain();
-      }
-    }
-  };
-
-  function parseAgain(): void {
-    if (parsing) {
-      again = true;
-      return;
-    }
-    again = false;
-    if (ready && !halted && !stopped) void loop(generation);
-  }
-
-  /**
-   * Sets `plan` on the engine, then parses again to rebuild the output. While
-   * the parse is stopped, it's held for the next open instead. That's decided
-   * in the queue, when the plan's turn comes, so a plan that arrives while
-   * the slice that fails is still running is held too.
-   */
-  const applyPlan = (plan: QueryPlan, id: string): void => {
-    void run(() => {
-      if (halted) {
-        heldPlan = { plan, id };
-        return;
-      }
-      heldPlan = undefined;
-      engine.query(plan);
-      // The plan's id is taken only once the engine runs it (decision 88).
-      planId = id;
-    })
-      // A held plan asks too: `parseAgain` refuses while stopped.
-      .then(parseAgain)
-      .catch((e: unknown) => console.error('The engine refused a plan:', e));
-  };
+  /** The newest `file.opened` record. */
+  let opened: Opened | undefined;
+  /** The newest checkpoint read from the bus for each file id. */
+  const saved = new Map<string, Checkpoint>();
 
   /** Opens the current file, from its saved checkpoint when there is one. */
   const open = (): void => {
-    const file = opened;
-    if (!file || stopped) return;
-    generation += 1;
-    const mine = generation;
-    ready = false;
-    halted = false;
-    parsing = false;
-    again = false;
-    held = [];
-    const from = saved.get(file.id);
-    openId = file.id;
-    openSize = undefined;
-    shown = withId({
-      ...(from ? { ...EMPTY_PROGRESS, bytes: from.offset, lines: from.line } : EMPTY_PROGRESS),
-      // The plan applied so far, so a blocked record names the plan the output is under.
-      ...(planId === undefined ? {} : { planId }),
-    });
-    at = from;
-    void run(async () => {
-      if (mine !== generation) return;
-      // The plan held while the last parse was stopped, so the file opens
-      // under it. Taken here, in the queue, so a plan queued before this
-      // open still replaces it.
-      const plan = heldPlan;
-      heldPlan = undefined;
-      if (plan)
-        try {
-          engine.query(plan.plan);
-          // Its id only now that it's applied, on the records from here on.
-          planId = plan.id;
-          shown = { ...shown, planId };
-        } catch (e) {
-          console.error('The engine refused a plan:', e);
-        }
-      const blob = await readFile(file);
-      // Another open or a stop may have come while the file was read.
-      if (mine !== generation || stopped) return;
-      openSize = blob.size;
-      shown = withId(shown);
-      await engine.open({ id: file.id, name: file.name, blob }, from);
-    })
-      .then(() => {
-        if (mine !== generation || stopped) return;
-        ready = true;
-        parseAgain();
-      })
-      .catch((e: unknown) => stoppedBy(e, mine));
+    if (!opened || stopped) return;
+    driver.open(opened, saved.get(opened.id));
   };
 
   /** Keeps the newest checkpoint seen for its file. */
@@ -569,7 +230,12 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
    */
   const read = (checkpoint: Checkpoint): void => {
     keep(checkpoint);
-    if (primed && !halted && opened?.id === checkpoint.id && checkpoint.offset > (at?.offset ?? 0))
+    if (
+      primed &&
+      !driver.halted &&
+      opened?.id === checkpoint.id &&
+      checkpoint.offset > (driver.at?.offset ?? 0)
+    )
       open();
   };
 
@@ -702,7 +368,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
       query,
       (record) => {
         const { planId: id, ...plan }: QueryPlan & { planId: string } = record.value;
-        applyPlan(plan, id);
+        driver.query(plan, id);
       },
       { from: 'earliest' },
     ),
@@ -725,9 +391,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
       { from: 'earliest' },
     ),
     bus.respond(fileKeep, ({ id }) => keepFile(id)),
-    bus.respond(resultsPage, (request) =>
-      ready ? run(() => engine.page(request)).catch(() => emptyPage(request)) : emptyPage(request),
-    ),
+    bus.respond(resultsPage, (request) => driver.page(request)),
   ];
 
   // Keyless: the topic keeps its last record only. Says the engine is up
@@ -738,8 +402,7 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
   return () => {
     stopped = true;
     clearTimeout(waiting);
-    generation += 1;
     for (const off of offs) off();
-    void run(() => engine.close()).then(endWriter, endWriter);
+    void driver.stop().then(endWriter);
   };
 }

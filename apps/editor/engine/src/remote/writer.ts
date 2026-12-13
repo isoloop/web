@@ -254,7 +254,15 @@ export function writerClient(port: WriterPort): WriterClient {
     async openOutput(id) {
       // Counted from the call on: the worker may make the file and then fail.
       open.add(id);
-      const { store } = await call<{ store: number | undefined }>({ call: 'open', id });
+      let store: number | undefined;
+      try {
+        ({ store } = await call<{ store: number | undefined }>({ call: 'open', id }));
+      } catch (e) {
+        // The worker answered with an error, so it's done with the file. One
+        // that failed may have made it first: the next worker removes it.
+        if (e !== failed) open.delete(id);
+        throw e;
+      }
       if (store === undefined) {
         open.delete(id);
         return createMemoryOutput();
@@ -293,5 +301,47 @@ export function writerClient(port: WriterPort): WriterClient {
       ending = true;
       if (waiting.size === 0) port.terminate();
     },
+  };
+}
+
+/** Output stores through a writer worker, for an engine on the main thread (decision 80). */
+export interface WriterOutput {
+  /** Opens a file's output, in a new worker when the last one failed. */
+  openOutput(id: string): Promise<OutputStore>;
+  /** Ends the worker once the calls sent so far are answered. */
+  end(): void;
+}
+
+/**
+ * Starts a writer worker now, so it loads while the page does, and opens
+ * output through it. One that failed, such as one whose engine remote didn't
+ * load, is replaced on the next open, so opening a file again starts over.
+ * The output files a failed worker may have left are removed by the next
+ * worker that works: an id stays to be removed until a worker takes the
+ * removal, across as many failed workers as come between.
+ * @param start Starts a writer worker.
+ */
+export function writerOutput(start: () => WriterPort): WriterOutput {
+  let writer = writerClient(start());
+  /** Output files failed workers left, that no worker has taken to remove yet. */
+  const left = new Set<string>();
+  return {
+    openOutput(id) {
+      if (writer.failed) {
+        for (const old of writer.unclosed) left.add(old);
+        writer.terminate();
+        writer = writerClient(start());
+        // In the background: the open below doesn't wait for it (decision 77).
+        for (const old of left)
+          writer.removeOutput(old).then(
+            () => left.delete(old),
+            (e: unknown) => {
+              console.warn(`The output of ${old} was not removed:`, e);
+            },
+          );
+      }
+      return writer.openOutput(id);
+    },
+    end: () => writer.terminate(),
   };
 }

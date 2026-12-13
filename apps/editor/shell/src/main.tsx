@@ -2,9 +2,9 @@
 // (shared/browser-check.ts); otherwise the page's notice names what's missing.
 import '../../../../shared/guard.ts';
 import './page.css';
-import { newFileId, resultsPage } from 'editor-contracts';
+import { newFileId, parseProgress, resultsPage, type Progress } from 'editor-contracts';
 import { holdResponder } from 'editor-contracts/bus';
-import { StrictMode, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { StrictMode, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { watchDurability } from './durability.ts';
 import { watchEngineReady } from './engine-ready.ts';
@@ -65,6 +65,16 @@ const mainThread = (): Promise<MainThreadRemotes> =>
       throw e;
     }));
 
+/** The engine's newest progress, watched on the kernel (decision 10). */
+function useProgress(): Progress | undefined {
+  const [progress, setProgress] = useState<Progress>();
+  useEffect(
+    () => kernel.watch(parseProgress, (view) => setProgress(view.get(null)), { keys: [null] }),
+    [],
+  );
+  return progress;
+}
+
 function App() {
   const [failures, setFailures] = useState<Failures>({});
   const [current, setCurrent] = useState<Current>();
@@ -104,8 +114,9 @@ function App() {
   );
   return (
     <Shell
-      kernel={kernel}
-      modes={modes}
+      build="isoloop"
+      where={modes}
+      useProgress={useProgress}
       onSurface={onSurface}
       failures={failures}
       openSize={current?.size}

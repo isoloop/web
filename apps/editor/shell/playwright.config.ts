@@ -3,6 +3,8 @@ import { PORTS } from './src/remotes.ts';
 
 // The editor, served by scripts/serve.ts: the built shell from `vite preview`
 // (with the CSP header) and each remote on its own port, in all three engines.
+// The preview serves the three builds (decision 8): the Isoloop build at `/`,
+// the native ones at `/native/` and `/native-workers/` (e2e/native.spec.ts).
 // WebKit runs in a persistent profile (e2e/fixtures.ts), as decision 28 asks,
 // since its temporary sessions have no OPFS. The `-load` projects hold the
 // tests that time things under load (`*.load.spec.ts`); CI runs them alone,

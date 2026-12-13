@@ -2,7 +2,7 @@
 // (decisions 5 and 28): to OPFS through a sync access handle, so 200 MiB never
 // crosses the main thread, or to memory where OPFS is missing, capped at
 // `MEMORY_MAX_BYTES` (60 MiB, decision 28's "60 MB").
-import { MEMORY_MAX_BYTES, partFileName, STORED_DIR } from 'editor-contracts';
+import { MEMORY_MAX_BYTES, partFileName, STORED_DIR } from 'editor-contracts/values';
 import { logChunks } from './logs.ts';
 
 const MIB = 1024 * 1024;
