@@ -5,36 +5,19 @@
 // plan.ts), and contracts.test.ts checks that they agree.
 import { contracts, topic, type OutputOf, type ReplyOutputOf } from '@isoloop/bus';
 import { z } from 'zod';
+import { STATS_MAX_KEY_LENGTH, STATS_MAX_KEYS } from './values.ts';
 
 // No `new Function` fast path (decision 31): the app's CSP has no
 // 'unsafe-eval', and Zod would otherwise probe for it and Firefox would log a
 // CSP violation in every worker.
 z.config({ jitless: true });
 
+export * from './values.ts';
+
 const count = z.number().int().nonnegative();
 const fileId = z.string().min(1);
 
 const opened = { id: fileId, name: z.string(), size: count };
-
-/**
- * A fresh id for a `file.opened` record: every open gets its own, even of the
- * same file, so two tabs never share the engine's output file or a
- * checkpoint, and a checkpoint never resumes other bytes.
- */
-export const newFileId = (): string => crypto.randomUUID();
-
-/**
- * The most the editor keeps in memory where OPFS is missing, as UTF-8 bytes:
- * 60 MiB, decision 28's "60 MB". The engine's output and groups use it.
- */
-export const MEMORY_MAX_BYTES = 60 * 1024 * 1024;
-
-/**
- * The most `parse.errors` records the engine publishes for one file: those
- * of its first 100 lines with errors (decision 91), the ones the error list
- * shows. `parse.stats` counts every line with an error.
- */
-export const ERRORS_PER_FILE = 100;
 
 /**
  * A file to parse (decision 9): a dropped `File` as a handle, never its bytes,
@@ -50,46 +33,6 @@ export const fileOpened = topic('file.opened.v1', {
   ]),
   retention: { kind: 'last-n', n: 1 },
 });
-
-/**
- * Where generated and kept files go in OPFS: inside `editor/`, apart from the
- * bus's `isoloop/`, so "clear stored files" removes them (decision 29).
- */
-export const STORED_DIR = ['editor', 'files'] as const;
-
-/**
- * `<prefix>-<uuid>-<rest>`: the open's id, then the rest. `s`, so a name with
- * a line break in it, which a dropped file can have, matches too.
- */
-const withId = (prefix: string, fileName: string): { id: string; name: string } | undefined => {
-  const match = new RegExp(`^${prefix}-([^-]+(?:-[^-]+){4})-(.+)$`, 's').exec(fileName);
-  const [, id, name] = match ?? [];
-  return id && name ? { id, name } : undefined;
-};
-
-/**
- * The name a kept file gets in {@link STORED_DIR}: the open's id, so two
- * keeps never share a file, then the file's own name, so a reload can show
- * it ({@link keptFileOf}). Ids are `newFileId`'s UUIDs.
- */
-export const keptFileName = (id: string, name: string): string => `kept-${id}-${name}`;
-
-/** The id and the file's own name of a kept file's name, or undefined for another file. */
-export const keptFileOf = (fileName: string): { id: string; name: string } | undefined =>
-  withId('kept', fileName);
-
-/**
- * The name a file in {@link STORED_DIR} is written under until it's whole:
- * the generator and `file.keep` write here, then rename it to `fileName`, so
- * a write cut short never shows under the final name. `id` is the open the
- * write is for, whose lock the shell holds while it runs, so a part whose
- * lock is free was left by a closed tab and can go ({@link partFileOf}).
- */
-export const partFileName = (id: string, fileName: string): string => `part-${id}-${fileName}`;
-
-/** The id and the final name of a part file's name, or undefined for another file. */
-export const partFileOf = (fileName: string): { id: string; name: string } | undefined =>
-  withId('part', fileName);
 
 /**
  * "Keep for later" (decision 84): the shell asks, the engine copies the open
@@ -108,15 +51,6 @@ export const fileKeep = topic('file.keep.v1', {
 /** A `file.keep` reply: the kept file's OPFS path, or why it wasn't kept. */
 export type KeepReply = ReplyOutputOf<typeof fileKeep>;
 
-/**
- * The one key every record on the compacted topics (`query`,
- * `parse.checkpoint`) is published with. Compaction keeps the newest record
- * per key and never removes a record with no key, so a keyless publish would
- * grow the log forever. `parse.progress` and `parse.stats` are keyless and
- * keep only their last record instead.
- */
-export const CURRENT = 'current';
-
 const scalar = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 
 /** The engine's `QueryPlan`; `checkPlan` still decides whether it can run. */
@@ -128,14 +62,6 @@ export const plan = z.object({
 });
 
 const planId = z.string().min(1);
-
-/**
- * A fresh id for a plan on `query` (decision 88): the query box gives each
- * plan it publishes its own, and the engine copies it onto `parse.progress`,
- * so the output viewer can tell a late record of the last plan from one of
- * the new plan.
- */
-export const newPlanId = (): string => crypto.randomUUID();
 
 /**
  * The current plan, from the query box, under {@link CURRENT}: compaction
@@ -180,11 +106,6 @@ export const parseProgress = topic('parse.progress.v1', {
 
 /** A `parse.progress` record's value, as readers get it: the engine's `ParseProgress`. */
 export type Progress = OutputOf<typeof parseProgress>;
-
-/** Most keys a stats map keeps: the engine's `STATS_MAX_KEYS`. */
-export const STATS_MAX_KEYS = 256;
-/** The longest key a stats map keeps, in UTF-16 code units: the engine's `STATS_MAX_KEY_LENGTH`. */
-export const STATS_MAX_KEY_LENGTH = 64;
 
 const isCount = (value: unknown): boolean =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
