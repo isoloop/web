@@ -4,16 +4,17 @@
 // store (src/native/store.ts); the editor remote mounts on it with
 // `mountNativeEditor`. Files open straight to the engine, with the same locks
 // as the Isoloop build, which shares this origin's OPFS (src/open-file.ts).
-import { newFileId } from 'editor-contracts/values';
+import { newFileId, type PartHandle } from 'editor-contracts/values';
 import type { EditorSource } from 'editor-contracts/editor-source';
 import { StrictMode, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { Controls } from '../Controls.tsx';
 import { createRoot } from 'react-dom/client';
 import type { MainThreadRemotes } from '../main-thread.ts';
 import { webLocks } from '../locks.ts';
 import { createNativeFiles, type Current } from '../open-file.ts';
 import { OpenFiles } from '../OpenFiles.tsx';
 import type { RemoteName } from '../remotes.ts';
-import { Shell, type Failures } from '../Shell.tsx';
+import { failureText, Shell, type Failures } from '../Shell.tsx';
 import { isStoredAt, opfsRoot, sweepLeftovers } from '../storage.ts';
 import type { NativeEngine } from './engine.ts';
 import { createParseStore, type ParseStore } from './store.ts';
@@ -26,10 +27,7 @@ export interface NativeOptions {
   engine: (store: ParseStore) => NativeEngine;
 }
 
-type Mount = (el: Element, source: EditorSource) => () => void;
-
-const message = (part: RemoteName, e: unknown): string =>
-  `The ${part} didn't start: ${e instanceof Error ? e.message : String(e)}`;
+type Mount = (el: Element, source: EditorSource) => PartHandle;
 
 /** Renders the native page into `#root`. */
 export async function startNative({ build, mainThread, engine: start }: NativeOptions) {
@@ -45,9 +43,12 @@ export async function startNative({ build, mainThread, engine: start }: NativeOp
   /** Why each part failed, heard before the page renders too. */
   let failures: Failures = {};
   const failureListeners = new Set<() => void>();
+  /** Whether each part ever started: one that did "stopped" when it's down for good. */
+  const started = (part: RemoteName): boolean =>
+    part === 'engine' ? store.progress.get() !== undefined : false;
   const fail = (part: RemoteName, e: unknown): void => {
     console.error(e);
-    failures = { ...failures, [part]: message(part, e) };
+    failures = { ...failures, [part]: failureText(part, started(part), e) };
     for (const fn of failureListeners) fn();
   };
 
@@ -68,6 +69,13 @@ export async function startNative({ build, mainThread, engine: start }: NativeOp
 
   function App() {
     const [current, setCurrent] = useState<Current>();
+    const engineStatus = useSyncExternalStore(
+      (fn) => engine.status.subscribe(fn),
+      () => engine.status.get(),
+    );
+    /** The editor once mounted, and whether its crash control has thrown. */
+    const [editor, setEditor] = useState<PartHandle>();
+    const [editorCrashed, setEditorCrashed] = useState(false);
     const shown = useSyncExternalStore(
       (fn) => {
         failureListeners.add(fn);
@@ -90,27 +98,50 @@ export async function startNative({ build, mainThread, engine: start }: NativeOp
     // a stop before it has loaded means it never mounts.
     const onSurface = useCallback((surface: HTMLElement) => {
       let stopped = false;
-      let unmount: (() => void) | undefined;
+      let mounted: PartHandle | undefined;
       void mainThread()
         .then((remotes) => remotes.load<{ mountNativeEditor: Mount }>('editor', 'Editor'))
         .then(({ mountNativeEditor }) => {
-          if (!stopped) unmount = mountNativeEditor(surface, source);
+          if (stopped) return;
+          mounted = mountNativeEditor(surface, source);
+          setEditor(mounted);
         })
         .catch((e: unknown) => {
           if (!stopped) fail('editor', e);
         });
       return () => {
         stopped = true;
-        unmount?.();
+        mounted?.stop();
       };
     }, []);
+    const engineWhere = build === 'native' ? 'main' : 'worker';
+    const controls = {
+      engine: {
+        up: engineStatus?.up ?? false,
+        where: engineWhere,
+        block: () => engine.block(),
+        crash: () => engine.crash(),
+      },
+      editor: {
+        // The boundary has caught its crash: a reload is the way back.
+        up: editor !== undefined && !editorCrashed,
+        where: 'main',
+        block: () => editor?.block(),
+        crash: () => {
+          setEditorCrashed(true);
+          editor?.crash();
+        },
+      },
+    } as const;
     return (
       <Shell
         build={build}
-        where={{ editor: 'main', engine: build === 'native' ? 'main' : 'worker' }}
+        where={{ editor: 'main', engine: engineWhere }}
         useProgress={useProgress}
         onSurface={onSurface}
         failures={shown}
+        controls={<Controls parts={controls} />}
+        restarts={engineStatus?.restarts ?? 0}
         openSize={current?.size}
         files={
           <OpenFiles

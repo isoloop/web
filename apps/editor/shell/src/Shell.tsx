@@ -1,6 +1,6 @@
-// The shell's page (decision 1): the layout, the file controls, the editor's
-// surface and the status bar, in all three builds (decision 8). The metrics
-// strip (A7c) comes later.
+// The shell's page (decision 1): the layout, the file controls, the block and
+// crash controls (src/Controls.tsx), the editor's surface and the status bar,
+// in all three builds (decision 8). The metrics strip (A7c2) comes later.
 import type { Progress } from 'editor-contracts';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Degraded, Durability } from './durability.ts';
@@ -26,7 +26,7 @@ export const BUILD_NAMES: Readonly<Record<Build, string>> = {
   'native-workers': 'native + worker',
 };
 
-/** Why each part that failed to start didn't, by part. */
+/** Why each part that failed to start, or stopped after it had, did, by part. */
 export type Failures = Readonly<Partial<Record<RemoteName, string>>>;
 
 export type ShellProps = {
@@ -41,6 +41,10 @@ export type ShellProps = {
   failures: Failures;
   /** The file controls (src/OpenFiles.tsx). */
   files?: ReactNode;
+  /** The block and crash controls (src/Controls.tsx). */
+  controls?: ReactNode;
+  /** How often the engine was restarted after a crash, in the builds that restart it. */
+  restarts?: number;
   /** The size of the file open now, for the share parsed. */
   openSize?: number | undefined;
   /** Why the bus keeps its persistent topics in memory, listened to since the kernel was made. The native builds have no bus. */
@@ -63,6 +67,8 @@ export function Shell({
   onSurface,
   failures,
   files,
+  controls,
+  restarts = 0,
   openSize,
   durability = NO_DURABILITY,
 }: ShellProps) {
@@ -83,14 +89,19 @@ export function Shell({
         <h1>Large-file editor</h1>
       </header>
       {files}
+      {controls}
       <div ref={surface} className="editor-surface" data-surface="editor" />
       <footer className="status-bar" role="status">
         <span data-build={build}>Build: {BUILD_NAMES[build]}</span>
         <span data-mode="editor">Editor: {WHERE[where.editor]}</span>
         <span data-mode="engine">Engine: {WHERE[where.engine]}</span>
-        <span data-engine={progress ? 'ready' : 'waiting'}>
-          {progress ? progressText(progress, openSize) : 'Engine starting'}
-        </span>
+        {/* An engine that failed before its first record isn't starting any more: its failure says why. */}
+        {(progress || !failures.engine) && (
+          <span data-engine={progress ? 'ready' : 'waiting'}>
+            {progress ? progressText(progress, openSize) : 'Engine starting'}
+          </span>
+        )}
+        {restarts > 0 && <span data-restarts={restarts}>Engine restarts: {restarts}</span>}
         {degraded && (
           <span data-degraded={degraded}>Topics kept in memory only: {DEGRADED[degraded]}</span>
         )}
@@ -130,4 +141,14 @@ function useMfMessages(): string[] {
     return () => channel.close();
   }, []);
   return messages;
+}
+
+/**
+ * What the status bar says about a part that's down for good: it didn't
+ * start, or it stopped after it had (a fourth crash within the restart
+ * rule, decision 97).
+ */
+export function failureText(part: RemoteName, started: boolean, e: unknown): string {
+  const why = e instanceof Error ? e.message : String(e);
+  return started ? `The ${part} stopped: ${why}` : `The ${part} didn't start: ${why}`;
 }

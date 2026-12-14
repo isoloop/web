@@ -35,11 +35,15 @@ export type EnginePlan = z.output<typeof plan>;
 /** A page asked for, as `results.page` asks. */
 export type PageAsk = OutputOf<typeof resultsPage>;
 
-/** A call the page posts; `page` calls are numbered so their answers find them. */
+/**
+ * A call the page posts; `page` calls are numbered so their answers find
+ * them. `block` keeps the worker busy for `BLOCK_MS` (decisions 12 and 68).
+ */
 export type EngineCall =
   | { call: 'open'; file: EngineFile; from?: EngineCheckpoint }
   | { call: 'query'; plan: EnginePlan; planId: string }
-  | { call: 'page'; n: number; ask: PageAsk };
+  | { call: 'page'; n: number; ask: PageAsk }
+  | { call: 'block' };
 
 /** What the parse loop sends after a slice, all in one message. */
 export interface EngineState {
@@ -88,7 +92,9 @@ export interface EngineClient {
   query(plan: EnginePlan, planId: string): void;
   /** Rejects once the worker has failed. */
   page(ask: PageAsk): Promise<PageReply>;
-  /** Ends the worker. */
+  /** Keeps the worker busy for `BLOCK_MS`. */
+  block(): void;
+  /** Ends the worker; pages waiting for an answer reject. */
   terminate(): void;
 }
 
@@ -136,7 +142,7 @@ export function engineClient(port: EnginePort, listener: EngineListener): Engine
     }
   });
   port.addEventListener('error', (e) => {
-    fail(`its worker stopped: ${e.message ?? 'its script failed'}`);
+    fail(e.message ? `its worker failed: ${e.message}` : 'its worker failed');
   });
 
   const send = (call: EngineCall): void => {
@@ -146,6 +152,7 @@ export function engineClient(port: EnginePort, listener: EngineListener): Engine
   return {
     open: (file, from) => send(from ? { call: 'open', file, from } : { call: 'open', file }),
     query: (p, planId) => send({ call: 'query', plan: p, planId }),
+    block: () => send({ call: 'block' }),
     page(ask) {
       if (failure) return Promise.reject(failure);
       next += 1;

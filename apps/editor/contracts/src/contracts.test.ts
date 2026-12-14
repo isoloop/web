@@ -24,6 +24,7 @@ import list, {
   parseErrors,
   parseProgress,
   parseStats,
+  partBlock,
   query,
   resultsPage,
   STATS_MAX_KEY_LENGTH,
@@ -57,7 +58,7 @@ const checkpointWith = (stats: ReturnType<typeof statsWith>) => ({
 });
 
 describe('the editor topics', () => {
-  it('are decision 10’s seven, in its order, with decision 84’s file.keep after file.opened', () => {
+  it('are decision 10’s seven, in its order, with decision 84’s file.keep after file.opened and decision 95’s part.block last', () => {
     expect(list.topics.map((t) => t.name)).toEqual([
       'file.opened.v1',
       'file.keep.v1',
@@ -67,6 +68,7 @@ describe('the editor topics', () => {
       'parse.errors.v1',
       'parse.checkpoint.v1',
       'results.page.v1',
+      'part.block.v1',
     ]);
   });
 
@@ -311,6 +313,14 @@ describe('the editor topics', () => {
         }),
       ).toBe(false);
     });
+  });
+
+  it('name the part to block, and only a part', () => {
+    expect(valid(partBlock.schema, { part: 'engine' })).toBe(true);
+    expect(valid(partBlock.schema, { part: 'editor' })).toBe(true);
+    expect(valid(partBlock.schema, { part: 'generator' })).toBe(false);
+    expect(valid(partBlock.schema, { part: 'engine', ms: 10_000 })).toBe(false);
+    expect(partBlock.retention).toEqual({ kind: 'last-n', n: 1 });
   });
 
   it('are each read or written by a remote, through its grants', () => {

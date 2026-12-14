@@ -19,6 +19,9 @@
 //   (decision 26).
 // - `file.keep` copies the open file into OPFS in pieces, between which the
 //   bus answers pages (decision 84).
+// - `part.block` naming the engine busy-loops it in its handler (decisions 12
+//   and 95), read from `latest`, so a restarted engine never blocks on a
+//   record from before.
 import {
   CURRENT,
   fileKeep,
@@ -30,9 +33,11 @@ import {
   parseErrors,
   parseProgress,
   parseStats,
+  partBlock,
   query,
   resultsPage,
   type KeepReply,
+  type PartHandle,
 } from 'editor-contracts';
 import type { EditorBus } from 'editor-contracts/bus';
 import type { Checkpoint, Engine } from '../contract/engine.ts';
@@ -149,9 +154,10 @@ export function createDefaultEngine(
  * decision 10's topics around it.
  * @param bus The shell's kernel on the main thread, or `ctx.bus` in an isolate.
  * @param options The engine and how files are read; the defaults are the app's.
- * @returns Stops it.
+ * @returns Stops it, and blocks or crashes it: an engine on the main thread
+ *   has no supervisor, so its crash stops the parse with `failed` (decision 93).
  */
-export function startEngine(bus: EditorBus, options: StartOptions = {}): () => void {
+export function startEngine(bus: EditorBus, options: StartOptions = {}): PartHandle {
   const writer = options.writer && writerOutput(options.writer);
   const endWriter = (): void => writer?.end();
   const watchWaitMs = options.watchWaitMs ?? WATCH_WAIT_MS;
@@ -392,6 +398,13 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
     ),
     bus.respond(fileKeep, ({ id }) => keepFile(id)),
     bus.respond(resultsPage, (request) => driver.page(request)),
+    bus.subscribe(
+      partBlock,
+      (record) => {
+        if (record.value.part === 'engine' && !stopped) driver.block();
+      },
+      { from: 'latest' },
+    ),
   ];
 
   // Keyless: the topic keeps its last record only. Says the engine is up
@@ -399,10 +412,15 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): () => v
   // checkpoint's progress again.
   void bus.publish(parseProgress, EMPTY_PROGRESS);
 
-  return () => {
-    stopped = true;
-    clearTimeout(waiting);
-    for (const off of offs) off();
-    void driver.stop().then(endWriter);
+  return {
+    stop: () => {
+      if (stopped) return;
+      stopped = true;
+      clearTimeout(waiting);
+      for (const off of offs) off();
+      void driver.stop().then(endWriter);
+    },
+    block: () => driver.block(),
+    crash: () => driver.crash(),
   };
 }

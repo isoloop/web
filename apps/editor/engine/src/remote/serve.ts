@@ -40,6 +40,8 @@ export function driveDefaultEngine({ writer: start, ...options }: DefaultDriverO
     open: (file, from) => driver.open(file, from),
     query: (plan, planId) => driver.query(plan, planId),
     page: (request) => driver.page(request),
+    block: () => driver.block(),
+    crash: () => driver.crash(),
     stop: () => driver.stop().finally(() => writer?.end()),
   };
 }
@@ -48,7 +50,8 @@ export function driveDefaultEngine({ writer: start, ...options }: DefaultDriverO
  * The worker's side of the native + worker build: runs the default engine
  * and answers the page's {@link EngineCall}s through `post`, one message per
  * slice's state, so the page gets errors, progress, stats and the
- * checkpoint together. Says it's up at once.
+ * checkpoint together. Says it's up at once. `block` busy-loops the worker;
+ * a crash is the page ending the worker, so there's no call for it.
  * @param post Sends an event to the page.
  * @returns Takes each call the page sends.
  */
@@ -75,6 +78,9 @@ export function serveEngine(
         return;
       case 'page':
         void driver.page(call.ask).then((page) => post({ event: 'page', n: call.n, page }));
+        return;
+      case 'block':
+        driver.block();
         return;
       default:
     }

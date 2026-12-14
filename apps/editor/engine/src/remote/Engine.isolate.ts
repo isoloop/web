@@ -8,10 +8,10 @@ import { startEngine } from './start.ts';
 export default defineIsolate({
   start(ctx) {
     const shutdown = new AbortController();
-    const stop = startEngine(fromIsolateBus(ctx.bus, shutdown.signal));
+    const engine = startEngine(fromIsolateBus(ctx.bus, shutdown.signal));
     ctx.onShutdown(() => {
       shutdown.abort();
-      stop();
+      engine.stop();
     });
   },
 });

@@ -6,7 +6,7 @@ import { EDITOR_GRANTS, ENGINE_GRANTS } from 'editor-contracts/grants';
 import { describe, expect, it, vi } from 'vitest';
 import type { MainThreadRemotes } from './main-thread.ts';
 import { modesFrom, type Modes } from './mode.ts';
-import { startParts, type PartsKernel, type Stop } from './parts.ts';
+import { startParts, type PartsKernel } from './parts.ts';
 import { PREACT_VERSION } from './preact.ts';
 import type { RemoteName } from './remotes.ts';
 
@@ -81,11 +81,13 @@ const slowRemotes = () => {
   }[] = [];
   const stopped: RemoteName[] = [];
   const pending: (() => void)[] = [];
-  const startOf =
-    (part: RemoteName): Stop =>
-    () => {
+  const startOf = (part: RemoteName) => ({
+    stop: (): void => {
       stopped.push(part);
-    };
+    },
+    block: vi.fn(),
+    crash: vi.fn(),
+  });
   const exposed: Record<string, unknown> = {
     'engine/Engine': {
       startEngine: (bus: EditorBus, options: { writer?: unknown }) => {
@@ -245,6 +247,18 @@ describe('the parts on the main thread', () => {
     expect(kernel.publish).toHaveBeenCalledOnce();
     // The engine gets a way to start its writer worker (decision 80).
     expect(engine?.options?.writer).toBeTypeOf('function');
+  });
+
+  it('hand each part’s handle on once started, for the crash control, and stop through it', async () => {
+    const { kernel } = hostLikeKernel();
+    const main = slowRemotes();
+    const onMount = vi.fn<(part: RemoteName, handle: { crash: () => void }) => void>();
+    const stop = startParts(kernel, ON_MAIN, surface, main.remotes, vi.fn(), [], onMount);
+    await main.settle();
+    expect(onMount.mock.calls.map(([part]) => part)).toEqual(['engine', 'editor']);
+    expect(typeof onMount.mock.calls[0]?.[1].crash).toBe('function');
+    stop();
+    expect(main.stopped.toSorted()).toEqual(['editor', 'engine']);
   });
 
   it('hand the engine’s respond to the responder the shell holds, and other topics to the kernel', async () => {

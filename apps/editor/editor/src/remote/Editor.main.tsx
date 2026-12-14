@@ -5,9 +5,16 @@
 // of the same values (`mountNativeEditor`, decision 68). The viewer's and the
 // query box's stylesheets are adopted into the document while the editor is
 // mounted.
+//
+// On the main thread nothing supervises the editor, so an error boundary goes
+// around its mount, as in the dashboards' native builds (decision 93): the
+// crash control throws while rendering, the boundary shows why, and a reload
+// is the way back. Each mount returns a handle the shell's controls call.
 import type { EditorBus } from 'editor-contracts/bus';
 import type { EditorSource, Watched } from 'editor-contracts/editor-source';
 import {
+  BLOCK_MS,
+  busy,
   CURRENT,
   parseErrors,
   parseProgress,
@@ -15,27 +22,34 @@ import {
   query,
   resultsPage,
   type LineError,
+  type PartHandle,
   type Progress,
   type Stats,
 } from 'editor-contracts';
-import { render } from 'preact';
+import { Component, render, type ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { QUERY_CSS } from '../query/query-css.ts';
 import type { PublishQuery } from '../query/QueryBox.tsx';
 import { PAGE_TIMEOUT_MS, type RequestPage } from '../viewer/pages.ts';
 import { VIEWER_CSS } from '../viewer/viewer-css.ts';
+import { blockOnRequest } from './block.ts';
 import { Editor, type EditorProps } from './Editor.tsx';
 
-/** The hooks the editor reads with, as each entry passes them. */
-type Hooks = Omit<EditorProps, 'where'>;
+/** The hooks the editor reads with, as each entry passes them; `mountWith` adds the block's in the native builds. */
+type Hooks = Omit<EditorProps, 'where' | 'useBlock'> & { useBlock?: () => void };
+
+/** What the crash control throws while the editor renders; the boundary shows it. */
+export const CRASH_MESSAGE = 'the crash control threw while rendering';
 
 /**
- * Renders the editor into `el`.
+ * Renders the editor into `el`, on the shell's kernel. The block control
+ * reaches it on `part.block`, as in an isolate (decision 95); the handle's
+ * `block` blocks at once.
  * @param el Where to render.
  * @param bus The shell's kernel.
- * @returns Unmounts it.
+ * @returns Unmounts, blocks or crashes it.
  */
-export function mountEditor(el: Element, bus: EditorBus): () => void {
+export function mountEditor(el: Element, bus: EditorBus): PartHandle {
   const useProgress = (): Progress | undefined => {
     const [progress, setProgress] = useState<Progress>();
     useEffect(
@@ -65,12 +79,17 @@ export function mountEditor(el: Element, bus: EditorBus): () => void {
   // Under `CURRENT`: `query` is compacted, and a keyless record would never be removed.
   const publishQuery: PublishQuery = (value) => bus.publish(query, value, { key: CURRENT });
   const usePublishQuery = (): PublishQuery => publishQuery;
+  // From `latest`, while mounted: a crashed editor blocks nothing.
+  const useBlock = (): void => {
+    useEffect(() => blockOnRequest(bus), []);
+  };
   return mountWith(el, {
     useProgress,
     useRequestPage,
     useStats,
     useErrors,
     usePublishQuery,
+    useBlock,
   });
 }
 
@@ -88,12 +107,13 @@ function watchedHook<T>(watched: Watched<T>): () => T | undefined {
 
 /**
  * Renders the editor into `el` in a native build (decisions 8 and 68): no
- * bus, and no watchers; it reads the shell's store.
+ * bus, and no watchers; it reads the shell's store. The shell calls the
+ * handle's `block` directly.
  * @param el Where to render.
  * @param source The engine's values and calls, as the shell keeps them.
- * @returns Unmounts it.
+ * @returns Unmounts, blocks or crashes it.
  */
-export function mountNativeEditor(el: Element, source: EditorSource): () => void {
+export function mountNativeEditor(el: Element, source: EditorSource): PartHandle {
   const useErrors = (onError: (error: LineError) => void): void => {
     useEffect(() => source.errors(onError), [onError]);
   };
@@ -108,16 +128,74 @@ export function mountNativeEditor(el: Element, source: EditorSource): () => void
   });
 }
 
-function mountWith(el: Element, hooks: Hooks): () => void {
+/** A signal with no value: the handle fires it, a mounted component hears it. */
+function signal() {
+  const listeners = new Set<() => void>();
+  return {
+    fire: () => {
+      for (const fn of listeners) fn();
+    },
+    listen(fn: () => void): () => void {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+  };
+}
+
+type Signal = ReturnType<typeof signal>;
+
+/** The idiomatic defence a native app has: an error boundary around the editor's mount. */
+class Boundary extends Component<{ children: ComponentChildren }, { error: string | undefined }> {
+  override state: { error: string | undefined } = { error: undefined };
+  static override getDerivedStateFromError(e: unknown): { error: string } {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+  override render() {
+    if (this.state.error === undefined) return this.props.children;
+    return (
+      <section class="editor-crashed" data-crashed="editor" role="alert">
+        <p>The editor crashed: {this.state.error}</p>
+        <p>Reload the page to start it again.</p>
+      </section>
+    );
+  }
+}
+
+/** Throws while rendering once the crash control fires: the boundary above it catches it. */
+function Crashing({ crash, children }: { crash: Signal; children: ComponentChildren }) {
+  const [crashed, setCrashed] = useState(false);
+  useEffect(() => crash.listen(() => setCrashed(true)), []);
+  if (crashed) throw new Error(CRASH_MESSAGE);
+  return <>{children}</>;
+}
+
+function mountWith(el: Element, { useBlock, ...hooks }: Hooks): PartHandle {
   const sheets = [VIEWER_CSS, QUERY_CSS].map((css) => {
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(css);
     return sheet;
   });
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, ...sheets];
-  render(<Editor where="main" {...hooks} />, el);
-  return () => {
-    render(null, el);
-    document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => !sheets.includes(s));
+  const block = signal();
+  const crash = signal();
+  // Where the entry has no block of its own (the native builds), the handle's blocks the editor while mounted.
+  const useBlockCall = (): void => {
+    useEffect(() => block.listen(() => busy(BLOCK_MS)), []);
+  };
+  render(
+    <Boundary>
+      <Crashing crash={crash}>
+        <Editor where="main" {...hooks} useBlock={useBlock ?? useBlockCall} />
+      </Crashing>
+    </Boundary>,
+    el,
+  );
+  return {
+    stop: () => {
+      render(null, el);
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => !sheets.includes(s));
+    },
+    block: useBlock ? () => busy(BLOCK_MS) : block.fire,
+    crash: crash.fire,
   };
 }
