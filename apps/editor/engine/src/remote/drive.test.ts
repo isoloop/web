@@ -152,11 +152,94 @@ describe('the parse loop with no bus', () => {
     await driver.stop();
   });
 
+  it('sends no state for a slice queued behind a crash', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const engine = createTsEngine();
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const page = engine.page.bind(engine);
+    // A page request the test holds, so the crash waits in the queue behind it.
+    vi.spyOn(engine, 'page').mockImplementation(async (ask) => {
+      if (ask.of === 'input' && ask.from === 7) await gate;
+      return page(ask);
+    });
+    const events: string[] = [];
+    let states = 0;
+    const driver = driveEngine({
+      engine,
+      publishEveryMs: 0,
+      onState: () => {
+        events.push('state');
+        states += 1;
+        // Between two slices: the held request, then the crash behind it. The
+        // loop queues its next slice behind both.
+        if (states === 3) {
+          void driver.page({ of: 'input', from: 7, count: 1 });
+          driver.crash();
+          setTimeout(() => release?.(), 20);
+        }
+      },
+      onBlocked: () => events.push('blocked'),
+    });
+    driver.open(opened);
+    await vi.waitFor(() => expect(events).toContain('blocked'));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(events.at(-1)).toBe('blocked');
+    expect(events.filter((e) => e === 'state')).toHaveLength(3);
+    await driver.stop();
+    error.mockRestore();
+  });
+
+  it('starts no slice after a crash between two slices', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const engine = createTsEngine();
+    const events: string[] = [];
+    const parse = engine.parse.bind(engine);
+    vi.spyOn(engine, 'parse').mockImplementation(() => {
+      events.push('parse');
+      return parse();
+    });
+    let states = 0;
+    const driver = driveEngine({
+      engine,
+      publishEveryMs: 0,
+      onState: () => {
+        states += 1;
+        if (states === 3) driver.crash();
+      },
+      onBlocked: () => events.push('blocked'),
+    });
+    driver.open(opened);
+    await vi.waitFor(() => expect(events).toContain('blocked'));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(events.at(-1)).toBe('blocked');
+    expect(events.filter((e) => e === 'parse')).toHaveLength(3);
+    await driver.stop();
+    error.mockRestore();
+  });
+
+  it('holds a plan queued right behind a crash', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const engine = createTsEngine();
+    const query = vi.spyOn(engine, 'query');
+    const { driver, blocked } = drive(engine);
+    driver.crash();
+    driver.query(PLANS['count'] ?? expect.fail('no plan'), 'p2');
+    await vi.waitFor(() => expect(blocked).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(query).not.toHaveBeenCalled();
+    await driver.stop();
+    error.mockRestore();
+  });
+
   it('stops with `failed` on a crash with no file open', async () => {
     const { driver, blocked } = drive();
     driver.crash();
     await vi.waitFor(() => expect(blocked).toHaveLength(1));
     expect(blocked[0]).toMatchObject({ bytes: 0, blocked: 'failed' });
+    expect(blocked[0]).not.toHaveProperty('id');
     await driver.stop();
   });
 

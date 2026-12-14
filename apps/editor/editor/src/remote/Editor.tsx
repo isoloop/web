@@ -18,20 +18,13 @@ import {
   parseDone,
   shownErrors,
 } from '../panels/errors.ts';
+import { blockedText } from '../panels/blocked.ts';
 import { ErrorList } from '../panels/ErrorList.tsx';
 import { Summary } from '../panels/Summary.tsx';
 import { InputViewer } from '../viewer/InputViewer.tsx';
 import { OutputViewer } from '../viewer/OutputViewer.tsx';
 import { QueryBox, type PublishQuery } from '../query/QueryBox.tsx';
 import type { RequestPage } from '../viewer/pages.ts';
-
-/** What the page says for each code a stopped parse publishes on `parse.progress` (decision 78). */
-export const BLOCKED_TEXT: Readonly<Record<NonNullable<Progress['blocked']>, string>> = {
-  open_elsewhere: 'This file is open in another tab. Close it there to work on it here.',
-  no_space:
-    'Storage is full, so the parse stopped. Clearing stored files may free enough: then open the file again.',
-  failed: 'The parse stopped on an error. Open the file again to start over.',
-};
 
 /** Where the editor runs, from the entry that mounted it. */
 export type Where = 'main' | 'isolate';
@@ -81,6 +74,7 @@ export function Editor({
   useEffect(() => note.stop, [note]);
   // A new error or another file starts the wait again (missedNote).
   useEffect(() => note.update(short, progress?.id, shown), [note, short, progress?.id, shown]);
+  const blocked = blockedText(progress);
   return (
     <section class="editor" data-part="editor" data-where={where}>
       <h2>Editor</h2>
@@ -90,7 +84,7 @@ export function Editor({
           {progress ? `ready, ${progress.lines} lines parsed` : 'waiting'}
         </output>
       </p>
-      {progress?.blocked && <p role="alert">{BLOCKED_TEXT[progress.blocked]}</p>}
+      {blocked && <p role="alert">{blocked}</p>}
       <InputViewer progress={progress} request={request} />
       <QueryBox publish={publishQuery} />
       <OutputViewer progress={progress} request={request} />

@@ -196,6 +196,19 @@ describe('the restart rule, the kernel’s defaults (decision 97)', () => {
     }
   });
 
+  it('drops a restart from the window at exactly 60 s, as the kernel does', () => {
+    let t = 0;
+    const rule = restartRule(() => t);
+    // Long runs, so only the window counts.
+    for (const _ of [1, 2, 3]) {
+      expect(rule.crashed(60_000)).toBe(250 * 2 ** (t / 1_000));
+      t += 1_000;
+    }
+    // The first restart, at 0, is 60 s old at 60 s: out of the window, so two are left.
+    t = 60_000;
+    expect(rule.crashed(60_000)).toBe(1_000);
+  });
+
   it('counts a worker that never started as a short run', () => {
     let t = 0;
     const rule = restartRule(() => t);
@@ -208,8 +221,11 @@ describe('the restart rule, the kernel’s defaults (decision 97)', () => {
   });
 });
 
-/** Fake workers: each started one records its calls and can send events or fail. */
-function fakeWorkers() {
+/**
+ * Fake workers: each started one records its calls and can send events or
+ * fail. With `errorOnEnd`, a worker's port reports an error as it's ended.
+ */
+function fakeWorkers(errorOnEnd = false) {
   const workers: {
     calls: EngineCall[];
     ended: boolean;
@@ -238,6 +254,7 @@ function fakeWorkers() {
       },
       terminate: () => {
         w.ended = true;
+        if (errorOnEnd) w.error('ended');
       },
     };
   };
@@ -245,8 +262,8 @@ function fakeWorkers() {
 }
 
 /** A worker engine on fake workers and a hand-moved clock. */
-function workerSetup() {
-  const { workers, start } = fakeWorkers();
+function workerSetup(errorOnEnd = false) {
+  const { workers, start } = fakeWorkers(errorOnEnd);
   let t = 0;
   const timers: { at: number; fn: () => void }[] = [];
   const failed = vi.fn();
@@ -338,6 +355,18 @@ describe('the native + worker engine’s restarts (decisions 93 and 97)', () => 
     expect(failed).toHaveBeenCalledExactlyOnceWith(CRASH_WHY);
     // Two workers started, so one restart: the ones that never started don't count.
     expect(engine.status.get()).toEqual({ up: false, restarts: 1 });
+  });
+
+  it('counts a worker’s end once, when its port reports an error as it’s ended', () => {
+    const { workers, engine, failed, pass, last } = workerSetup(true);
+    last().send({ event: 'started' });
+    engine.crash();
+    pass(10_000);
+    // One crash, one new worker: the error from the ended worker is not a second crash.
+    expect(workers).toHaveLength(2);
+    last().send({ event: 'started' });
+    expect(engine.status.get()).toEqual({ up: true, restarts: 1 });
+    expect(failed).not.toHaveBeenCalled();
   });
 
   it('keeps restarting a worker that runs 60 s between crashes', () => {

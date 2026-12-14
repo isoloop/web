@@ -19,7 +19,6 @@ import {
   parseErrors,
   parseProgress,
   parseStats,
-  partBlock,
   query,
   resultsPage,
   type LineError,
@@ -33,6 +32,7 @@ import { QUERY_CSS } from '../query/query-css.ts';
 import type { PublishQuery } from '../query/QueryBox.tsx';
 import { PAGE_TIMEOUT_MS, type RequestPage } from '../viewer/pages.ts';
 import { VIEWER_CSS } from '../viewer/viewer-css.ts';
+import { blockOnRequest } from './block.ts';
 import { Editor, type EditorProps } from './Editor.tsx';
 
 /** The hooks the editor reads with, as each entry passes them; `mountWith` adds the block's in the native builds. */
@@ -81,17 +81,7 @@ export function mountEditor(el: Element, bus: EditorBus): PartHandle {
   const usePublishQuery = (): PublishQuery => publishQuery;
   // From `latest`, while mounted: a crashed editor blocks nothing.
   const useBlock = (): void => {
-    useEffect(
-      () =>
-        bus.subscribe(
-          partBlock,
-          (record) => {
-            if (record.value.part === 'editor') busy(BLOCK_MS);
-          },
-          { from: 'latest' },
-        ),
-      [],
-    );
+    useEffect(() => blockOnRequest(bus), []);
   };
   return mountWith(el, {
     useProgress,

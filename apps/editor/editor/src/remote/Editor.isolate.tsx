@@ -6,13 +6,10 @@
 // the kernel restarts it; the block control reaches it on `part.block`.
 import { defineIsolate, useIsolate, usePublish, useRequest, useWatch } from '@isoloop/preact';
 import {
-  BLOCK_MS,
-  busy,
   CURRENT,
   parseErrors,
   parseProgress,
   parseStats,
-  partBlock,
   query,
   resultsPage,
   type LineError,
@@ -22,6 +19,7 @@ import { QUERY_CSS } from '../query/query-css.ts';
 import type { PublishQuery } from '../query/QueryBox.tsx';
 import { PAGE_TIMEOUT_MS, type RequestPage } from '../viewer/pages.ts';
 import { VIEWER_CSS } from '../viewer/viewer-css.ts';
+import { blockOnRequest } from './block.ts';
 import { Editor } from './Editor.tsx';
 
 const useProgress = () => useWatch(parseProgress, { key: null });
@@ -54,17 +52,7 @@ const usePublishQuery = (): PublishQuery => {
  */
 const useBlock = (): void => {
   const ctx = useIsolate();
-  useEffect(
-    () =>
-      ctx.bus.subscribe(
-        partBlock,
-        (record) => {
-          if (record.value.part === 'editor') busy(BLOCK_MS);
-        },
-        { from: 'latest' },
-      ),
-    [ctx],
-  );
+  useEffect(() => blockOnRequest(ctx.bus), [ctx]);
 };
 
 function Root() {

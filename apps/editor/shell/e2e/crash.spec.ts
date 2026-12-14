@@ -181,6 +181,24 @@ for (const build of BUILDS) {
   });
 }
 
+for (const build of ['engine=main', 'native'] as const) {
+  test(`${build}: an engine crashed before any file says so, and a file opened then parses`, async ({
+    page,
+  }) => {
+    await openBuild(page, build);
+    await crashEngine(page);
+    // The `failed` record names no file (decision 85): the editor says the engine threw before one.
+    await expect(editorOf(page).locator('output')).toHaveAttribute('data-blocked', 'failed');
+    await expect(editorOf(page).getByRole('alert')).toHaveText(
+      'The engine threw an error before a file was open. Open a file to start a parse.',
+    );
+    await pick(page, made(LINES));
+    await parsed(page);
+    await expect(editorOf(page).locator('output')).not.toHaveAttribute('data-blocked');
+    await expect(editorOf(page).getByRole('alert')).toHaveCount(0);
+  });
+}
+
 for (const build of ['isoloop', 'native-workers'] as const) {
   test(`${build}: a fourth crash in a row stops the engine, until a reload`, async ({ page }) => {
     await openBuild(page, build);

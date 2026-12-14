@@ -420,6 +420,8 @@ describe('startEngine', () => {
     await vi.waitFor(() =>
       expect(values(parseProgress).at(-1)).toMatchObject({ bytes: 0, blocked: 'failed' }),
     );
+    // No file was open: the record names none, so the editor says so (decision 85).
+    expect(values(parseProgress).at(-1)).not.toHaveProperty('id');
   });
 
   it('answers a page asked for before any file with an empty one', async () => {
