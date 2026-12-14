@@ -1,0 +1,216 @@
+// What the output viewer knows of the output, and which line a scroll offset
+// shows (decision 88).
+//
+// The output's size isn't known while it's made, so its range is half lines,
+// half bytes. Up to HALF_LINES output lines it's the output's own height, 20
+// px a line, growing as lines arrive, as a list does: an offset there is a
+// line. If the output grows past that, the range is set once to its full
+// MAX_SCROLL_PX and never changes after; its second half follows the input
+// bytes the rest of the output is made from, as the input's range does
+// (lines.ts, decision 86). The anchor, the input byte output line HALF_LINES
+// is made from, is set once, between the two records either side of it. The
+// marks the records leave past it, `(outputBytes, outputLines)`, turn a
+// place in the bytes into a line by linear steps between them. A mark is only
+// added past the last one, so offsets in the first half never change meaning,
+// one in the second half keeps its line once the output there is made, and an
+// engine that restarts and builds its output again leaves the view where it
+// was.
+//
+// The output is the file's (`id`) under one plan (`planId`, absent before the
+// query box publishes one). Either changing starts it again, in a new
+// scrolling element at the top (decision 87). A record of a plan replaced
+// since, which can arrive late, changes nothing.
+import type { Progress } from 'editor-contracts';
+import { LAST_ROWS, MAX_SCROLL_PX, ROW_PX, VIEW_PX } from './geometry.ts';
+import type { Mark } from './lines.ts';
+
+/** Output lines the range holds as their own height: its first half. */
+export const HALF_LINES = 200_000;
+/** Where the range's second half starts: HALF_LINES rows. */
+export const HALF_PX = HALF_LINES * ROW_PX;
+
+/** The plan of records that carry no `planId`: before any is published. */
+const NO_PLAN = '';
+
+export interface OutputLines {
+  /** The file the output is made from, once a record has named one. */
+  id?: string;
+  /** The plan it's made under; `''` before one is published. */
+  planId?: string;
+  /** Plans replaced since: their records are ignored. */
+  retired: ReadonlySet<string>;
+  /** The list's length: output lines made so far. Never shortened under one file and plan. */
+  count: number;
+  /** The input file's size in bytes. */
+  size?: number;
+  /** The newest pair seen, `(outputBytes, outputLines)`. Only goes up. */
+  last: { bytes: number; lines: number };
+  /**
+   * The second half's marks, from the anchor (`lines` HALF_LINES), once the
+   * output has passed HALF_LINES lines; until then the range is the lines'
+   * own height.
+   */
+  marks?: readonly Mark[];
+  /** The output is made from the whole file. */
+  done: boolean;
+}
+
+export const NO_OUTPUT: OutputLines = {
+  retired: new Set(),
+  count: 0,
+  last: { bytes: 0, lines: 0 },
+  done: false,
+};
+
+/** The anchor's byte and the span of input bytes the second half covers. */
+function span(output: OutputLines): { from: number; bytes: number } {
+  const from = output.marks?.[0]?.bytes ?? 0;
+  return { from, bytes: Math.max(1, (output.size ?? 0) - from) };
+}
+
+/**
+ * A mark at `bytes` and `lines`, its top line `lines` less the share of a
+ * screen the place is down the second half, so the anchor shows its own line
+ * at the top and the file's end shows the last screen. Never above the mark
+ * before.
+ */
+function markAt(output: OutputLines, bytes: number, lines: number, before: Mark): Mark {
+  const { from, bytes: all } = span(output);
+  const share = Math.min(1, Math.max(0, (bytes - from) / all));
+  return { bytes, lines, top: Math.max(before.top, lines - share * LAST_ROWS) };
+}
+
+/** What a record changes: the output, whether its pages are another output's, and whether the lines in view should be asked again. */
+export interface Followed {
+  output: OutputLines;
+  /** The pages are another output's: drop them. */
+  drop: boolean;
+  /**
+   * Lines may have changed in place: the output was just made from the whole
+   * file (an aggregate's counts change until then), or it has fewer lines
+   * than before at a later byte (the engine dropped it over the memory cap,
+   * decision 79).
+   */
+  refresh: boolean;
+}
+
+/**
+ * @param output What the viewer has.
+ * @param progress The newest `parse.progress`.
+ * @returns What it has now.
+ */
+export function followOutput(output: OutputLines, progress: Progress | undefined): Followed {
+  const same = { output, drop: false, refresh: false };
+  const id = progress?.id;
+  if (progress === undefined || id === undefined) return same;
+  const planId = progress.planId ?? NO_PLAN;
+  if (output.retired.has(planId)) return same;
+  const fresh = id !== output.id || planId !== output.planId;
+  const retired =
+    output.planId !== undefined && planId !== output.planId
+      ? new Set([...output.retired, output.planId])
+      : output.retired;
+  const had: OutputLines = fresh ? { ...NO_OUTPUT, id, planId, retired } : output;
+  const size = progress.size ?? had.size ?? progress.bytes;
+  const pair = { bytes: progress.outputBytes, lines: progress.outputLines };
+  const ahead = pair.bytes > had.last.bytes && pair.lines >= had.last.lines;
+  const last = ahead ? pair : had.last;
+  let marks = had.marks;
+  if (ahead && marks === undefined && pair.lines > HALF_LINES) {
+    // The anchor: where output line HALF_LINES is made, between the last pair and this one.
+    const before = had.last;
+    const from =
+      before.bytes +
+      ((HALF_LINES - before.lines) / (pair.lines - before.lines)) * (pair.bytes - before.bytes);
+    const anchor: Mark = { bytes: from, lines: HALF_LINES, top: HALF_LINES };
+    marks = [anchor, markAt({ ...had, size, marks: [anchor] }, pair.bytes, pair.lines, anchor)];
+  } else if (ahead && marks !== undefined) {
+    const before = marks.at(-1);
+    if (before) marks = [...marks, markAt({ ...had, size }, pair.bytes, pair.lines, before)];
+  }
+  const count = Math.max(had.count, pair.lines);
+  // From the record itself: over the cap its line count drops to 0, so it isn't ahead.
+  const done = had.done || pair.bytes >= size;
+  const shrank = pair.bytes > had.last.bytes && pair.lines < had.last.lines;
+  const refresh = !fresh && ((done && !had.done) || shrank);
+  if (
+    !fresh &&
+    last === had.last &&
+    marks === had.marks &&
+    count === had.count &&
+    size === had.size &&
+    done === had.done
+  )
+    return { ...same, refresh };
+  return {
+    output: {
+      ...had,
+      size,
+      last,
+      count,
+      done,
+      ...(marks === undefined ? {} : { marks }),
+    },
+    drop: fresh,
+    refresh,
+  };
+}
+
+/** What the viewer does with its pages after a record. */
+export type PagesAfter = 'reset' | 'refresh' | 'keep';
+
+/**
+ * What the output viewer does with its pages after a record: drop them for
+ * another output, ask the view again where lines changed in place, or keep
+ * them. And whether to ask one page anyway: an output with no lines that is
+ * new or whole may have been dropped over the memory cap, as for an editor
+ * that restarts after it was, and a page's reply says so.
+ */
+export function pagesAfter(next: Followed): { pages: PagesAfter; probe: boolean } {
+  const pages = next.drop ? 'reset' : next.refresh ? 'refresh' : 'keep';
+  return { pages, probe: pages !== 'keep' && next.output.count === 0 };
+}
+
+/** The scroll range's height: the lines' own, a row more for the scrollbar, or the full range past HALF_LINES. */
+export const outputHeight = (output: OutputLines): number =>
+  output.marks !== undefined ? MAX_SCROLL_PX : output.count === 0 ? 0 : (output.count + 1) * ROW_PX;
+
+/**
+ * The line at the viewport's top for a scroll offset, fractional (0 is the
+ * first line's top). In the first half it's the offset over the row's
+ * height. In the second half, past the last mark, it carries on at the rate
+ * the second half has had so far, over lines not made yet, which show as
+ * empty rows. Once the output is made from the whole file, the end of the
+ * range shows its last screen.
+ */
+export function outputTopLine(output: OutputLines, scrollTop: number): number {
+  const at = Math.max(0, scrollTop);
+  const marks = output.marks;
+  if (marks === undefined || at < HALF_PX) return at / ROW_PX;
+  const room = MAX_SCROLL_PX - VIEW_PX;
+  // An offset within the range's last pixel is its end: a browser can stop
+  // an End key a fraction of a pixel short at large offsets.
+  const end = at > room - 1 ? room : at;
+  const { from, bytes } = span(output);
+  const place = from + ((end - HALF_PX) / (room - HALF_PX)) * bytes;
+  let lo = 0;
+  let hi = marks.length - 1;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if ((marks[mid]?.bytes ?? 0) <= place) lo = mid;
+    else hi = mid - 1;
+  }
+  const a = marks[lo] ?? { bytes: from, lines: HALF_LINES, top: HALF_LINES };
+  const b = marks[lo + 1];
+  let line: number;
+  if (b) {
+    line = a.top + ((place - a.bytes) / (b.bytes - a.bytes)) * (b.top - a.top);
+  } else {
+    // Past the last mark: on at the second half's rate so far.
+    const first = marks[0] ?? a;
+    const rate = a.bytes > first.bytes ? (a.lines - first.lines) / (a.bytes - first.bytes) : 0;
+    line = a.top + (place - a.bytes) * rate;
+  }
+  if (output.done) line = Math.min(line, Math.max(0, output.count - LAST_ROWS));
+  return Math.max(0, line);
+}

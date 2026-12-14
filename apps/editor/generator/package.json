@@ -1,0 +1,24 @@
+{
+  "name": "editor-generator",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The large-file editor's test-file generator (M9, decision 5): a headless isolate that writes seeded NDJSON logs to OPFS, or to memory where OPFS is missing.",
+  "exports": {
+    ".": "./src/generator.ts",
+    "./isolate": "./src/Generator.isolate.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@isoloop/runtime": "catalog:isoloop",
+    "editor-contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

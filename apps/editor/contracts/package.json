@@ -7,7 +7,10 @@
   "exports": {
     ".": "./src/contracts.ts",
     "./grants": "./src/grants.ts",
-    "./bus": "./src/bus.ts"
+    "./bus": "./src/bus.ts",
+    "./values": "./src/values.ts",
+    "./engine-port": "./src/engine-port.ts",
+    "./editor-source": "./src/editor-source.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

@@ -4,10 +4,16 @@
 // point a build elsewhere. Read by the page and by vite.config.ts, which puts the
 // origins in the CSP (decision 14).
 
-/** The shell's own port, and each remote's, in dev and E2E. */
-export const PORTS = { shell: 4797, editor: 4800, engine: 4801 } as const;
+/**
+ * The shell's own port, and each remote's, in dev and E2E. `devShell` serves
+ * the E2E's development build of the shell, for e2e/strict-mode.spec.ts.
+ */
+export const PORTS = { shell: 4797, devShell: 4802, editor: 4800, engine: 4801 } as const;
 
 export type RemoteName = 'editor' | 'engine';
+
+/** The parts, in the order they start. */
+export const PARTS: readonly RemoteName[] = ['engine', 'editor'];
 
 /** Each remote's base URL, ending in `/`. */
 export type RemoteBases = Readonly<Record<RemoteName, string>>;
@@ -45,3 +51,12 @@ export const entriesOf = (bases: RemoteBases): Record<RemoteName, string> => ({
 export const originsOf = (bases: RemoteBases): string[] => [
   ...new Set(Object.values(bases).map((b) => new URL(b).origin)),
 ];
+
+/** Each remote's `remoteEntry.js`, from the bases the build was pointed at. */
+export const entriesFromEnv = (): Record<RemoteName, string> =>
+  entriesOf(
+    basesFrom({
+      editor: import.meta.env.VITE_EDITOR_REMOTE,
+      engine: import.meta.env.VITE_ENGINE_REMOTE,
+    }),
+  );

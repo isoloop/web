@@ -23,6 +23,17 @@ export const PAGE_MAX_LINES = 1000;
 export const PAGE_MAX_CHARS = 100_000;
 
 /**
+ * Most keys each of `byLevel`, `byService` and `fields` in {@link ParseStats}
+ * keeps. With keys of at most {@link STATS_MAX_KEY_LENGTH}, the stats stay
+ * near 105 KiB as the bus counts them, so they fit in a `parse.stats` record
+ * and in a checkpoint, each at most 256 KiB.
+ */
+export const STATS_MAX_KEYS = 256;
+
+/** The longest key {@link ParseStats} keeps, in UTF-16 code units after unescaping (JavaScript's `length`). */
+export const STATS_MAX_KEY_LENGTH = 64;
+
+/**
  * A file to parse. A dropped file is a `File`; a generated or kept one is read
  * from OPFS with `getFile()`. Either way the engine sees a `Blob` and reads it
  * in pieces of at most 1 MB with `slice().arrayBuffer()` (decision 9).
@@ -54,6 +65,15 @@ export interface ParseProgress {
   bytes: number;
   /** Lines parsed so far, blank ones included. */
   lines: number;
+  /**
+   * The input bytes the current plan's output is made from so far: the
+   * output has every record before this byte, and none after (decision 88).
+   * It starts again at 0 when `query` sets a plan, and at each `open`, so
+   * while the output is built again it can be below `bytes`. Never above
+   * `bytes`, never lower than the step before under the same plan and file,
+   * and equal to `bytes` when the step says `done`.
+   */
+  outputBytes: number;
   /** Time spent in `parse` calls since `open`, in ms. Not compared by the suite. */
   ms: number;
   /**
@@ -63,9 +83,33 @@ export interface ParseProgress {
    * the write-up (A9) sums it across crashes (decision 12).
    */
   reparsedBytes: number;
+  /**
+   * Set on `parse.progress` when the parse stopped and can't go on by
+   * itself (decision 78): `open_elsewhere`, another tab holds a file the
+   * engine must open (decision 30); `no_space`, storage ran out, which an
+   * engine reports by throwing a `DOMException` named `QuotaExceededError`
+   * (only that maps to `no_space`); `failed`, any other error.
+   * `Engine.parse` never sets it; it throws, and the engine remote publishes
+   * the code. Absent otherwise.
+   */
+  blocked?: ProgressBlocked;
 }
 
-/** Published on `parse.stats`: counts over the records parsed so far. */
+/** Why a parse stopped: see {@link ParseProgress.blocked}. */
+export type ProgressBlocked = 'open_elsewhere' | 'no_space' | 'failed';
+
+/**
+ * Published on `parse.stats`: counts over the records parsed so far.
+ *
+ * `byLevel`, `byService` and `fields` each keep at most
+ * {@link STATS_MAX_KEYS} keys: the first distinct ones in file order, and
+ * within a line in the order the keys are written. A key longer than
+ * {@link STATS_MAX_KEY_LENGTH} UTF-16 code units is never kept. A count that
+ * would go to a key not kept goes to the map's entry in `other` instead. So
+ * which keys are kept depends only on the file, and a parse resumed from a
+ * checkpoint keeps the same ones. The order of a map's keys isn't part of the
+ * contract.
+ */
 export interface ParseStats {
   /** Lines that are JSON objects. */
   records: number;
@@ -77,8 +121,14 @@ export interface ParseStats {
   byLevel: Record<string, number>;
   /** Records by their top-level `service`, for string values only. */
   byService: Record<string, number>;
-  /** Records by each top-level key they have. */
+  /** Records by each top-level key they have, counted once per record when a key repeats. */
   fields: Record<string, number>;
+  /**
+   * The counts that went to no kept key, one per map: a record whose three
+   * top-level keys aren't kept adds 3 to `other.fields`. They count
+   * occurrences, not how many keys were left out.
+   */
+  other: { byLevel: number; byService: number; fields: number };
 }
 
 /**
@@ -118,6 +168,14 @@ export interface PageRequest {
   count: number;
 }
 
+/**
+ * Why a page has no lines though the plan may have output:
+ * `over_memory_cap`, the output in memory passed the engine's cap and was
+ * dropped (decision 28). Stats, errors and input pages carry on; a new plan
+ * starts the output again. More reasons may come, such as a refused read.
+ */
+export type PageUnavailable = 'over_memory_cap';
+
 export interface Page {
   of: 'input' | 'output';
   from: number;
@@ -135,6 +193,8 @@ export interface Page {
    * until the parse is done, while the engine reads again below `from`.
    */
   total: number;
+  /** Set when the output can't be paged, with `lines` empty and `total` 0. Absent otherwise. */
+  unavailable?: PageUnavailable;
 }
 
 /**
@@ -185,6 +245,9 @@ export interface Engine {
    * It starts no new work after `sliceMs` (at most {@link MAX_SLICE_MS}, the
    * default), so one read of at most 1 MB or one line may run past it.
    * Throws a `RangeError` for a slice outside 1 to {@link MAX_SLICE_MS}.
+   * An engine that runs out of storage throws a `DOMException` named
+   * `QuotaExceededError`, also where the browser only writes less than it
+   * was given, as Firefox's sync access handle does at the quota.
    */
   parse(options?: { sliceMs?: number }): Promise<ParseStep>;
   page(request: PageRequest): Promise<Page>;

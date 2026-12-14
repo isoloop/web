@@ -160,12 +160,14 @@ describe('byPackageOrder', () => {
         '@isoloop/zeta',
         '@isoloop/bus',
         '@isoloop/alpha',
+        '@isoloop/federation',
         '@isoloop/host',
       ].toSorted(byPackageOrder),
     ).toEqual([
       '@isoloop/host',
       '@isoloop/bus',
       '@isoloop/webmcp',
+      '@isoloop/federation',
       '@isoloop/alpha',
       '@isoloop/zeta',
     ]);

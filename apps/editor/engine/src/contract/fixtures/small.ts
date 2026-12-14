@@ -73,6 +73,7 @@ export const SMALL_STATS: ParseStats = {
   byLevel: { info: 3, error: 3, warn: 2, debug: 3 },
   byService: { api: 4, auth: 1, '\ud800 lone': 1 },
   fields: { level: 12, service: 8, msg: 5, http: 5, load: 8, seq: 1 },
+  other: { byLevel: 0, byService: 0, fields: 0 },
 };
 
 export const SMALL_ERRORS: ParseError[] = [

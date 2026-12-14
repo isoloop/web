@@ -1,30 +1,77 @@
-// The shell's page (decision 1): the layout, the editor's surface and the
-// status bar. Opening files (A6) and the metrics strip (A7) come later.
-import type { Kernel } from '@isoloop/host';
-import { parseProgress, type Progress } from 'editor-contracts';
-import { useEffect, useRef, useState } from 'react';
+// The shell's page (decision 1): the layout, the file controls, the editor's
+// surface and the status bar, in all three builds (decision 8). The metrics
+// strip (A7c) comes later.
+import type { Progress } from 'editor-contracts';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import type { Degraded, Durability } from './durability.ts';
 import { MF_CHANNEL } from './mf-channel.ts';
-import { PARTS } from './parts.ts';
-import type { Modes } from './mode.ts';
-import type { RemoteName } from './remotes.ts';
+import { PARTS, type RemoteName } from './remotes.ts';
 
-const WHERE = { main: 'main thread', isolate: 'isolate' } as const;
+/** Where a part runs: on the main thread, as an isolate, or in a worker of the page's own (native + worker). */
+export type Where = 'main' | 'isolate' | 'worker';
+
+const WHERE: Readonly<Record<Where, string>> = {
+  main: 'main thread',
+  isolate: 'isolate',
+  worker: 'worker',
+};
+
+/** The three builds (decision 8). */
+export type Build = 'isoloop' | 'native' | 'native-workers';
+
+/** Each build's name, as the status bar says it. */
+export const BUILD_NAMES: Readonly<Record<Build, string>> = {
+  isoloop: 'Isoloop',
+  native: 'native',
+  'native-workers': 'native + worker',
+};
 
 /** Why each part that failed to start didn't, by part. */
 export type Failures = Readonly<Partial<Record<RemoteName, string>>>;
 
 export type ShellProps = {
-  kernel: Kernel;
-  modes: Modes;
+  build: Build;
+  /** Where each part runs. */
+  where: Readonly<Record<RemoteName, Where>>;
+  /** The engine's newest progress: `parse.progress` in the Isoloop build, the page's store in the native ones. */
+  useProgress: () => Progress | undefined;
   /** Starts the parts, the editor into its surface, once it's in the page; returns the function that stops them. */
   onSurface: (surface: HTMLElement) => () => void;
   /** Why each remote that failed to start didn't. */
   failures: Failures;
+  /** The file controls (src/OpenFiles.tsx). */
+  files?: ReactNode;
+  /** The size of the file open now, for the share parsed. */
+  openSize?: number | undefined;
+  /** Why the bus keeps its persistent topics in memory, listened to since the kernel was made. The native builds have no bus. */
+  durability?: Durability;
 };
 
-export function Shell({ kernel, modes, onSurface, failures }: ShellProps) {
+const NO_DURABILITY: Durability = { get: () => undefined, subscribe: () => () => {} };
+
+/** Why the bus keeps persistent topics in memory, as the status bar says it. */
+export const DEGRADED: Readonly<Record<Degraded, string>> = {
+  another_tab: 'another tab holds the bus’s storage',
+  no_sync_access: 'this browser gives the bus no file access',
+  open_failed: 'the bus couldn’t open its storage',
+};
+
+export function Shell({
+  build,
+  where,
+  useProgress,
+  onSurface,
+  failures,
+  files,
+  openSize,
+  durability = NO_DURABILITY,
+}: ShellProps) {
   const surface = useRef<HTMLDivElement>(null);
-  const progress = useProgress(kernel);
+  const progress = useProgress();
+  const degraded = useSyncExternalStore(
+    (fn) => durability.subscribe(fn),
+    () => durability.get(),
+  );
   const mfMessages = useMfMessages();
   useEffect(() => {
     const el = surface.current;
@@ -35,13 +82,18 @@ export function Shell({ kernel, modes, onSurface, failures }: ShellProps) {
       <header className="editor-header">
         <h1>Large-file editor</h1>
       </header>
+      {files}
       <div ref={surface} className="editor-surface" data-surface="editor" />
       <footer className="status-bar" role="status">
-        <span data-mode="editor">Editor: {WHERE[modes.editor]}</span>
-        <span data-mode="engine">Engine: {WHERE[modes.engine]}</span>
+        <span data-build={build}>Build: {BUILD_NAMES[build]}</span>
+        <span data-mode="editor">Editor: {WHERE[where.editor]}</span>
+        <span data-mode="engine">Engine: {WHERE[where.engine]}</span>
         <span data-engine={progress ? 'ready' : 'waiting'}>
-          {progress ? `${progress.lines} lines` : 'Engine starting'}
+          {progress ? progressText(progress, openSize) : 'Engine starting'}
         </span>
+        {degraded && (
+          <span data-degraded={degraded}>Topics kept in memory only: {DEGRADED[degraded]}</span>
+        )}
         <span data-mf-messages={mfMessages.length} title={mfMessages.join('\n')}>
           {mfMessages.length === 0
             ? 'Shared modules: one copy'
@@ -60,14 +112,11 @@ export function Shell({ kernel, modes, onSurface, failures }: ShellProps) {
   );
 }
 
-/** The engine's newest progress, watched on the kernel (decision 10). */
-function useProgress(kernel: Kernel): Progress | undefined {
-  const [progress, setProgress] = useState<Progress>();
-  useEffect(
-    () => kernel.watch(parseProgress, (view) => setProgress(view.get(null)), { keys: [null] }),
-    [kernel],
-  );
-  return progress;
+/** Lines parsed, and the share of the open file when its size is known. */
+export function progressText(progress: Progress, size: number | undefined): string {
+  const lines = `${progress.lines.toLocaleString('en')} lines`;
+  if (!size) return lines;
+  return `${lines}, ${Math.min(100, Math.floor((progress.bytes / size) * 100))}% parsed`;
 }
 
 /** The `mf:` messages the workers' loader posted (src/mf-loader.ts). */

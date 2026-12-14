@@ -13,6 +13,7 @@ const IGNORE = [
   'editor-engine',
   'editor-editor',
   'editor-contracts',
+  'editor-generator',
 ];
 const cs = (front: string): string => `---\n${front}\n---\n\nSome change.\n`;
 

@@ -1,13 +1,16 @@
 // A stub engine: the plainest code that passes the conformance suite, so the
-// suite can be checked before the TypeScript engine (A3) exists. It keeps
+// suite was checked before the TypeScript engine (A3) existed. It keeps
 // every line and record in memory, which is fine for the 1 and 10 MB fixtures
 // and nothing bigger; the real engine keeps a line index and writes its output
 // to OPFS (decisions 9, 11 and 28).
 
+import { MEMORY_MAX_BYTES } from 'editor-contracts';
 import {
   MAX_SLICE_MS,
   PAGE_MAX_CHARS,
   PAGE_MAX_LINES,
+  STATS_MAX_KEY_LENGTH,
+  STATS_MAX_KEYS,
   type Checkpoint,
   type Engine,
   type EngineInput,
@@ -26,6 +29,7 @@ import {
   project,
   type QueryPlan,
 } from '../contract/plan.ts';
+import { keysInOrder } from '../contract/source.ts';
 
 const PIECE_BYTES = 1 << 20;
 const NEWLINE = 0x0a;
@@ -46,14 +50,34 @@ const emptyStats = (): ParseStats => ({
   byLevel: {},
   byService: {},
   fields: {},
+  other: { byLevel: 0, byService: 0, fields: 0 },
 });
 
-const bump = (counts: Record<string, number>, key: string): void => {
-  counts[key] = (counts[key] ?? 0) + 1;
+/** Counts `key` in `stats[map]` while the map has room or already has it, else in `stats.other`. */
+const bump = (stats: ParseStats, map: 'byLevel' | 'byService' | 'fields', key: string): void => {
+  const counts = stats[map];
+  if (Object.hasOwn(counts, key)) counts[key] = (counts[key] ?? 0) + 1;
+  // A new key as an own property: `counts[key] = 1` would set the prototype for "__proto__".
+  else if (Object.keys(counts).length < STATS_MAX_KEYS && key.length <= STATS_MAX_KEY_LENGTH)
+    Object.defineProperty(counts, key, {
+      value: 1,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  else stats.other[map] += 1;
 };
 
-export function createStubEngine(): Engine {
+export interface StubEngineOptions {
+  /** The most its output or groups may take, as UTF-8 bytes. Default `MEMORY_MAX_BYTES`, 60 MiB. */
+  memoryMaxBytes?: number;
+}
+
+export function createStubEngine({
+  memoryMaxBytes = MEMORY_MAX_BYTES,
+}: StubEngineOptions = {}): Engine {
   const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+  const encoder = new TextEncoder();
   let plan: QueryPlan = {};
 
   // The open file and how far the parse got.
@@ -63,7 +87,8 @@ export function createStubEngine(): Engine {
   let pending: Uint8Array[] = [];
   let doneOffset = 0;
   let lines: string[] = [];
-  let records: { raw: string; value: JsonObject }[] = [];
+  /** The records parsed, with where each line starts in the file. */
+  let records: { raw: string; value: JsonObject; start: number }[] = [];
   let stats = emptyStats();
   /** The checkpoint this parse resumed from: lines up to its line are parsed again quietly. */
   let resumed: Checkpoint | undefined;
@@ -73,11 +98,26 @@ export function createStubEngine(): Engine {
   let outputFrom = 0;
   let outputLines: string[] = [];
   let groups = new Map<string, Group>();
+  /** Bytes the output or the groups take, until past the cap: then they're dropped. */
+  let outputBytes = 0;
+  let overCap = false;
 
   const resetOutput = (): void => {
     outputFrom = 0;
     outputLines = [];
     groups = new Map();
+    outputBytes = 0;
+    overCap = false;
+  };
+
+  /** Counts `text` against the cap, and drops the output once past it. */
+  const take = (text: string): boolean => {
+    outputBytes += encoder.encode(text).length + 1;
+    if (outputBytes <= memoryMaxBytes) return true;
+    overCap = true;
+    outputLines = [];
+    groups = new Map();
+    return false;
   };
 
   const openFile = (): EngineInput => {
@@ -85,7 +125,7 @@ export function createStubEngine(): Engine {
     return input;
   };
 
-  const handleLine = (bytes: Uint8Array, errors: ParseError[]): void => {
+  const handleLine = (bytes: Uint8Array, errors: ParseError[], start: number): void => {
     const end = bytes.at(-1) === NEWLINE ? bytes.length - 1 : bytes.length;
     let text = decoder.decode(bytes.subarray(0, end));
     if (lines.length === 0 && text.startsWith('﻿')) text = text.slice(1);
@@ -116,12 +156,13 @@ export function createStubEngine(): Engine {
       return;
     }
     const record = value;
-    records.push({ raw: text, value: record });
+    records.push({ raw: text, value: record, start });
     if (quiet) return;
     stats.records += 1;
-    if (typeof record['level'] === 'string') bump(stats.byLevel, record['level']);
-    if (typeof record['service'] === 'string') bump(stats.byService, record['service']);
-    for (const key of Object.keys(record)) bump(stats.fields, key);
+    if (typeof record['level'] === 'string') bump(stats, 'byLevel', record['level']);
+    if (typeof record['service'] === 'string') bump(stats, 'byService', record['service']);
+    // In the order written: Object.keys puts integer-like keys first.
+    for (const key of keysInOrder(text)) bump(stats, 'fields', key);
   };
 
   const readPiece = async (file: EngineInput): Promise<void> => {
@@ -150,14 +191,15 @@ export function createStubEngine(): Engine {
     const end = Math.min(outputFrom + BATCH * 4, records.length);
     for (; outputFrom < end; outputFrom += 1) {
       const record = records[outputFrom];
-      if (!record || !matches(record.value, plan)) continue;
+      if (!record || overCap || !matches(record.value, plan)) continue;
       if (plan.aggregate) {
         const key = groupKey(record.value, plan.groupBy ?? []);
         const group = groups.get(key);
         if (group) group.count += 1;
-        else groups.set(key, { first: record, count: 1 });
+        else if (take(key)) groups.set(key, { first: record, count: 1 });
       } else {
-        outputLines.push(plan.map ? project(record.raw, plan.map) : record.raw);
+        const line = plan.map ? project(record.raw, plan.map) : record.raw;
+        if (take(line)) outputLines.push(line);
       }
     }
   };
@@ -224,7 +266,7 @@ export function createStubEngine(): Engine {
           advanceOutput();
         } else if (pending.length > 0) {
           for (const bytes of pending.splice(0, BATCH)) {
-            handleLine(bytes, errors);
+            handleLine(bytes, errors, doneOffset);
             doneOffset += bytes.length;
           }
         } else if (readOffset < file.blob.size) {
@@ -242,6 +284,9 @@ export function createStubEngine(): Engine {
         progress: {
           bytes: behind()?.offset ?? doneOffset,
           lines: behind()?.line ?? lines.length,
+          // The output has every record before `outputFrom`: up to where
+          // that one starts, or all that's read once it has caught up.
+          outputBytes: records[outputFrom]?.start ?? doneOffset,
           ms,
           // The stub reads the file again from its start after a resume.
           reparsedBytes: Math.min(doneOffset, resumed?.offset ?? 0),
@@ -259,6 +304,8 @@ export function createStubEngine(): Engine {
         throw new RangeError(`from must be 0 or more, not ${from}`);
       if (!Number.isInteger(count) || count < 1 || count > PAGE_MAX_LINES)
         throw new RangeError(`count must be 1 to ${PAGE_MAX_LINES}, not ${count}`);
+      if (of === 'output' && overCap)
+        return { of, from, lines: [], cut: [], total: 0, unavailable: 'over_memory_cap' };
       const total = of === 'input' ? lines.length : outputTotal();
       const page: Page = { of, from, lines: [], cut: [], total };
       let chars = 0;

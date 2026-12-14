@@ -11,10 +11,13 @@ import {
   MAX_SLICE_MS,
   PAGE_MAX_CHARS,
   PAGE_MAX_LINES,
+  STATS_MAX_KEY_LENGTH,
+  STATS_MAX_KEYS,
   type Checkpoint,
   type Engine,
   type EngineInput,
   type ParseError,
+  type ParseStats,
   type ParseStep,
 } from './engine.ts';
 import type { Expected } from './fixtures/expected.ts';
@@ -29,7 +32,7 @@ import {
   SMALL_STATS,
   SMALL_TEXT,
 } from './fixtures/small.ts';
-import type { QueryPlan } from './plan.ts';
+import { isJsonObject, matches, type QueryPlan } from './plan.ts';
 
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- our own file, written by write-expected.ts
 const expected = expectedJson as Expected;
@@ -99,12 +102,38 @@ async function readAll(engine: Engine, of: 'input' | 'output'): Promise<string[]
   }
 }
 
+const CAPPED = ['byLevel', 'byService', 'fields'] as const;
+
+/** Every stats map within its cap: at most 256 keys, none over 64 UTF-16 code units. */
+function expectWithinCap(stats: ParseStats): void {
+  for (const map of CAPPED) {
+    const keys = Object.keys(stats[map]);
+    expect(keys.length, map).toBeLessThanOrEqual(STATS_MAX_KEYS);
+    expect(
+      keys.filter((key) => key.length > STATS_MAX_KEY_LENGTH),
+      map,
+    ).toEqual([]);
+  }
+}
+
 const median = (values: number[]): number => {
   const sorted = values.toSorted((a, b) => a - b);
   return sorted[Math.floor(sorted.length / 2)] ?? 0;
 };
 
-export function describeEngineConformance(name: string, create: () => Engine): void {
+export interface ConformanceOptions {
+  /**
+   * The engine with output and groups in memory, capped at `maxBytes` of
+   * UTF-8 (decision 28), so the suite can pass the cap with a small file.
+   */
+  withMemoryCap: (maxBytes: number) => Engine;
+}
+
+export function describeEngineConformance(
+  name: string,
+  create: () => Engine,
+  { withMemoryCap }: ConformanceOptions,
+): void {
   describe(`Engine conformance: ${name}`, () => {
     describe('the hand-written file', () => {
       it('counts records, blanks and errors as the contract says', async () => {
@@ -222,6 +251,46 @@ export function describeEngineConformance(name: string, create: () => Engine): v
         expect(page.cut).toEqual([0]);
       });
 
+      it('parses lines longer than a 1 MB read and every line after them', async () => {
+        const lines = [
+          '{"n":0}',
+          `{"n":1,"pad":"${'x'.repeat(1_600_000)}"}`,
+          `{"n":2,"pad":"${'x'.repeat(2_300_000)}"}`,
+          '{"n":3}',
+        ];
+        const text = `${lines.join('\n')}\n`;
+        const engine = create();
+        await engine.open(fileOf('long-lines', text));
+        const run = await runToDone(engine);
+        expect(run.last.stats).toMatchObject({ records: 4, errors: 0 });
+        expect(run.last.checkpoint.offset).toBe(new TextEncoder().encode(text).length);
+        expect(run.last.progress.lines).toBe(4);
+        // A plan set after the parse builds its output from the file again.
+        engine.query({ map: ['n'] });
+        await runToDone(engine);
+        expect(await readAll(engine, 'output')).toEqual([
+          '{"n":0}',
+          '{"n":1}',
+          '{"n":2}',
+          '{"n":3}',
+        ]);
+      });
+
+      it('parses a line whose \\r\\n falls across a 1 MB read', async () => {
+        // The \r is the last byte of the first 1 MiB, the \n the first of the next.
+        const first = `{"pad":"${'x'.repeat((1 << 20) - 11)}"}`;
+        expect(first.length).toBe((1 << 20) - 1);
+        const text = `${first}\r\n{"ok":true}\r\n`;
+        const engine = create();
+        await engine.open(fileOf('crlf', text));
+        const run = await runToDone(engine);
+        expect(run.last.stats).toMatchObject({ records: 2, errors: 0 });
+        expect(run.last.checkpoint.offset).toBe(text.length);
+        expect(await engine.page({ of: 'input', from: 1, count: 1 })).toMatchObject({
+          lines: ['{"ok":true}'],
+        });
+      });
+
       it(`keeps a page under ${PAGE_MAX_CHARS} characters and gives at least one line`, async () => {
         const long = `{"msg":"${'y'.repeat(30_000)}"}`;
         const engine = create();
@@ -261,6 +330,132 @@ export function describeEngineConformance(name: string, create: () => Engine): v
         await expect(engine.open(fileOf('other', SMALL_TEXT), last.checkpoint)).rejects.toThrow();
       });
 
+      it('caps the stats maps, keeping keys in the order written', async () => {
+        const k64 = 'a'.repeat(STATS_MAX_KEY_LENGTH);
+        const k65 = 'b'.repeat(STATS_MAX_KEY_LENGTH + 1);
+        const f = Array.from({ length: 250 }, (_, i) => `f${i}`);
+        const text = [
+          // Keys of 64 code units are kept, of 65 never: level, and one field.
+          JSON.stringify({ level: k65, service: k64, [k64]: 1, [k65]: 1 }),
+          // A key like any other, though `counts["__proto__"] = 1` would set the prototype.
+          '{"__proto__":1,"level":"__proto__","service":"__proto__"}',
+          // Another, which `key in counts` or `counts[key] !== undefined` would take as already kept.
+          '{"constructor":1,"level":"constructor","service":"constructor"}',
+          // 250 more fields: 255 kept.
+          JSON.stringify(Object.fromEntries(f.map((key) => [key, 1]))),
+          // "b" is the 256th; "7", though Object.keys lists it first, and "c" aren't kept.
+          '{"b":1,"7":2,"c":3,"level":"x"}',
+          '{"7":1,"level":"y"}',
+        ].join('\n');
+        const engine = create();
+        await engine.open(fileOf('capped', text));
+        const run = await runToDone(engine);
+        // Computed keys, so ['__proto__'] is an own property here too.
+        const want: ParseStats = {
+          records: 6,
+          errors: 0,
+          blank: 0,
+          byLevel: { ['__proto__']: 1, constructor: 1, x: 1, y: 1 },
+          byService: { [k64]: 1, ['__proto__']: 1, constructor: 1 },
+          fields: {
+            level: 5,
+            service: 3,
+            [k64]: 1,
+            ['__proto__']: 1,
+            constructor: 1,
+            ...Object.fromEntries(f.map((key) => [key, 1])),
+            b: 1,
+          },
+          other: { byLevel: 1, byService: 0, fields: 4 },
+        };
+        expect(run.last.stats).toEqual(want);
+        for (const map of CAPPED)
+          for (const key of ['__proto__', 'constructor'])
+            expect(Object.hasOwn(run.last.stats[map], key), `${map} ${key}`).toBe(true);
+      });
+
+      it('measures keys in UTF-16 code units, after unescaping', async () => {
+        // 62 characters and a surrogate pair: 64 units, 63 code points, 66 UTF-8 bytes. Kept.
+        const pair = `${'x'.repeat(62)}🚀`;
+        // One unit more: 65 units but 64 code points. Never kept.
+        const over = `${pair}y`;
+        // 64 \u0061 escapes: 384 characters as written, 64 units once unescaped. Kept.
+        const escaped = '\\u0061'.repeat(STATS_MAX_KEY_LENGTH);
+        const a64 = 'a'.repeat(STATS_MAX_KEY_LENGTH);
+        const text = [
+          `{"${pair}":1,"${over}":1,"${escaped}":1,"level":"${pair}","service":"${escaped}"}`,
+          `{"level":"${over}","service":"${over}"}`,
+          `{"level":"${escaped}","service":"${pair}"}`,
+        ].join('\n');
+        const engine = create();
+        await engine.open(fileOf('lengths', text));
+        const run = await runToDone(engine);
+        expect(run.last.stats).toEqual({
+          records: 3,
+          errors: 0,
+          blank: 0,
+          byLevel: { [pair]: 1, [a64]: 1 },
+          byService: { [a64]: 1, [pair]: 1 },
+          fields: { [pair]: 1, [a64]: 1, level: 3, service: 3 },
+          other: { byLevel: 1, byService: 1, fields: 1 },
+        } satisfies ParseStats);
+      });
+
+      describe('past the memory cap', () => {
+        // 50 records of 17 or 18 bytes, about 900 in all, against a cap of 200.
+        const ids = Array.from({ length: 50 }, (_, i) => `{"id":"id-${i}"}`);
+        const many = fileOf('many', `${ids.join('\n')}\n`);
+        const count = { count: { fn: 'count' as const } };
+
+        it.each<[string, QueryPlan]>([
+          ['every record', {}],
+          ['a map', { map: ['id'] }],
+          ['a group per record', { groupBy: ['id'], aggregate: count }],
+        ])('drops the output of %s and says why, while the rest goes on', async (_, over) => {
+          const engine = withMemoryCap(200);
+          engine.query(over);
+          await engine.open(many);
+          const run = await runToDone(engine);
+          expect(run.last.stats.records).toBe(50);
+          expect(await engine.page({ of: 'output', from: 0, count: 10 })).toEqual({
+            of: 'output',
+            from: 0,
+            lines: [],
+            cut: [],
+            total: 0,
+            unavailable: 'over_memory_cap',
+          });
+          expect(await readAll(engine, 'input')).toEqual(ids);
+
+          // A plan whose output fits starts it again, with no reason given.
+          engine.query({ filter: [{ field: 'id', eq: 'id-7' }] });
+          await runToDone(engine);
+          const page = await engine.page({ of: 'output', from: 0, count: 10 });
+          expect(page).toEqual({
+            of: 'output',
+            from: 0,
+            lines: ['{"id":"id-7"}'],
+            cut: [],
+            total: 1,
+          });
+          expect(page).not.toHaveProperty('unavailable');
+        });
+
+        it('keeps a count with no groupBy, which is one line', async () => {
+          const engine = withMemoryCap(200);
+          engine.query({ aggregate: count });
+          await engine.open(many);
+          await runToDone(engine);
+          expect(await engine.page({ of: 'output', from: 0, count: 10 })).toEqual({
+            of: 'output',
+            from: 0,
+            lines: ['{"count":50}'],
+            cut: [],
+            total: 1,
+          });
+        });
+      });
+
       it('starts again on a second open', async () => {
         const engine = create();
         await engine.open(fileOf('tail', '{"a":1}\n{"a":2}'));
@@ -297,6 +492,7 @@ export function describeEngineConformance(name: string, create: () => Engine): v
             lastLines = step.progress.lines;
           });
           expect(run.last.stats).toEqual(want?.stats);
+          expectWithinCap(run.last.stats);
           expect(run.errors).toEqual(want?.errors);
           expect(run.last.progress).toMatchObject({
             bytes: want?.bytes,
@@ -314,6 +510,76 @@ export function describeEngineConformance(name: string, create: () => Engine): v
           expect(run.steps).toBeGreaterThan(1);
           expect(median(run.durations)).toBeLessThanOrEqual(MAX_SLICE_MS + 5);
           expect(Math.max(...run.durations)).toBeLessThan(250);
+        });
+
+        it('reports the input bytes its output is made from, again from the start for a new plan', async () => {
+          // For each line: where it ends in the file, and how many lines up
+          // to it match `errors`, so a step's output total can be checked
+          // against the records before its `outputBytes`.
+          const errorsPlan = plan('errors');
+          const ends: number[] = [];
+          const matched: number[] = [];
+          let start = 0;
+          let count = 0;
+          for (const text of lines) {
+            const end = bytes.indexOf(0x0a, start);
+            const at = end === -1 ? bytes.length : end + 1;
+            let value: unknown;
+            try {
+              value = JSON.parse(text);
+            } catch {
+              value = undefined;
+            }
+            if (isJsonObject(value) && matches(value, errorsPlan)) count += 1;
+            ends.push(at);
+            matched.push(count);
+            start = at;
+          }
+          /** Lines matching the plan that end at or before `offset`. */
+          const matchedBefore = (offset: number): number => {
+            let lo = -1;
+            let hi = ends.length - 1;
+            while (lo < hi) {
+              const mid = Math.ceil((lo + hi) / 2);
+              if ((ends[mid] ?? Infinity) <= offset) lo = mid;
+              else hi = mid - 1;
+            }
+            return lo < 0 ? 0 : (matched[lo] ?? 0);
+          };
+
+          const engine = create();
+          await engine.open(file());
+          const first = await runToDone(engine);
+          expect(first.last.progress.outputBytes).toBe(want?.bytes);
+
+          // A plan set after the parse: the output is made again from the start.
+          engine.query(errorsPlan);
+          let last = 0;
+          const run = await runToDone(engine, async (step) => {
+            const { outputBytes } = step.progress;
+            expect(outputBytes).toBeGreaterThanOrEqual(last);
+            expect(outputBytes).toBeLessThanOrEqual(step.progress.bytes);
+            last = outputBytes;
+            const { total } = await engine.page({ of: 'output', from: 0, count: 1 });
+            expect(total).toBe(matchedBefore(outputBytes));
+          });
+          expect(run.last.progress.outputBytes).toBe(want?.bytes);
+
+          // And during a parse, with the plan changed partway.
+          await engine.open(file());
+          engine.query(plan('all'));
+          await engine.parse({ sliceMs: 1 });
+          engine.query(errorsPlan);
+          last = 0;
+          await runToDone(engine, async (step) => {
+            const { outputBytes } = step.progress;
+            expect(outputBytes).toBeGreaterThanOrEqual(last);
+            expect(outputBytes).toBeLessThanOrEqual(step.progress.bytes);
+            last = outputBytes;
+            const { total } = await engine.page({ of: 'output', from: 0, count: 1 });
+            expect(total).toBe(matchedBefore(outputBytes));
+          });
+          expect(last).toBe(want?.bytes);
         });
 
         it('pages the input while it parses', async () => {
@@ -386,6 +652,13 @@ export function describeEngineConformance(name: string, create: () => Engine): v
           const { line } = checkpoint;
           expect(checkpoint.offset).toBeGreaterThan(0);
           expect(checkpoint.offset).toBeLessThan(want?.bytes ?? 0);
+          expectWithinCap(checkpoint.stats);
+          // A wide file crashes after every map is full, so the resume carries on past the cap.
+          if (fixture.wide)
+            for (const map of CAPPED) {
+              expect(Object.keys(checkpoint.stats[map]).length, map).toBe(STATS_MAX_KEYS);
+              expect(checkpoint.stats.other[map], map).toBeGreaterThan(0);
+            }
 
           // The restarted engine is a new one: nothing carries over but the
           // checkpoint, as when the isolate is restarted (decision 27).
