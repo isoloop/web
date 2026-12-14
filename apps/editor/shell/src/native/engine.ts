@@ -23,6 +23,7 @@ import {
   type EngineState,
   type PageAsk,
 } from 'editor-contracts/engine-port';
+import { CRASH_WHY } from '../crash-cause.ts';
 import { restartRule, type Restarts } from './restarts.ts';
 import { watched } from './store.ts';
 
@@ -128,8 +129,7 @@ export function mainThreadEngine(
   };
 }
 
-/** What the page says ended the worker when the crash control did. */
-export const CRASH_WHY = 'the crash control ended its worker';
+export { CRASH_WHY };
 
 export interface WorkerEngineOptions {
   /** The restart rule. Default: the kernel's ({@link restartRule}). */

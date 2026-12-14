@@ -27,6 +27,7 @@ import { modesFrom } from './mode.ts';
 import { watchParts } from './part-status.ts';
 import { startParts } from './parts.ts';
 import { basesFrom, entriesOf, type RemoteName } from './remotes.ts';
+import { watchCrashCause } from './crash-cause.ts';
 import { failureText, Shell, type Failures } from './Shell.tsx';
 import '../../../../shared/booted.ts';
 
@@ -44,6 +45,8 @@ const durability = watchDurability(kernel);
 const engineReady = watchEngineReady(kernel);
 // Before the parts are spawned, so no ready is missed: the controls wait for it.
 const partStatus = watchParts(kernel);
+// Before the parts are spawned too: says when the crash control caused a part's last crash.
+const crashCause = watchCrashCause(kernel);
 // One reader, for the crash control (decision 95). `@experimental`.
 const inspector = kernel.inspect();
 // With the engine on the main thread, the host answers `results.page`
@@ -60,9 +63,9 @@ if (opfs)
     console.warn('Files left by closed tabs were not removed:', e),
   );
 
-// E2E builds only (VITE_EDITOR_E2E=1, set by playwright.config.ts): the specs
-// open files and crash the engine through the kernel, until the page has its
-// own controls for both (tasks A6 and A7). Other builds drop this branch.
+// E2E builds only (VITE_EDITOR_E2E=1, set by playwright.config.ts): for the
+// specs that don't use the page's controls yet (task A7c3 removes it). Other
+// builds drop this branch.
 if (import.meta.env.VITE_EDITOR_E2E === '1')
   Object.assign(globalThis, { editorE2E: { kernel, topics: await import('editor-contracts') } });
 
@@ -136,7 +139,9 @@ function App() {
           where: 'isolate',
           block,
           crash: () => {
-            void inspector.kill(part).catch((e: unknown) => console.error(e));
+            void crashCause
+              .kill(part, () => inspector.kill(part))
+              .catch((e: unknown) => console.error(e));
           },
         };
       const handle = handles[part];
@@ -165,7 +170,11 @@ function App() {
         (part: RemoteName, e: unknown) => {
           console.error(e);
           // After a good start, the fourth crash within the kernel's rule (decision 97).
-          const message = failureText(part, partStatus.get()[part].started, e);
+          const message = failureText(
+            part,
+            partStatus.get()[part].started,
+            crashCause.why(part, e),
+          );
           setFailures((f) => ({ ...f, [part]: message }));
         },
         held,

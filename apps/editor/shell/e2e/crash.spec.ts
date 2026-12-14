@@ -191,10 +191,10 @@ for (const build of ['isoloop', 'native-workers'] as const) {
     }
     /* oxlint-enable eslint/no-await-in-loop */
     await crashEngine(page);
-    await expect(status(page).locator('[data-failure="engine"]')).toContainText(
-      'The engine stopped: ',
+    // The same reason in both builds: the crash control caused the last crash.
+    await expect(status(page).locator('[data-failure="engine"]')).toHaveText(
+      'The engine stopped: the crash control ended its worker',
     );
-    await expect(status(page).locator('[data-failure="engine"]')).not.toContainText("didn't start");
     await expect(control(page, 'engine', 'crash')).toBeDisabled();
     await expect(status(page).locator('[data-restarts]')).toHaveText('Engine restarts: 3');
   });
@@ -213,8 +213,7 @@ test('isoloop: a fourth crash in a row stops the editor, and the kernel’s Retr
   }
   /* oxlint-enable eslint/no-await-in-loop */
   const failure = status(page).locator('[data-failure="editor"]');
-  await expect(failure).toContainText('The editor stopped: ');
-  await expect(failure).not.toContainText("didn't start");
+  await expect(failure).toHaveText('The editor stopped: the crash control ended its worker');
   // The kernel's own fallback, in the surface: no app fallback replaces it.
   const retry = page.locator('[data-surface="editor"]').getByRole('button', { name: 'Retry' });
   await retry.click();
