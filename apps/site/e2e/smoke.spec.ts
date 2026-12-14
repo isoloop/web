@@ -64,6 +64,25 @@ for (const path of PAGES) {
   });
 }
 
+// The editor's three builds (M9), assembled into the site with their remotes
+// under /examples/editor/remotes/ (scripts/assemble-site.sh): each one loads
+// its remotes, its engine reports ready, and the console stays clean.
+for (const build of ['', 'native/', 'native-workers/']) {
+  test(`/examples/editor/${build} starts, with its engine ready and a clean console`, async ({
+    page,
+  }) => {
+    const problems = await watch(page);
+    const res = await page.goto(`/examples/editor/${build}`);
+    expect(res?.status()).toBe(200);
+    await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
+      'data-engine',
+      'ready',
+      { timeout: 30_000 },
+    );
+    expect(await problems()).toEqual([]);
+  });
+}
+
 // The landing's four charts (ui's PairedBars), at a phone's width and a wide
 // one, in both themes: accessible, and nothing wider than the screen.
 for (const [width, scheme] of [

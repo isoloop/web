@@ -298,6 +298,7 @@ This changes decisions 8 and 9. Where this section and those decisions disagree,
 The search test reads every deployed page, the other apps' included, but decision 11's paths didn't run it when those changed. This adds to decision 11's paths.
 
 - **The `site` job also runs** when `shared/`, or the processor's or a dashboard's HTML, Vite config or index-page script, changes.
+- **The `site` job also runs** when the editor shell's HTML or Vite config changes (`apps/editor/shell/`), since its three builds are assembled into the site.
 - **Other changes to those apps don't run it,** so a PR to a widget doesn't wait for the site's build.
 
 ### Amended: benchmarks and alternatives (2026-11-24)
