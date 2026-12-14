@@ -27,6 +27,14 @@ jobs:
       # The site's build fetches the pinned diagrams and guides and checks the
       # pin is on isoloop/isoloop's main (apps/site/build/library.ts).
       - run: pnpm --filter "./apps/dashboards/*" --filter ./apps/basic --filter ./apps/processor --filter ./apps/site build
+      # The editor, pointed at its remotes where the smoke test serves the
+      # assembled site (apps/site/playwright.config.ts), as deploy.yml points
+      # it at the Pages URL.
+      - name: Build the editor, pointed at its remotes on the assembled site
+        run: |
+          remotes=http://localhost:4799/examples/editor/remotes
+          VITE_EDITOR_REMOTE="$remotes/editor/" VITE_ENGINE_REMOTE="$remotes/engine/" \
+            pnpm --filter ./apps/editor/shell build
       # The pin must be a published version: on npm, built from the pin itself
       # (ADR 0006; apps/site/build/pin.ts).
       - run: pnpm --filter site check-pin
