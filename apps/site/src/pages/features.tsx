@@ -17,6 +17,7 @@ import type { Page, SiteData } from './types.ts';
 const PLANT_RESULTS = 'https://github.com/isoloop/web/tree/main/apps/dashboards/plant/comparison';
 const POOLS_GUIDE = '/docs/pools/';
 const HOSTING_GUIDE = '/docs/hosting/';
+const BUS_GUIDE = '/docs/bus/';
 const BALANCER_GUIDE = '/docs/balancer/';
 const PROCESSOR = '/examples/processor/';
 const AGENTS_GUIDE = '/docs/agents/';
@@ -125,6 +126,9 @@ function Features({ samples, features, examples, alternatives }: SiteData): VNod
           <figcaption id="bus-cap">{f.bus.caption}</figcaption>
         </figure>
         <Code>{samples.contracts}</Code>
+        <p>
+          <a href={BUS_GUIDE}>{f.bus.guide}</a>
+        </p>
       </>
     ),
     replay: (
