@@ -69,6 +69,8 @@ export type ShellProps = {
   restarts?: number;
   /** The size of the file open now, for the share parsed. */
   openSize?: number | undefined;
+  /** The id of the file open now, whose figures the metrics strip shows. */
+  openId?: string | undefined;
   /** Why the bus keeps its persistent topics in memory, listened to since the kernel was made. The native builds have no bus. */
   durability?: Durability;
   /** How the isolate editor reads `parse.stats` (`?read=`), when the editor is an isolate. */
@@ -94,6 +96,7 @@ export function Shell({
   controls,
   restarts = 0,
   openSize,
+  openId,
   durability = NO_DURABILITY,
   read,
 }: ShellProps) {
@@ -117,6 +120,7 @@ export function Shell({
       {controls}
       <Strip
         progress={progress}
+        openId={openId}
         openSize={openSize}
         read={read}
         engineStopped={failures.engine !== undefined}

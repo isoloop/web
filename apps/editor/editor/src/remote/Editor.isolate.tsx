@@ -35,7 +35,8 @@ import { blockOnRequest } from './block.ts';
 import { Editor } from './Editor.tsx';
 
 const useProgress = () => useWatch(parseProgress, { key: null });
-const STATS_READERS = {
+/** How the isolate editor reads `parse.stats`, by `?read=` (decision 99). Exported for its test. */
+export const STATS_READERS = {
   watch: () => useWatch(parseStats, { key: null }),
   topic: () => useTopic(parseStats, { from: 'earliest' }),
 } satisfies Record<StatsReader, () => unknown>;

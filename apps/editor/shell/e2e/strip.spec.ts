@@ -98,14 +98,19 @@ for (const build of ORDER) {
     test(`${name}: the ${BUILDS[other].name} link opens that build, with no parameters`, async ({
       page,
     }) => {
-      await page.goto(`${path}?editor=main&read=topic`);
+      // Started, as a user would find it: WebKit can drop a click made while the Isoloop page starts.
+      await open(page, `${path}?editor=main&read=topic`);
       const builds = page.getByRole('status').locator('[data-build]');
       await expect(builds).toHaveText('Build: IsoloopNativeNative + worker');
       await expect(builds.locator('[aria-current="page"]')).toHaveText(name);
       await expect(builds.getByRole('link')).toHaveText(
         ORDER.filter((b) => b !== build).map((b) => BUILDS[b].name),
       );
-      await builds.getByRole('link', { name: BUILDS[other].name, exact: true }).click();
+      const target = new URL(BUILDS[other].path, new URL('/', page.url()));
+      await Promise.all([
+        page.waitForURL(target.href),
+        builds.getByRole('link', { name: BUILDS[other].name, exact: true }).click(),
+      ]);
       await expect(page).toHaveTitle(tab(other));
       const url = new URL(page.url());
       expect(url.pathname).toBe(new URL(BUILDS[other].path, 'http://x/').pathname);
@@ -167,9 +172,19 @@ for (const read of ['watch', 'topic'] as const) {
 
     await pick(page, made(20_000));
     await expect(summary(page)).toHaveAttribute('data-records', '20000', { timeout: 30_000 });
+    // The text and the raw value agree, read together: another value can come meanwhile.
+    await expect
+      .poll(() =>
+        shown.evaluate(
+          (el) =>
+            el.textContent ===
+            `Stats updates shown: ${Number(el.getAttribute('data-stats-shown')).toLocaleString('en')}`,
+        ),
+      )
+      .toBe(true);
     const count = Number(await shown.getAttribute('data-stats-shown'));
     expect(count).toBeGreaterThan(0);
-    await expect(shown).toHaveText(`Stats updates shown: ${count.toLocaleString('en')}`);
+    // Published is read after the count, so it's never short of what the count saw.
     expect(count).toBeLessThanOrEqual(before + (await published(page)));
   });
 }
@@ -214,6 +229,77 @@ for (const build of ['isoloop', 'native-workers'] as const)
     await page.waitForTimeout(3_000);
     await expect(time.locator('dd')).toHaveText(shown);
     await expect(time).toHaveAttribute('data-value', value ?? '');
+
+    // Another file: the engine stays down, so it gets no progress, and the
+    // last file's figures go (the maintainer's ruling on A7c2's review).
+    await pick(page, made(5_000));
+    await expect(page.getByRole('region', { name: 'Files' })).toContainText('strip.ndjson');
+    for (const key of ['parse-time', 'parsed', 'parsed-again'] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one figure after another
+      await expect(figure(page, key).locator('dd')).toHaveText('—');
+      // oxlint-disable-next-line no-await-in-loop -- one figure after another
+      await expect(figure(page, key)).not.toHaveAttribute('data-value');
+    }
+  });
+
+/** Starts a log of the strip's parse figures, each time the strip changes. */
+async function recordStrip(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const log: string[][] = [];
+    Reflect.set(globalThis, 'stripLog', log);
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- runs in the page
+    const text = (key: string): string =>
+      document.querySelector(`.metrics-strip [data-metric="${key}"] dd`)?.textContent ?? '';
+    const el = document.querySelector('.metrics-strip');
+    if (!el) throw new Error('no strip');
+    new MutationObserver(() => log.push([text('parse-time'), text('parsed')])).observe(el, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
+  });
+}
+
+const stripLog = (page: Page): Promise<string[][]> =>
+  page.evaluate(() => {
+    const log: unknown = Reflect.get(globalThis, 'stripLog');
+    return Array.isArray(log)
+      ? log.map((row: unknown) => (Array.isArray(row) ? row.map(String) : []))
+      : [];
+  });
+
+for (const build of ['isoloop', 'native-workers'] as const)
+  test(`${BUILDS[build].name}: the parse figures stay through an engine restart`, async ({
+    page,
+  }) => {
+    test.setTimeout(150_000);
+    await open(page, BUILDS[build].path);
+    await pick(page, padded(300_000));
+    await expect(figure(page, 'parsed')).toHaveAttribute('data-value', /^[1-9]\d{5,}$/, {
+      timeout: 60_000,
+    });
+    await recordStrip(page);
+    await page.getByRole('group', { name: 'Engine' }).locator('button[name="crash"]').click();
+    await expect(page.getByRole('status').locator('[data-restarts]')).toHaveText(
+      'Engine restarts: 1',
+      { timeout: 30_000 },
+    );
+    // The restarted engine parses on to the end.
+    await expect
+      .poll(
+        async () =>
+          (await figure(page, 'parsed').getAttribute('data-value')) ===
+          (await figure(page, 'parsed').getAttribute('data-size')),
+        { timeout: 90_000 },
+      )
+      .toBe(true);
+    const log = await stripLog(page);
+    expect(log.length).toBeGreaterThan(0);
+    // The restarted engine's first record names no file: neither figure blanks for it.
+    expect(log.filter(([time, parsed]) => time === '—' || parsed === '—')).toEqual([]);
+    // And the parse time never goes back.
+    const times = log.map(([time]) => Number.parseFloat(time ?? ''));
+    expect(times.filter((t, i) => i > 0 && t < (times[i - 1] ?? 0))).toEqual([]);
   });
 
 test('Isoloop: the count starts again for another file', async ({ page }) => {

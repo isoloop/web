@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { inLastSecond, longestGap, median } from './measure.ts';
-import { clockMs, fileProgress, haltClock, nextClock, type ClockProgress } from './parse-clock.ts';
+import {
+  clockMs,
+  fileFigures,
+  fileProgress,
+  haltClock,
+  nextClock,
+  type ClockProgress,
+} from './parse-clock.ts';
 import { NONE, STRIP_TEXT } from './strip-text.ts';
 
 const KIB = 1024;
@@ -102,12 +109,20 @@ describe('the parse clock', () => {
     clock = nextClock(clock, at('a', 20), 2_000);
     clock = haltClock(clock);
     expect(clockMs(clock, 60_000)).toBe(1_000);
-    // A record for the same file while the engine is stopped keeps it held.
-    clock = nextClock(clock, at('a', 30), 70_000, true);
+    // A later record for the same file keeps it held.
+    clock = nextClock(clock, at('a', 30), 70_000);
     expect(clockMs(clock, 90_000)).toBe(1_000);
-    // Another file starts it again, from 0.
-    clock = nextClock(clock, at('b', 0), 100_000, true);
+  });
+
+  it('runs a new file’s clock after a stop, from its first record on', () => {
+    let clock = haltClock(nextClock(undefined, at('a', 10), 0));
+    clock = nextClock(clock, at('b', 0), 100_000);
     expect(clockMs(clock, 100_500)).toBe(500);
+    // Its second record doesn't freeze it.
+    clock = nextClock(clock, at('b', 20), 101_000);
+    expect(clockMs(clock, 102_000)).toBe(2_000);
+    clock = nextClock(clock, at('b', 100), 103_000);
+    expect(clockMs(clock, 109_000)).toBe(3_000);
   });
 
   it('keeps an ended parse’s time when the engine stops after', () => {
@@ -115,12 +130,6 @@ describe('the parse clock', () => {
     clock = nextClock(clock, at('a', 100), 3_000);
     expect(clockMs(haltClock(clock), 9_000)).toBe(3_000);
     expect(haltClock(undefined)).toBeUndefined();
-  });
-
-  it('runs on when the engine is up, the same file’s records moving it', () => {
-    let clock = haltClock(nextClock(undefined, at('a', 10), 0));
-    clock = nextClock(clock, at('a', 20), 5_000);
-    expect(clockMs(clock, 6_000)).toBe(6_000);
   });
 
   it('stops at once for a file whose first record is its end', () => {
@@ -157,5 +166,65 @@ describe('the progress "Parsed" reads', () => {
     expect(fileProgress(a, at(undefined, 0))).toBe(a);
     const b = at('b', 5);
     expect(fileProgress(a, b)).toBe(b);
+  });
+});
+
+/** A progress record for a 100-byte file, with the bytes parsed again. */
+const progress = (id: string | undefined, bytes: number, reparsedBytes = 0) => ({
+  ...at(id, bytes),
+  reparsedBytes,
+});
+
+describe('the parse figures the strip shows', () => {
+  it('are the open file’s', () => {
+    const clock = nextClock(undefined, at('a', 40), 1_000);
+    expect(
+      fileFigures({
+        progress: progress('a', 40, 7),
+        clock,
+        openId: 'a',
+        openSize: 100,
+        now: 1_500,
+      }),
+    ).toEqual({ parseMs: 500, bytes: 40, size: 100, reparsed: 7 });
+  });
+
+  it('are a dash for a file opened since the last progress, as after the engine stopped', () => {
+    const clock = haltClock(nextClock(undefined, at('a', 40), 1_000));
+    expect(
+      fileFigures({ progress: progress('a', 40, 7), clock, openId: 'b', openSize: 9, now: 5_000 }),
+    ).toEqual({ parseMs: undefined, bytes: undefined, size: undefined, reparsed: undefined });
+  });
+
+  it('follow the progress before the page says which file is open', () => {
+    const clock = nextClock(undefined, at('a', 40), 1_000);
+    expect(
+      fileFigures({
+        progress: progress('a', 40),
+        clock,
+        openId: undefined,
+        openSize: undefined,
+        now: 2_000,
+      }),
+    ).toEqual({ parseMs: 1_000, bytes: 40, size: 100, reparsed: 0 });
+  });
+
+  it('are a dash before any file', () => {
+    expect(
+      fileFigures({
+        progress: progress(undefined, 0),
+        clock: undefined,
+        openId: undefined,
+        openSize: undefined,
+        now: 0,
+      }),
+    ).toEqual({ parseMs: undefined, bytes: undefined, size: undefined, reparsed: undefined });
+  });
+
+  it('take the open file’s size where the progress has none', () => {
+    const p = { id: 'a', bytes: 5, reparsedBytes: 0 };
+    expect(
+      fileFigures({ progress: p, clock: undefined, openId: 'a', openSize: 50, now: 0 }).size,
+    ).toBe(50);
   });
 });

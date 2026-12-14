@@ -8,7 +8,7 @@ import type { Progress } from 'editor-contracts';
 import type { StatsReader } from 'editor-contracts/values';
 import { useEffect, useRef, useState } from 'react';
 import { mainThread, type MainThread } from './measure.ts';
-import { clockMs, fileProgress, haltClock, nextClock, type ParseClock } from './parse-clock.ts';
+import { fileFigures, fileProgress, haltClock, nextClock, type ParseClock } from './parse-clock.ts';
 import { STRIP_TEXT } from './strip-text.ts';
 
 /** How often the strip reads its figures again. */
@@ -17,6 +17,8 @@ const EVERY_MS = 500;
 export type StripProps = {
   /** The engine's newest progress. */
   progress: Progress | undefined;
+  /** The id of the file open now: the figures are this file's, "—" until its progress comes. */
+  openId?: string | undefined;
   /** The open file's size, where the progress doesn't carry it. */
   openSize?: number | undefined;
   /** How the isolate editor reads `parse.stats`, when the editor is an isolate. */
@@ -35,7 +37,13 @@ type Figure = {
   size?: number | undefined;
 };
 
-export function Strip({ progress: newest, openSize, read, engineStopped = false }: StripProps) {
+export function Strip({
+  progress: newest,
+  openId,
+  openSize,
+  read,
+  engineStopped = false,
+}: StripProps) {
   const [now, setNow] = useState<{ at: number; main: MainThread }>(() => ({
     at: performance.now(),
     main: mainThread()(),
@@ -49,10 +57,8 @@ export function Strip({ progress: newest, openSize, read, engineStopped = false 
   // sets no state, so a record costs the page no render of its own; the
   // strip shows the clock from its next render.
   const clock = useRef<ParseClock>(undefined);
-  const stopped = useRef(engineStopped);
-  stopped.current = engineStopped;
   useEffect(() => {
-    clock.current = nextClock(clock.current, newest, performance.now(), stopped.current);
+    clock.current = nextClock(clock.current, newest, performance.now());
   }, [newest]);
   // After the progress effect, so a record and the stop in one render hold at that record.
   useEffect(() => {
@@ -61,11 +67,14 @@ export function Strip({ progress: newest, openSize, read, engineStopped = false 
   // The newest record that names a file, so a restarted engine's first record doesn't blank the figures.
   const withFile = useRef<Progress>(undefined);
   withFile.current = fileProgress(withFile.current, newest);
-  const progress = withFile.current;
   const { main, at } = now;
-  const parseMs = clockMs(clock.current, Math.max(at, clock.current?.last ?? at));
-  const open = progress?.id !== undefined;
-  const size = open ? (progress.size ?? openSize) : undefined;
+  const parse = fileFigures({
+    progress: withFile.current,
+    clock: clock.current,
+    openId,
+    openSize,
+    now: at,
+  });
   const figures: Figure[] = [
     {
       key: 'fps',
@@ -91,21 +100,21 @@ export function Strip({ progress: newest, openSize, read, engineStopped = false 
       key: 'parse-time',
       label: STRIP_TEXT.parseTime.label,
       title: STRIP_TEXT.parseTime.title,
-      value: STRIP_TEXT.parseTime.value(parseMs),
-      raw: parseMs,
+      value: STRIP_TEXT.parseTime.value(parse.parseMs),
+      raw: parse.parseMs,
     },
     {
       key: 'parsed',
       label: STRIP_TEXT.parsed.label,
-      value: STRIP_TEXT.parsed.value(open ? progress.bytes : undefined, size),
-      raw: open ? progress.bytes : undefined,
-      size,
+      value: STRIP_TEXT.parsed.value(parse.bytes, parse.size),
+      raw: parse.bytes,
+      size: parse.size,
     },
     {
       key: 'parsed-again',
       label: STRIP_TEXT.parsedAgain.label,
-      value: STRIP_TEXT.parsedAgain.value(open ? progress.reparsedBytes : undefined),
-      raw: open ? progress.reparsedBytes : undefined,
+      value: STRIP_TEXT.parsedAgain.value(parse.reparsed),
+      raw: parse.reparsed,
     },
   ];
   return (

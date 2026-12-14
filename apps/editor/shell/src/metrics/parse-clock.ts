@@ -25,7 +25,7 @@ export type ParseClock = {
   readonly ended: boolean;
   /** The last record said the parse is blocked: the clock waits for the next. */
   readonly blocked: boolean;
-  /** The engine stopped for good after the last record: the clock holds until a record comes. */
+  /** The engine stopped for good after the last record: the clock holds for this file. */
   readonly halted: boolean;
 };
 
@@ -34,32 +34,30 @@ const done = (p: ClockProgress): boolean =>
   p.size !== undefined && p.bytes >= p.size && p.blocked === undefined;
 
 /**
- * The clock after the page hears `progress` at `now`. With the engine
- * `stopped` for good, a record for the same file keeps the clock held; only
- * another file's starts it.
+ * The clock after the page hears `progress` at `now`. A clock the engine's
+ * stop held stays held for its file (the engine stays down until a reload);
+ * another file's record starts a new one, which runs.
  */
 export function nextClock(
   clock: ParseClock | undefined,
   progress: ClockProgress | undefined,
   now: number,
-  stopped = false,
 ): ParseClock | undefined {
   if (progress?.id === undefined) return clock;
   const ended = done(progress);
   const blocked = progress.blocked !== undefined;
   if (clock?.file !== progress.id)
     return { file: progress.id, start: now, last: now, ended, blocked, halted: false };
-  // An ended parse keeps its time: later records for the file (a query's output) don't move it.
-  if (clock.ended) return clock;
-  if (stopped) return haltClock(clock);
-  return { ...clock, last: now, ended, blocked, halted: false };
+  // An ended parse keeps its time, and a held one its figure: later records for the file don't move them.
+  if (clock.ended || clock.halted) return clock;
+  return { ...clock, last: now, ended, blocked };
 }
 
 /**
  * The clock once the page says the engine stopped for good, as it does after
  * the fourth crash in a row: it holds at the last record it heard, as at a
- * record that says the parse failed. Only another file's record moves it
- * again.
+ * record that says the parse failed. Only another file's record starts a
+ * clock again.
  */
 export const haltClock = (clock: ParseClock | undefined): ParseClock | undefined =>
   clock && !clock.ended && !clock.halted ? { ...clock, halted: true } : clock;
@@ -78,3 +76,41 @@ export const fileProgress = <P extends { id?: string | undefined }>(
   last: P | undefined,
   progress: P | undefined,
 ): P | undefined => (progress?.id !== undefined ? progress : last);
+
+/** What the strip shows from the parse, each `undefined` for "—". */
+export type FileFigures = {
+  parseMs: number | undefined;
+  bytes: number | undefined;
+  size: number | undefined;
+  reparsed: number | undefined;
+};
+
+/**
+ * The parse's figures for the file open now. Progress and a clock for
+ * another file give "—": after the engine stopped for good, a file opened
+ * since gets no progress record, and the last file's figures aren't its.
+ * Before the page has said which file is open, the progress's file counts.
+ */
+export function fileFigures({
+  progress,
+  clock,
+  openId,
+  openSize,
+  now,
+}: {
+  progress: (ClockProgress & { reparsedBytes: number }) | undefined;
+  clock: ParseClock | undefined;
+  openId: string | undefined;
+  openSize: number | undefined;
+  now: number;
+}): FileFigures {
+  const file = openId ?? progress?.id;
+  const p = file !== undefined && progress?.id === file ? progress : undefined;
+  const c = file !== undefined && clock?.file === file ? clock : undefined;
+  return {
+    parseMs: clockMs(c, Math.max(now, c?.last ?? now)),
+    bytes: p?.bytes,
+    size: p ? (p.size ?? openSize) : undefined,
+    reparsed: p?.reparsedBytes,
+  };
+}

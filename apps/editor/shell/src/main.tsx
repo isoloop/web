@@ -196,6 +196,7 @@ function App() {
       controls={<Controls parts={controls} />}
       restarts={modes.engine === 'isolate' ? states.engine.restarts : 0}
       openSize={current?.size}
+      openId={current?.id}
       durability={durability}
       read={read}
       files={
