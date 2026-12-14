@@ -54,6 +54,10 @@
   margin: 0;
   font-variant-numeric: tabular-nums;
 }
+.build-links {
+  display: inline-flex;
+  gap: var(--ui-space-3);
+}
 .status-bar [aria-current='page'] {
   color: var(--ui-text);
 }

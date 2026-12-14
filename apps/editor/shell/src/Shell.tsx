@@ -5,7 +5,7 @@
 // the other two as links (decisions 96 and 99).
 import type { Progress } from 'editor-contracts';
 import type { StatsReader } from 'editor-contracts/values';
-import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Degraded, Durability } from './durability.ts';
 import { Strip } from './metrics/Strip.tsx';
 import { MF_CHANNEL } from './mf-channel.ts';
@@ -120,16 +120,19 @@ export function Shell({
       <footer className="status-bar" role="status">
         <span data-build={build}>
           Build:{' '}
-          {BUILDS.map((b, i) => (
-            <Fragment key={b}>
-              {i > 0 && ' '}
-              {b === build ? (
-                <span aria-current="page">{BUILD_NAMES[b]}</span>
+          <span className="build-links">
+            {BUILDS.map((b) =>
+              b === build ? (
+                <span key={b} aria-current="page">
+                  {BUILD_NAMES[b]}
+                </span>
               ) : (
-                <a href={buildHref(build, b)}>{BUILD_NAMES[b]}</a>
-              )}
-            </Fragment>
-          ))}
+                <a key={b} href={buildHref(build, b)}>
+                  {BUILD_NAMES[b]}
+                </a>
+              ),
+            )}
+          </span>
         </span>
         <span data-mode="editor">Editor: {WHERE[where.editor]}</span>
         <span data-mode="engine">Engine: {WHERE[where.engine]}</span>

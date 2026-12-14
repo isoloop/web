@@ -90,7 +90,7 @@ Under the controls, the same code on the main thread in every build (decision 94
 
 - **Frame rate**, the frames in the last second, and the **longest frame gap** between two frames in the last 10 s, from `requestAnimationFrame`.
 - **Input latency**, the median time from a `pointerdown`, `keydown` or `input` event to the frame after it, over the last 10 s.
-- **Parse time**, on the page's clock: from the first progress record the page hears for a file to the one that says the parse reached the file's end. It runs while the parse does, waits at a record that says the parse is blocked, and starts again for another file.
+- **Parse time**, on the page's clock: from the first progress record the page hears for a file to the one that says the parse reached the file's end. It runs while the parse does, holds its figure at a record that says the parse is blocked, counts that time once the parse runs on, and starts again for another file.
 - **Parsed**, the bytes parsed of the file's size, and **Parsed again**, the bytes parsed a second time after an engine restart, from the progress record (`parse.progress` in the Isoloop build, the page's store in the native ones).
 
 Whole numbers for fps and ms; one decimal for seconds and MiB; whole KiB, rounded up, under 1 MiB, as the file list shows sizes ([`src/metrics/strip-text.ts`](src/metrics/strip-text.ts)). Each figure carries its raw value on `data-value` (ms, bytes, frames), and "Parsed" its file size on `data-size`, for the specs and the bench runner. With the editor in an isolate, the strip also says which hook reads `parse.stats`. It holds no Isoloop code, so the native builds carry it too.

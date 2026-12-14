@@ -4,8 +4,11 @@
 // page's parameters. In the Isoloop build the isolate editor reads
 // `parse.stats` with `useWatch`, or with `useTopic` for `?read=topic`, and its
 // summary counts the values its reader handed it: above 0, and no more than
-// the records the engine published (read through the E2E hook, which A7c3
-// replaces). Files go through the page's file input.
+// the records the engine published. That upper bound is read through the E2E
+// hook: nothing on the built page counts published records, so A7c3, which
+// removes the hook, drops this bound with it, and the count's unit tests
+// (editor/src/panels/shown.test.ts) stay. Files go through the page's file
+// input.
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 
@@ -97,7 +100,7 @@ for (const build of ORDER) {
     }) => {
       await page.goto(`${path}?editor=main&read=topic`);
       const builds = page.getByRole('status').locator('[data-build]');
-      await expect(builds).toHaveText('Build: Isoloop Native Native + worker');
+      await expect(builds).toHaveText('Build: IsoloopNativeNative + worker');
       await expect(builds.locator('[aria-current="page"]')).toHaveText(name);
       await expect(builds.getByRole('link')).toHaveText(
         ORDER.filter((b) => b !== build).map((b) => BUILDS[b].name),
@@ -113,7 +116,11 @@ for (const build of ORDER) {
     });
 }
 
-/** Counts the `parse.stats` records on the bus from `earliest`, as the editor's readers start (E2E hook; A7c3 replaces it). */
+/**
+ * Counts the `parse.stats` records on the bus from `earliest`, as the
+ * editor's readers start, through the E2E hook. A7c3 removes the hook and
+ * this bound with it; the count's unit tests stay.
+ */
 async function countPublished(page: Page): Promise<void> {
   await page.evaluate(() => {
     type Kernel = {
