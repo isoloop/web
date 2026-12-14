@@ -21,7 +21,7 @@ export const SUMMARY_TEXT = {
   shown: (n: number) => `Stats updates shown: ${n.toLocaleString('en')}`,
   other: 'Other',
   otherNote:
-    "Each list keeps the first 256 distinct names in the file, and no name longer than 64 characters. Other counts every use of a name that isn't kept.",
+    'Each list keeps the first 256 distinct names in the file, and no name longer than 64 characters. Other counts every use of a name that isn’t kept.',
 } as const;
 
 const MAPS = ['byLevel', 'byService', 'fields'] as const;

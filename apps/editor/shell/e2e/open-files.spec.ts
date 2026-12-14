@@ -107,7 +107,7 @@ test('answers at once when the browser refuses the name to keep a file under', a
   const asked = Date.now();
   await files(page).getByRole('button', { name: 'Keep for later' }).click();
   await expect(files(page).locator('[data-message]')).toHaveText(
-    "The file couldn't be kept. If its name is very long or has unusual characters, rename it and try again.",
+    'The file couldn’t be kept. If its name is very long or has unusual characters, rename it and try again.',
     { timeout: 10_000 },
   );
   expect(Date.now() - asked).toBeLessThan(10_000);

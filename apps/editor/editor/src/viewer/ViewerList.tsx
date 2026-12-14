@@ -111,7 +111,7 @@ export function ViewerList(props: ViewerListProps) {
         <h3>{title}</h3>
         <span data-lines>{status}</span>
         {pages.unanswered && (
-          <span data-unanswered>The engine isn't answering; lines will show when it does.</span>
+          <span data-unanswered>The engine isn’t answering; lines will show when it does.</span>
         )}
       </div>
       {props.notice}

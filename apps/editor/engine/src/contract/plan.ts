@@ -67,25 +67,25 @@ const isScalar = (value: unknown): value is Scalar =>
 export function checkPlan(plan: QueryPlan): string[] {
   const problems: string[] = [];
   for (const condition of plan.filter ?? []) {
-    if (!isPath(condition.field)) problems.push(`filter: "${condition.field}" isn't a field path`);
+    if (!isPath(condition.field)) problems.push(`filter: "${condition.field}" isn’t a field path`);
     if (!isScalar(condition.eq))
-      problems.push(`filter: ${condition.field} compares with something that isn't a scalar`);
+      problems.push(`filter: ${condition.field} compares with something that isn’t a scalar`);
     // A plan travels as JSON, where Infinity and NaN would turn into null.
     else if (typeof condition.eq === 'number' && !Number.isFinite(condition.eq))
-      problems.push(`filter: ${condition.field} compares with a number JSON can't carry`);
+      problems.push(`filter: ${condition.field} compares with a number JSON can’t carry`);
   }
   if (plan.map) {
     if (plan.map.length === 0) problems.push('map: no fields');
     for (const path of plan.map)
-      if (!isPath(path)) problems.push(`map: "${path}" isn't a field path`);
+      if (!isPath(path)) problems.push(`map: "${path}" isn’t a field path`);
     if (new Set(plan.map).size !== plan.map.length) problems.push('map: a field is picked twice');
   }
-  if (plan.map && plan.aggregate) problems.push("map and aggregate don't go together");
+  if (plan.map && plan.aggregate) problems.push('map and aggregate don’t go together');
   if (plan.groupBy && !plan.aggregate) problems.push('groupBy needs an aggregate');
   if (plan.groupBy) {
     if (plan.groupBy.length === 0) problems.push('groupBy: no fields');
     for (const path of plan.groupBy)
-      if (!isPath(path)) problems.push(`groupBy: "${path}" isn't a field path`);
+      if (!isPath(path)) problems.push(`groupBy: "${path}" isn’t a field path`);
     if (new Set(plan.groupBy).size !== plan.groupBy.length)
       problems.push('groupBy: a field is named twice');
   }
@@ -93,7 +93,7 @@ export function checkPlan(plan: QueryPlan): string[] {
     const names = Object.keys(plan.aggregate);
     if (names.length === 0) problems.push('aggregate: none given');
     for (const name of names) {
-      if (plan.aggregate[name]?.fn !== 'count') problems.push(`aggregate: ${name} isn't a count`);
+      if (plan.aggregate[name]?.fn !== 'count') problems.push(`aggregate: ${name} isn’t a count`);
       if (plan.groupBy?.includes(name)) problems.push(`aggregate: ${name} is also a groupBy field`);
     }
   }
