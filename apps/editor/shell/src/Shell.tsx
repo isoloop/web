@@ -150,5 +150,5 @@ function useMfMessages(): string[] {
  */
 export function failureText(part: RemoteName, started: boolean, e: unknown): string {
   const why = e instanceof Error ? e.message : String(e);
-  return started ? `The ${part} stopped: ${why}` : `The ${part} didn't start: ${why}`;
+  return started ? `The ${part} stopped: ${why}` : `The ${part} didn’t start: ${why}`;
 }

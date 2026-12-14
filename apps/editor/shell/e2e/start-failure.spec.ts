@@ -67,7 +67,7 @@ for (const part of PARTS)
         const failures = page.getByRole('status').locator('[data-failure]');
         const failure = page.getByRole('status').locator(`[data-failure="${part}"]`);
         // As an isolate: a crash, three restarts with backoff (about 1.75 s), then `failed`.
-        await expect(failure).toHaveText(new RegExp(`^The ${part} didn't start: \\S`), {
+        await expect(failure).toHaveText(new RegExp(`^The ${part} didn’t start: \\S`), {
           timeout: 30_000,
         });
         await expect(failure).toHaveText(SAYS[mode][fault]);
@@ -85,7 +85,7 @@ for (const part of PARTS)
             'data-engine',
             'ready',
           );
-        await expect(failure).toHaveText(new RegExp(`^The ${part} didn't start: `));
+        await expect(failure).toHaveText(new RegExp(`^The ${part} didn’t start: `));
         await expect(failures).toHaveCount(1);
       });
     }
@@ -104,7 +104,7 @@ for (const mode of MODES)
     await Promise.all(
       PARTS.map((part) =>
         expect(status.locator(`[data-failure="${part}"]`)).toHaveText(
-          new RegExp(`^The ${part} didn't start: .*${SAYS[mode].unreachable.source}`),
+          new RegExp(`^The ${part} didn’t start: .*${SAYS[mode].unreachable.source}`),
           { timeout: 30_000 },
         ),
       ),

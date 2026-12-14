@@ -32,7 +32,7 @@ describe('the status bar', () => {
 describe('a part that is down', () => {
   it('didn’t start, or stopped after it had', () => {
     expect(failureText('engine', false, new Error('no remote'))).toBe(
-      "The engine didn't start: no remote",
+      'The engine didn’t start: no remote',
     );
     expect(failureText('editor', true, new Error('killed'))).toBe('The editor stopped: killed');
   });
