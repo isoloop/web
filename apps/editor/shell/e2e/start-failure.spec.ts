@@ -56,7 +56,7 @@ async function breakRemote(
 for (const part of PARTS)
   for (const mode of MODES)
     for (const [fault, what] of FAULTS) {
-      test(`the ${part} on the ${mode === 'main' ? 'main thread' : 'isolate'}, with ${what}, shows why it didn't start`, async ({
+      test(`the ${part} on the ${mode === 'main' ? 'main thread' : 'isolate'}, with ${what}, shows why it didn’t start`, async ({
         context,
         page,
       }) => {

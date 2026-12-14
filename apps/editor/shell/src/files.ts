@@ -57,7 +57,7 @@ export interface FilesOptions {
 }
 
 /** What the page says when the engine never answered a keep. */
-export const NO_ANSWER = "The engine didn't answer, so the file wasn't kept. Try again.";
+export const NO_ANSWER = 'The engine didn’t answer, so the file wasn’t kept. Try again.';
 
 /** Whether `e` is a `BusError` with one of `codes`. */
 const busCode = (e: unknown, codes: readonly string[]): boolean =>
