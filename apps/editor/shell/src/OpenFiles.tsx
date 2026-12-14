@@ -50,7 +50,7 @@ const REFUSED: Readonly<Record<Extract<KeepReply, { refused: string }>['refused'
   no_opfs: 'The engine has no storage to keep it in.',
   not_open: 'That file is no longer open, so it wasn’t kept.',
   failed:
-    "The file couldn't be kept. If its name is very long or has unusual characters, rename it and try again.",
+    'The file couldn’t be kept. If its name is very long or has unusual characters, rename it and try again.',
 };
 
 /** What the page says for each `file.keep` answer. */
@@ -102,7 +102,7 @@ export async function generateLogs(
     // its open's lock is free, once the killed worker lets go of it. The
     // page says what failed meanwhile.
     if (root) void sweepParts(root, locks, retry).catch(() => {});
-    throw new Error(`The generator didn't finish: ${why(e)}`, { cause: e });
+    throw new Error(`The generator didn’t finish: ${why(e)}`, { cause: e });
   }
   return undefined;
 }
@@ -193,7 +193,7 @@ export function OpenFiles({
             hidden
           />
         </label>
-        <span>or drop one here. It's read where it is and never leaves the device.</span>
+        <span>or drop one here. It’s read where it is and never leaves the device.</span>
       </div>
       {canGenerate ? (
         <div className="open-files-row">
@@ -230,7 +230,7 @@ export function OpenFiles({
             Generate logs
           </button>
           {!root && (
-            <span>Without storage for the page, files over 60 MiB can't be generated.</span>
+            <span>Without storage for the page, files over 60 MiB can’t be generated.</span>
           )}
         </div>
       ) : (

@@ -119,7 +119,7 @@ export function parseQuery(text: string): QueryNode {
     const path: Name = { text: written, start, end: i };
     if (written === '') return here('expected a field name');
     if (text[i] !== '=') {
-      return fail(start, i, `"${written}" isn't a filter: write field=value`);
+      return fail(start, i, `"${written}" isn’t a filter: write field=value`);
     }
     i += 1;
     const valueStart = i;
@@ -136,7 +136,7 @@ export function parseQuery(text: string): QueryNode {
         }
       })();
       if (typeof value !== 'string')
-        return fail(valueStart, j + 1, "this string isn't valid JSON: check its escapes");
+        return fail(valueStart, j + 1, 'this string isn’t valid JSON: check its escapes');
       i = j + 1;
       if (!(i >= text.length || isSpace(text[i]) || text[i] === '|'))
         return here('expected a space or | after the string');

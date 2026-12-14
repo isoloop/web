@@ -22,7 +22,7 @@ export const COUNT_NAME = 'count';
 function checkNames(names: readonly Name[], what: string): string[] {
   const seen = new Set<string>();
   for (const name of names) {
-    if (!isPath(name.text)) fail(name.start, name.end, `"${name.text}" isn't a field path`);
+    if (!isPath(name.text)) fail(name.start, name.end, `"${name.text}" isn’t a field path`);
     if (seen.has(name.text)) fail(name.start, name.end, `${name.text} is already in ${what}`);
     seen.add(name.text);
   }
@@ -35,7 +35,7 @@ export function compileNode(node: QueryNode): QueryPlan {
   if (node.filters.length > 0) {
     plan.filter = node.filters.map((f) => {
       if (!isPath(f.path.text))
-        return fail(f.path.start, f.path.end, `"${f.path.text}" isn't a field path`);
+        return fail(f.path.start, f.path.end, `"${f.path.text}" isn’t a field path`);
       return { field: f.path.text, eq: f.value };
     });
   }

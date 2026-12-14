@@ -45,7 +45,7 @@ function boot(
       typeof mod === 'object' && mod !== null ? Reflect.get(mod, name) : undefined;
     if (typeof fn !== 'function') throw new Error(`the engine remote has no ${name} on ./Engine`);
     const takes: unknown = Reflect.apply(fn, undefined, [post]);
-    if (typeof takes !== 'function') throw new Error(`the engine remote's ${name} gave no handler`);
+    if (typeof takes !== 'function') throw new Error(`the engine remote’s ${name} gave no handler`);
     return (call) => {
       Reflect.apply(takes, undefined, [call]);
     };

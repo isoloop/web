@@ -11,7 +11,7 @@ describe('keptText', () => {
     expect(keptText({ refused: 'no_opfs' })).toMatch(/no storage/);
     expect(keptText({ refused: 'not_open' })).toMatch(/no longer open/);
     expect(keptText({ refused: 'failed' })).toBe(
-      "The file couldn't be kept. If its name is very long or has unusual characters, rename it and try again.",
+      'The file couldn’t be kept. If its name is very long or has unusual characters, rename it and try again.',
     );
   });
 });
@@ -53,7 +53,7 @@ describe('generateLogs', () => {
     };
     await expect(
       generateLogs({ files: failing, root: dir, locks: freeLocks }, 1, 1),
-    ).rejects.toThrow("The generator didn't finish: isolate generator-1 failed");
+    ).rejects.toThrow('The generator didn’t finish: isolate generator-1 failed');
     await vi.waitFor(() => expect([...files]).toEqual([]), { timeout: 2_000 });
   });
 
@@ -81,7 +81,7 @@ describe('generateLogs', () => {
     };
     await expect(
       generateLogs({ files: failing, root: dir, locks }, 1, 1, { tries: 5, retryMs: 50 }),
-    ).rejects.toThrow("The generator didn't finish");
+    ).rejects.toThrow('The generator didn’t finish');
     // The sweep tries for 200 ms, so it is still going once it has begun.
     await vi.waitFor(() => expect(sweeping).not.toBe('not yet'), { interval: 5 });
     expect(sweeping).toBe('started');

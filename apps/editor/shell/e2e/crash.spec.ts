@@ -250,7 +250,7 @@ for (const build of ['native', 'native-workers'] as const) {
     await page.context().route(`${LOCAL_BASES.engine}remoteEntry.js`, (route) => route.abort());
     await page.goto(PATHS[build]);
     const failure = status(page).locator('[data-failure="engine"]');
-    await expect(failure).toHaveText(/^The engine didn't start: \S/, { timeout: 30_000 });
+    await expect(failure).toHaveText(/^The engine didn’t start: \S/, { timeout: 30_000 });
     await expect(status(page).locator('[data-engine]')).toHaveCount(0);
     // Restarts count engines that started again, as in the Isoloop build: none here.
     await expect(status(page).locator('[data-restarts]')).toHaveCount(0);
