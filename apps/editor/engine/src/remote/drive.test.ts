@@ -234,6 +234,20 @@ describe('the parse loop with no bus', () => {
     error.mockRestore();
   });
 
+  it('reads as halted in a microtask queued right after a crash', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { driver } = drive();
+    let seen: boolean | undefined;
+    driver.crash();
+    queueMicrotask(() => {
+      seen = driver.halted;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(seen).toBe(true);
+    await driver.stop();
+    error.mockRestore();
+  });
+
   it('stops with `failed` on a crash with no file open', async () => {
     const { driver, blocked } = drive();
     driver.crash();

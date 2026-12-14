@@ -1,5 +1,5 @@
 // Why a part stopped, when the crash control caused its last crash (decision
-// 97). The Isoloop build's status bar says the same as native + worker's:
+// 98). The Isoloop build's status bar says the same as native + worker's:
 // "the crash control ended its worker", not the kernel's message. The page
 // remembers that it called `kill` for a part, and the `isolate:crash` that
 // follows is then the control's; any other crash clears it. Its one import
