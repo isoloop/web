@@ -4,8 +4,9 @@ name: Deploy
 # site-v* tag is reachable (before that a placeholder), basic at
 # <pages url>/examples/basic/ (website plan task 4b), and the dashboards at <pages url>/examples/dashboards/markets/ (M3b task 19; the old
 # <pages url>/examples/markets/ paths redirect there) and
-# <pages url>/examples/dashboards/plant/ (M3d) and the processor at
-# <pages url>/examples/processor/ (M3h), then each one's smoke test
+# <pages url>/examples/dashboards/plant/ (M3d), the processor at
+# <pages url>/examples/processor/ (M3h) and the large-file editor at
+# <pages url>/examples/editor/ (M9), then each one's smoke test (the editor has none yet)
 # against the live URL. Pages serves one site, so every deploy builds every app. Only
 # from a `markets-v*`, `plant-v*`, `basic-v*` or `processor-v*` tag (release.yml) or by hand: the public
 # demos change when someone decides they should.
@@ -66,10 +67,24 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # First, for the editor's build: its base_url is the caller's Pages,
+      # isoloop.dev or next.isoloop.dev.
+      - id: pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - run: pnpm --filter "./apps/dashboards/*" --filter ./apps/basic --filter ./apps/processor --filter ./apps/site build
+      # The editor loads its remotes from absolute URLs fixed at build time
+      # (apps/editor/shell/src/remotes.ts): here, its own folder on this site,
+      # where assemble-site.sh puts them.
+      - name: Build the editor, pointed at its remotes on this site
+        env:
+          PAGES_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          case "$PAGES_URL" in https://*) ;; *) echo "::error title=Deploy::configure-pages gave no https base_url ('$PAGES_URL'); the editor's remotes need one."; exit 1 ;; esac
+          remotes="${PAGES_URL%/}/examples/editor/remotes"
+          VITE_EDITOR_REMOTE="$remotes/editor/" VITE_ENGINE_REMOTE="$remotes/engine/" \
+            pnpm --filter ./apps/editor/shell build
       - name: Assemble the site
         run: scripts/assemble-site.sh site
-      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site

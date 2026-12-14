@@ -10,6 +10,12 @@
 #   /examples/basic/                 -> basic: four isolates, two of them pooled
 #   /examples/processor/             -> the processor: the balancer playground,
 #                                       and the File processor at files/ (M3h)
+#   /examples/editor/                -> the large-file editor (M9): the Isoloop
+#                                       build, native/ and native-workers/, and
+#                                       its two remotes under remotes/, which
+#                                       the build was pointed at with
+#                                       VITE_EDITOR_REMOTE and VITE_ENGINE_REMOTE
+#                                       (deploy.yml)
 #   /examples/dashboards/            -> lists the dashboards
 #   /examples/dashboards/markets/    -> the markets dashboard, every build under it
 #   /examples/dashboards/plant/      -> the plant dashboard, every build under it
@@ -33,6 +39,7 @@ markets=apps/dashboards/markets/dist
 plant=apps/dashboards/plant/dist
 basic=apps/basic/dist
 processor=apps/processor/dist
+editor=apps/editor
 
 ex=$site/examples
 
@@ -43,6 +50,10 @@ cp -r "$markets" "$ex/dashboards/markets"
 cp -r "$plant" "$ex/dashboards/plant"
 cp -r "$basic" "$ex/basic"
 cp -r "$processor" "$ex/processor"
+cp -r "$editor/shell/dist" "$ex/editor"
+mkdir -p "$ex/editor/remotes"
+cp -r "$editor/editor/dist" "$ex/editor/remotes/editor"
+cp -r "$editor/engine/dist" "$ex/editor/remotes/engine"
 mkdir -p "$ex/dashboards/plant/architecture"
 cp apps/dashboards/plant/architecture/*.html apps/dashboards/plant/architecture/*.js \
   "$ex/dashboards/plant/architecture/"

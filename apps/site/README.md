@@ -41,6 +41,8 @@ In dev, the server has only the site's own pages, so `/examples/`'s frames don't
 
 ```bash
 pnpm --filter "./apps/dashboards/*" --filter ./apps/basic --filter ./apps/processor --filter ./apps/site build
+# The editor loads its remotes from absolute URLs fixed at build time: here, where `serve` puts them.
+VITE_EDITOR_REMOTE=http://localhost:4799/examples/editor/remotes/editor/ VITE_ENGINE_REMOTE=http://localhost:4799/examples/editor/remotes/engine/ pnpm --filter ./apps/editor/shell build
 pnpm --filter ui build:specimens
 SITE=1 scripts/assemble-site.sh site     # from the repo root; SITE=1 includes the site's pages
 pnpm --filter site linkcheck ../../site
@@ -58,7 +60,7 @@ Without `SITE=1`, `assemble-site.sh` includes the site only once a `site-v*` tag
 - every full-header page starts with a banner naming the preview (from the docs pin, or the app's `@isoloop/host` version), linking to the same page on `isoloop.dev`; the dashboards' bar says the same in one line;
 - `robots.txt` is `Disallow: /`, there's no `sitemap.xml`, and `scripts/unindex-site.ts` makes every assembled page say `noindex` with no canonical, the copied pages included.
 
-Without the flag, the header links each page to the same page on `next.isoloop.dev` ("Preview"). To see the preview locally, run the build and the assembly above with `ISOLOOP_PREVIEW=1` in front of both.
+Without the flag, the header links each page to the same page on `next.isoloop.dev` ("Preview"). To see the preview locally, run the two builds (the apps and the site, then the editor) and the assembly above with `ISOLOOP_PREVIEW=1` in front of each.
 
 ## The library's diagrams
 
