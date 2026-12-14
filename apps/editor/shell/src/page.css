@@ -1,8 +1,8 @@
 /* The editor's page. Colours and spacing come from ui's tokens (ADR 0003). */
 .editor-app {
   display: grid;
-  /* The header, the file controls, the block and crash controls, the editor's surface, the status bar. */
-  grid-template-rows: auto auto auto 1fr auto;
+  /* The header, the file controls, the block and crash controls, the metrics strip, the editor's surface, the status bar. */
+  grid-template-rows: auto auto auto auto 1fr auto;
   min-height: 100vh;
 }
 .editor-header {
@@ -26,6 +26,40 @@
 }
 .status-bar [data-failure] {
   color: var(--ui-bad);
+}
+.metrics-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ui-space-2) var(--ui-space-4);
+  margin: 0 var(--ui-space-4) var(--ui-space-3);
+  font-size: var(--ui-text-s);
+}
+.metrics-strip dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2) var(--ui-space-4);
+  margin: 0;
+}
+.metrics-strip dl div {
+  display: flex;
+  gap: var(--ui-space-2);
+}
+.metrics-strip dt,
+.metrics-strip p {
+  margin: 0;
+  color: var(--ui-text-muted);
+}
+.metrics-strip dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.build-links {
+  display: inline-flex;
+  gap: var(--ui-space-3);
+}
+.status-bar [aria-current='page'] {
+  color: var(--ui-text);
 }
 .part-controls {
   display: flex;

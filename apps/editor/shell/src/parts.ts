@@ -11,7 +11,7 @@ import {
   type KernelBus,
 } from 'editor-contracts/bus';
 import { EDITOR_GRANTS, ENGINE_GRANTS } from 'editor-contracts/grants';
-import type { PartHandle } from 'editor-contracts/values';
+import type { EditorConfig, PartHandle, StatsReader } from 'editor-contracts/values';
 import type { MainThreadRemotes } from './main-thread.ts';
 import { POOLS, type Modes } from './mode.ts';
 import { PARTS, type RemoteName } from './remotes.ts';
@@ -30,14 +30,24 @@ export type PartsKernel = KernelBus & {
 
 export { PARTS } from './remotes.ts';
 
-/** A part as an isolate: its `mf:` src, its grants and its pool; the editor renders into `surface`. */
-export function manifestOf(part: RemoteName, surface: Element): IsolateManifest {
+/**
+ * A part as an isolate: its `mf:` src, its grants and its pool; the editor
+ * renders into `surface`, and its `config` says how it reads `parse.stats`.
+ * A restart reuses the manifest, so a restarted editor reads the same way.
+ */
+export function manifestOf(
+  part: RemoteName,
+  surface: Element,
+  read: StatsReader = 'watch',
+): IsolateManifest {
+  const config: EditorConfig = { read };
   return part === 'engine'
     ? { id: 'engine', src: 'mf:engine/Engine.isolate', grants: ENGINE_GRANTS, pool: POOLS.engine }
     : {
         id: 'editor',
         src: 'mf:editor/Editor.isolate',
         surface,
+        config,
         grants: EDITOR_GRANTS,
         pool: POOLS.editor,
       };
@@ -78,6 +88,8 @@ async function loadOnMain(
  *
  * `onMount` gets each main-thread part's handle once it has started, for
  * the crash control (decision 93); it hears nothing after the stop.
+ *
+ * `read` is how an isolate editor reads `parse.stats` (`?read=`, decision 99).
  */
 export function startParts(
   kernel: PartsKernel,
@@ -87,6 +99,7 @@ export function startParts(
   onFail: (part: RemoteName, error: unknown) => void,
   held: readonly HeldResponder[] = [],
   onMount: (part: RemoteName, handle: PartHandle) => void = () => {},
+  read: StatsReader = 'watch',
 ): Stop {
   let stopped = false;
   const stops: Stop[] = [];
@@ -102,7 +115,7 @@ export function startParts(
         if (e.id === part) fail(new Error(e.message));
       });
       try {
-        const handle = kernel.spawn(manifestOf(part, surface));
+        const handle = kernel.spawn(manifestOf(part, surface, read));
         stops.push(() => {
           off();
           void handle.stop();

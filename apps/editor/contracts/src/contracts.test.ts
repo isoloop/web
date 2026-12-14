@@ -29,6 +29,7 @@ import list, {
   resultsPage,
   STATS_MAX_KEY_LENGTH,
   STATS_MAX_KEYS,
+  statsReaderOf,
 } from './contracts.ts';
 import { EDITOR_GRANTS, ENGINE_GRANTS } from './grants.ts';
 
@@ -329,5 +330,14 @@ describe('the editor topics', () => {
     const names = list.topics.map((t) => t.name);
     expect(names.filter((t) => !all.includes(t))).toEqual([]);
     expect(all.filter((t) => !names.includes(t))).toEqual([]);
+  });
+});
+
+describe('statsReaderOf (decision 99)', () => {
+  it('reads with useTopic only when the config says so, and with a watch otherwise', () => {
+    expect(statsReaderOf({ read: 'topic' })).toBe('topic');
+    expect(statsReaderOf({ read: 'watch' })).toBe('watch');
+    for (const config of [undefined, null, 'topic', {}, { read: 'Topic' }])
+      expect(statsReaderOf(config)).toBe('watch');
   });
 });

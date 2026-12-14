@@ -2,7 +2,8 @@
 // watch, so it skips the values it can't keep up with and shows the newest.
 // Each map keeps at most 256 keys of at most 64 UTF-16 code units; a count
 // for any other key goes to the map's `other` count, which the panel shows
-// (decision 72).
+// (decision 72). The isolate editor's panel also shows how many stats values
+// its reader handed it (decision 99, src/panels/shown.ts).
 import type { Stats } from 'editor-contracts';
 
 /** Keys shown per map, the largest counts first. */
@@ -17,6 +18,7 @@ export const SUMMARY_TEXT = {
   blank: 'Blank lines',
   maps: { byLevel: 'Levels', byService: 'Services', fields: 'Fields' },
   more: (n: number) => `and ${n.toLocaleString('en')} more`,
+  shown: (n: number) => `Stats updates shown: ${n.toLocaleString('en')}`,
   other: 'Other',
   otherNote:
     'Each list keeps the first 256 distinct names in the file, and no name longer than 64 characters. Other counts every use of a name that isn’t kept.',
@@ -25,12 +27,20 @@ export const SUMMARY_TEXT = {
 const MAPS = ['byLevel', 'byService', 'fields'] as const;
 const n = (count: number): string => count.toLocaleString('en');
 
-export function Summary({ stats }: { stats: Stats | undefined }) {
+/**
+ * The stats values the isolate editor's reader handed it, for this file
+ * (decision 99), whenever the isolate editor shows: 0 included.
+ */
+const ShownLine = ({ shown }: { shown: number | undefined }) =>
+  shown === undefined ? null : <p data-stats-shown={shown}>{SUMMARY_TEXT.shown(shown)}</p>;
+
+export function Summary({ stats, shown }: { stats: Stats | undefined; shown?: number }) {
   if (!stats)
     return (
       <section class="panel" data-panel="summary">
         <h3>{SUMMARY_TEXT.title}</h3>
         <p>{SUMMARY_TEXT.none}</p>
+        <ShownLine shown={shown} />
       </section>
     );
   const anyOther = MAPS.some((map) => stats.other[map] > 0);
@@ -81,6 +91,7 @@ export function Summary({ stats }: { stats: Stats | undefined }) {
         );
       })}
       {anyOther && <p class="panel-note">{SUMMARY_TEXT.otherNote}</p>}
+      <ShownLine shown={shown} />
     </section>
   );
 }

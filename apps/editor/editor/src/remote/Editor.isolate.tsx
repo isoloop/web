@@ -4,7 +4,17 @@
 // The viewer's and the query box's stylesheets go in with `ctx.styles`, as the
 // CSP allows. The crash control ends its worker (`kernel.inspect().kill`), and
 // the kernel restarts it; the block control reaches it on `part.block`.
-import { defineIsolate, useIsolate, usePublish, useRequest, useWatch } from '@isoloop/preact';
+// Its `config` says how it reads `parse.stats` (`?read=`, decisions 14 and
+// 99): with `useWatch`, or with `useTopic` from `earliest`, so both start
+// from the value the topic retains.
+import {
+  defineIsolate,
+  useIsolate,
+  usePublish,
+  useRequest,
+  useTopic,
+  useWatch,
+} from '@isoloop/preact';
 import {
   CURRENT,
   parseErrors,
@@ -12,7 +22,9 @@ import {
   parseStats,
   query,
   resultsPage,
+  statsReaderOf,
   type LineError,
+  type StatsReader,
 } from 'editor-contracts';
 import { useCallback, useEffect } from 'preact/hooks';
 import { QUERY_CSS } from '../query/query-css.ts';
@@ -23,7 +35,11 @@ import { blockOnRequest } from './block.ts';
 import { Editor } from './Editor.tsx';
 
 const useProgress = () => useWatch(parseProgress, { key: null });
-const useStats = () => useWatch(parseStats, { key: null });
+/** How the isolate editor reads `parse.stats`, by `?read=` (decision 99). Exported for its test. */
+export const STATS_READERS = {
+  watch: () => useWatch(parseStats, { key: null }),
+  topic: () => useTopic(parseStats, { from: 'earliest' }),
+} satisfies Record<StatsReader, () => unknown>;
 
 /** From `earliest`, so a restarted editor lists the errors again; each names its file. */
 const useErrors = (onError: (error: LineError) => void): void => {
@@ -57,14 +73,17 @@ const useBlock = (): void => {
 
 function Root() {
   const ctx = useIsolate();
+  // The config is the isolate's for its life, so the hook never changes.
+  const read = statsReaderOf(ctx.config);
   useEffect(() => ctx.styles(VIEWER_CSS), [ctx]);
   useEffect(() => ctx.styles(QUERY_CSS), [ctx]);
   return (
     <Editor
       where="isolate"
+      read={read}
       useProgress={useProgress}
       useRequestPage={useRequestPage}
-      useStats={useStats}
+      useStats={STATS_READERS[read]}
       useErrors={useErrors}
       usePublishQuery={usePublishQuery}
       useBlock={useBlock}

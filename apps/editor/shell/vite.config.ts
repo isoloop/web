@@ -39,8 +39,8 @@ const NATIVE_ENTRY = {
 
 const TITLE = {
   isoloop: 'Large-file editor',
-  native: 'Large-file editor (native)',
-  'native-workers': 'Large-file editor (native + worker)',
+  native: 'Large-file editor (Native)',
+  'native-workers': 'Large-file editor (Native + worker)',
 } as const;
 
 /** Points index.html at a native build's entry. */
