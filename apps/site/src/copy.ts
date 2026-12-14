@@ -297,6 +297,7 @@ export const featuresPage = {
     rejected: 'rejected: invalid',
     caption:
       'Each box is a record and its offset in that topic. The tags under a topic show the last record each reader read there. A crossed-out box is a publish the bus rejected because it failed the schema: every 11 s D sends an empty note.',
+    guide: 'The bus guide',
   },
   replay: {
     tape: 'note.v1, as D reads it',
