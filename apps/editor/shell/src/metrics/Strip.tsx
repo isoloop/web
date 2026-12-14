@@ -8,7 +8,7 @@ import type { Progress } from 'editor-contracts';
 import type { StatsReader } from 'editor-contracts/values';
 import { useEffect, useRef, useState } from 'react';
 import { mainThread, type MainThread } from './measure.ts';
-import { clockMs, nextClock, type ParseClock } from './parse-clock.ts';
+import { clockMs, fileProgress, haltClock, nextClock, type ParseClock } from './parse-clock.ts';
 import { STRIP_TEXT } from './strip-text.ts';
 
 /** How often the strip reads its figures again. */
@@ -21,6 +21,8 @@ export type StripProps = {
   openSize?: number | undefined;
   /** How the isolate editor reads `parse.stats`, when the editor is an isolate. */
   read?: StatsReader | undefined;
+  /** The page says the engine stopped for good (or didn't start): the parse time holds. */
+  engineStopped?: boolean;
 };
 
 type Figure = {
@@ -33,7 +35,7 @@ type Figure = {
   size?: number | undefined;
 };
 
-export function Strip({ progress, openSize, read }: StripProps) {
+export function Strip({ progress: newest, openSize, read, engineStopped = false }: StripProps) {
   const [now, setNow] = useState<{ at: number; main: MainThread }>(() => ({
     at: performance.now(),
     main: mainThread()(),
@@ -47,9 +49,19 @@ export function Strip({ progress, openSize, read }: StripProps) {
   // sets no state, so a record costs the page no render of its own; the
   // strip shows the clock from its next render.
   const clock = useRef<ParseClock>(undefined);
+  const stopped = useRef(engineStopped);
+  stopped.current = engineStopped;
   useEffect(() => {
-    clock.current = nextClock(clock.current, progress, performance.now());
-  }, [progress]);
+    clock.current = nextClock(clock.current, newest, performance.now(), stopped.current);
+  }, [newest]);
+  // After the progress effect, so a record and the stop in one render hold at that record.
+  useEffect(() => {
+    if (engineStopped) clock.current = haltClock(clock.current);
+  }, [engineStopped]);
+  // The newest record that names a file, so a restarted engine's first record doesn't blank the figures.
+  const withFile = useRef<Progress>(undefined);
+  withFile.current = fileProgress(withFile.current, newest);
+  const progress = withFile.current;
   const { main, at } = now;
   const parseMs = clockMs(clock.current, Math.max(at, clock.current?.last ?? at));
   const open = progress?.id !== undefined;

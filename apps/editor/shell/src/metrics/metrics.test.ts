@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { inLastSecond, longestGap, median } from './measure.ts';
-import { clockMs, nextClock, type ClockProgress } from './parse-clock.ts';
+import { clockMs, fileProgress, haltClock, nextClock, type ClockProgress } from './parse-clock.ts';
 import { NONE, STRIP_TEXT } from './strip-text.ts';
 
 const KIB = 1024;
@@ -44,6 +44,10 @@ describe('the strip’s formats (decision 99)', () => {
     expect(STRIP_TEXT.parsedAgain.value(30 * KIB)).toBe('30 KiB');
     expect(STRIP_TEXT.parsedAgain.value(1)).toBe('1 KiB');
     expect(STRIP_TEXT.parsedAgain.value(3 * MIB)).toBe('3.0 MiB');
+    // 1 MiB itself is in MiB; a byte less is in KiB.
+    expect(STRIP_TEXT.parsedAgain.value(MIB)).toBe('1.0 MiB');
+    expect(STRIP_TEXT.parsedAgain.value(MIB - 1)).toBe('1024 KiB');
+    expect(STRIP_TEXT.parsed.value(MIB - 1, MIB)).toBe('1.0 of 1.0 MiB');
     expect(STRIP_TEXT.parsedAgain.value(0)).toBe(NONE);
     expect(STRIP_TEXT.parsedAgain.value(undefined)).toBe(NONE);
   });
@@ -93,6 +97,32 @@ describe('the parse clock', () => {
     expect(clockMs(clock, 8_250)).toBe(250);
   });
 
+  it('holds at the last record once the engine stops for good', () => {
+    let clock = nextClock(undefined, at('a', 10), 1_000);
+    clock = nextClock(clock, at('a', 20), 2_000);
+    clock = haltClock(clock);
+    expect(clockMs(clock, 60_000)).toBe(1_000);
+    // A record for the same file while the engine is stopped keeps it held.
+    clock = nextClock(clock, at('a', 30), 70_000, true);
+    expect(clockMs(clock, 90_000)).toBe(1_000);
+    // Another file starts it again, from 0.
+    clock = nextClock(clock, at('b', 0), 100_000, true);
+    expect(clockMs(clock, 100_500)).toBe(500);
+  });
+
+  it('keeps an ended parse’s time when the engine stops after', () => {
+    let clock = nextClock(undefined, at('a', 10), 0);
+    clock = nextClock(clock, at('a', 100), 3_000);
+    expect(clockMs(haltClock(clock), 9_000)).toBe(3_000);
+    expect(haltClock(undefined)).toBeUndefined();
+  });
+
+  it('runs on when the engine is up, the same file’s records moving it', () => {
+    let clock = haltClock(nextClock(undefined, at('a', 10), 0));
+    clock = nextClock(clock, at('a', 20), 5_000);
+    expect(clockMs(clock, 6_000)).toBe(6_000);
+  });
+
   it('stops at once for a file whose first record is its end', () => {
     const clock = nextClock(undefined, at('a', 100), 1_000);
     expect(clockMs(clock, 2_000)).toBe(0);
@@ -115,5 +145,17 @@ describe('the main-thread measurements', () => {
   it('count the frames in the last second', () => {
     expect(inLastSecond([], 1_000)).toBe(0);
     expect(inLastSecond([0, 100, 999, 1_500, 1_999], 2_000)).toBe(2);
+  });
+});
+
+describe('the progress "Parsed" reads', () => {
+  it('is none before a file, and keeps the last file’s across a record that names none', () => {
+    expect(fileProgress(undefined, at(undefined, 0))).toBeUndefined();
+    const a = at('a', 40);
+    expect(fileProgress(undefined, a)).toBe(a);
+    // A restarted engine's first record names no file.
+    expect(fileProgress(a, at(undefined, 0))).toBe(a);
+    const b = at('b', 5);
+    expect(fileProgress(a, b)).toBe(b);
   });
 });

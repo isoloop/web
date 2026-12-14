@@ -180,3 +180,54 @@ test('Isoloop, editor=main: no reader line and no count', async ({ page }) => {
   await expect(strip(page).locator('[data-read]')).toHaveCount(0);
   await expect(summary(page).locator('[data-stats-shown]')).toHaveCount(0);
 });
+
+/** `lines` records of about 125 bytes each: about 37 MB for 300,000. */
+const padded = (lines: number): string =>
+  `${JSON.stringify({ level: 'info', pad: 'x'.repeat(100) })}\n`.repeat(lines);
+
+for (const build of ['isoloop', 'native-workers'] as const)
+  test(`${BUILDS[build].name}: the parse time holds once the engine is down for good`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await open(page, BUILDS[build].path);
+    await pick(page, padded(300_000));
+    await expect(figure(page, 'parsed')).toHaveAttribute('data-value', /^[1-9]\d{5,}$/, {
+      timeout: 60_000,
+    });
+    // Four crashes in a row: the engine stays down (decision 97).
+    const crash = page.getByRole('group', { name: 'Engine' }).locator('button[name="crash"]');
+    for (let i = 0; i < 4; i += 1)
+      // oxlint-disable-next-line no-await-in-loop -- each crash waits for the restart before it
+      await crash.click({ timeout: 30_000 });
+    await expect(page.getByRole('status').locator('[data-failure="engine"]')).toContainText(
+      'The engine stopped',
+      { timeout: 30_000 },
+    );
+    // The parse never reached the end, so only the stop can hold the clock.
+    const parsed = Number(await figure(page, 'parsed').getAttribute('data-value'));
+    expect(parsed).toBeLessThan(Number(await figure(page, 'parsed').getAttribute('data-size')));
+    await page.waitForTimeout(1_000);
+    const time = figure(page, 'parse-time');
+    const shown = await time.locator('dd').innerText();
+    const value = await time.getAttribute('data-value');
+    await page.waitForTimeout(3_000);
+    await expect(time.locator('dd')).toHaveText(shown);
+    await expect(time).toHaveAttribute('data-value', value ?? '');
+  });
+
+test('Isoloop: the count starts again for another file', async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page, './');
+  const shown = summary(page).locator('[data-stats-shown]');
+  const count = async (): Promise<number> => Number(await shown.getAttribute('data-stats-shown'));
+  await pick(page, padded(300_000));
+  await expect(summary(page)).toHaveAttribute('data-records', '300000', { timeout: 150_000 });
+  const first = await count();
+  // A parse of seconds hands the editor many values.
+  expect(first).toBeGreaterThan(2);
+  await pick(page, made(10));
+  await expect(summary(page)).toHaveAttribute('data-records', '10', { timeout: 30_000 });
+  // Without the reset the count would only grow; with it, it's this file's few values.
+  await expect.poll(count, { timeout: 10_000 }).toBeLessThan(first);
+});

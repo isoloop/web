@@ -115,7 +115,12 @@ export function Shell({
       </header>
       {files}
       {controls}
-      <Strip progress={progress} openSize={openSize} read={read} />
+      <Strip
+        progress={progress}
+        openSize={openSize}
+        read={read}
+        engineStopped={failures.engine !== undefined}
+      />
       <div ref={surface} className="editor-surface" data-surface="editor" />
       <footer className="status-bar" role="status">
         <span data-build={build}>
