@@ -2,8 +2,9 @@
 // 97). The Isoloop build's status bar says the same as native + worker's:
 // "the crash control ended its worker", not the kernel's message. The page
 // remembers that it called `kill` for a part, and the `isolate:crash` that
-// follows is then the control's; any other crash clears it. This file imports
-// no Isoloop code, so the native builds can use `CRASH_WHY`.
+// follows is then the control's; any other crash clears it. Its one import
+// from Isoloop is a type, erased at build, so the native builds can use
+// `CRASH_WHY` and still carry no Isoloop code.
 import type { KernelEvents } from '@isoloop/host';
 
 /** What the page says ended the worker when the crash control did. */

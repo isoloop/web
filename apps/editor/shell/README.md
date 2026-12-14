@@ -62,7 +62,7 @@ Under the file controls, each part has two controls (decisions 12, 93, 95 and 97
 - **Crash, an engine on the main thread** (`?engine=main`, plain native): the engine throws through its queue at once, so the parse stops with `failed` and nothing restarts it. Opening the file again starts over.
 - **Crash, an editor on the main thread** (`?editor=main`, both native builds): it throws while rendering, and an error boundary around its mount shows why. A reload brings it back.
 
-The status bar counts the engine's restarts once there is one, and says "The engine stopped: …" or "The editor stopped: …" when a part that had started is down for good.
+The status bar counts the engine's restarts once there is one, and says "The engine stopped: …" or "The editor stopped: …" when a part that had started is down for good. When the crash control caused the part's last crash, the reason is "the crash control ended its worker", in the Isoloop build and in native + worker. Any other crash shows its own message.
 
 ## Opening files
 
