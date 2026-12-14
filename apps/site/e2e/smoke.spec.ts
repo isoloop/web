@@ -66,7 +66,10 @@ for (const path of PAGES) {
 
 // The editor's three builds (M9), assembled into the site with their remotes
 // under /examples/editor/remotes/ (scripts/assemble-site.sh): each one loads
-// its remotes, its engine reports ready, and the console stays clean.
+// both remotes, the shell's engine status and the editor part both report
+// ready, and the console stays clean. The console is read only once the
+// editor is ready, since a remote that fails to load logs its error after
+// the loader's retries.
 for (const build of ['', 'native/', 'native-workers/']) {
   test(`/examples/editor/${build} starts, with its engine ready and a clean console`, async ({
     page,
@@ -79,6 +82,9 @@ for (const build of ['', 'native/', 'native-workers/']) {
       'ready',
       { timeout: 30_000 },
     );
+    await expect(
+      page.locator('[data-surface="editor"] [data-part="editor"] output[data-engine="ready"]'),
+    ).toHaveCount(1, { timeout: 30_000 });
     expect(await problems()).toEqual([]);
   });
 }

@@ -60,7 +60,7 @@ Without `SITE=1`, `assemble-site.sh` includes the site only once a `site-v*` tag
 - every full-header page starts with a banner naming the preview (from the docs pin, or the app's `@isoloop/host` version), linking to the same page on `isoloop.dev`; the dashboards' bar says the same in one line;
 - `robots.txt` is `Disallow: /`, there's no `sitemap.xml`, and `scripts/unindex-site.ts` makes every assembled page say `noindex` with no canonical, the copied pages included.
 
-Without the flag, the header links each page to the same page on `next.isoloop.dev` ("Preview"). To see the preview locally, run the build and the assembly above with `ISOLOOP_PREVIEW=1` in front of both.
+Without the flag, the header links each page to the same page on `next.isoloop.dev` ("Preview"). To see the preview locally, run the two builds (the apps and the site, then the editor) and the assembly above with `ISOLOOP_PREVIEW=1` in front of each.
 
 ## The library's diagrams
 
