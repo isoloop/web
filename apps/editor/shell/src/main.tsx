@@ -23,7 +23,7 @@ import { webLocks } from './locks.ts';
 import { OpenFiles } from './OpenFiles.tsx';
 import { isStoredAt, opfsRoot, sweepLeftovers } from './storage.ts';
 import type { MainThreadRemotes } from './main-thread.ts';
-import { modesFrom } from './mode.ts';
+import { modesFrom, readFrom } from './mode.ts';
 import { watchParts } from './part-status.ts';
 import { startParts } from './parts.ts';
 import { basesFrom, entriesOf, type RemoteName } from './remotes.ts';
@@ -37,7 +37,10 @@ const entries = entriesOf(
     engine: import.meta.env.VITE_ENGINE_REMOTE,
   }),
 );
-const modes = modesFrom(new URLSearchParams(location.search));
+const params = new URLSearchParams(location.search);
+const modes = modesFrom(params);
+// How the isolate editor reads `parse.stats` (decision 99); a main-thread editor reads with a watch.
+const read = modes.editor === 'isolate' ? readFrom(params) : undefined;
 const kernel = createEditorKernel(entries);
 // Before anything else, so the one-time event is never missed.
 const durability = watchDurability(kernel);
@@ -179,6 +182,7 @@ function App() {
         },
         held,
         (part, handle) => setHandles((h) => ({ ...h, [part]: handle })),
+        read,
       ),
     [],
   );
@@ -193,6 +197,7 @@ function App() {
       restarts={modes.engine === 'isolate' ? states.engine.restarts : 0}
       openSize={current?.size}
       durability={durability}
+      read={read}
       files={
         <OpenFiles
           files={files}

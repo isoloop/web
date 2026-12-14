@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest';
+import { inLastSecond, longestGap, median } from './measure.ts';
+import { clockMs, nextClock, type ClockProgress } from './parse-clock.ts';
+import { NONE, STRIP_TEXT } from './strip-text.ts';
+
+const KIB = 1024;
+const MIB = 1024 * KIB;
+
+describe('the strip’s formats (decision 99)', () => {
+  it('shows fps and ms as whole numbers', () => {
+    expect(STRIP_TEXT.fps.value(59.6)).toBe('60 fps');
+    expect(STRIP_TEXT.frameGap.value(16.4)).toBe('16 ms');
+    expect(STRIP_TEXT.frameGap.value(0)).toBe('0 ms');
+    expect(STRIP_TEXT.input.value(7.5)).toBe('8 ms');
+  });
+
+  it('says there was no input yet before any', () => {
+    expect(STRIP_TEXT.input.value(null)).toBe('no input yet');
+  });
+
+  it('shows the parse time in seconds to one decimal, and a dash before a file', () => {
+    expect(STRIP_TEXT.parseTime.value(12_400)).toBe('12.4 s');
+    expect(STRIP_TEXT.parseTime.value(0)).toBe('0.0 s');
+    expect(STRIP_TEXT.parseTime.value(undefined)).toBe(NONE);
+  });
+
+  it('shows the bytes parsed in MiB to one decimal from a 1 MiB file', () => {
+    expect(STRIP_TEXT.parsed.value(37.5 * MIB, 200 * MIB)).toBe('37.5 of 200.0 MiB');
+    expect(STRIP_TEXT.parsed.value(0, MIB)).toBe('0.0 of 1.0 MiB');
+  });
+
+  it('shows the bytes parsed in whole KiB, rounded up, under 1 MiB', () => {
+    expect(STRIP_TEXT.parsed.value(300 * KIB + 1, 500 * KIB)).toBe('301 of 500 KiB');
+    expect(STRIP_TEXT.parsed.value(0, MIB - 1)).toBe('0 of 1024 KiB');
+    expect(STRIP_TEXT.parsed.value(10, 15)).toBe('1 of 1 KiB');
+  });
+
+  it('shows a dash for "Parsed" until a file is open', () => {
+    expect(STRIP_TEXT.parsed.value(undefined, undefined)).toBe(NONE);
+    expect(STRIP_TEXT.parsed.value(0, undefined)).toBe(NONE);
+  });
+
+  it('shows the bytes parsed again in KiB under 1 MiB, MiB from there, and a dash for none', () => {
+    expect(STRIP_TEXT.parsedAgain.value(30 * KIB)).toBe('30 KiB');
+    expect(STRIP_TEXT.parsedAgain.value(1)).toBe('1 KiB');
+    expect(STRIP_TEXT.parsedAgain.value(3 * MIB)).toBe('3.0 MiB');
+    expect(STRIP_TEXT.parsedAgain.value(0)).toBe(NONE);
+    expect(STRIP_TEXT.parsedAgain.value(undefined)).toBe(NONE);
+  });
+
+  it('names the isolate editor’s reader', () => {
+    expect(STRIP_TEXT.read('watch')).toBe('Stats read with: useWatch');
+    expect(STRIP_TEXT.read('topic')).toBe('Stats read with: useTopic');
+  });
+});
+
+/** A progress record for a 100-byte file. */
+const at = (id: string | undefined, bytes: number, more: Partial<ClockProgress> = {}) => ({
+  id,
+  size: 100,
+  bytes,
+  ...more,
+});
+
+describe('the parse clock', () => {
+  it('has no time before a file’s first record', () => {
+    expect(nextClock(undefined, undefined, 5)).toBeUndefined();
+    expect(nextClock(undefined, at(undefined, 0), 5)).toBeUndefined();
+    expect(clockMs(undefined, 5)).toBeUndefined();
+  });
+
+  it('runs from the file’s first record and stops at its end', () => {
+    let clock = nextClock(undefined, at('a', 10), 1_000);
+    expect(clockMs(clock, 1_500)).toBe(500);
+    clock = nextClock(clock, at('a', 100), 3_000);
+    expect(clockMs(clock, 9_000)).toBe(2_000);
+    // Later records for the file, a query's output, don't move it.
+    clock = nextClock(clock, at('a', 100), 4_000);
+    expect(clockMs(clock, 9_000)).toBe(2_000);
+  });
+
+  it('waits at a blocked record, and runs on when the parse does', () => {
+    let clock = nextClock(undefined, at('a', 10), 0);
+    clock = nextClock(clock, at('a', 20, { blocked: 'open_elsewhere' }), 1_000);
+    expect(clockMs(clock, 5_000)).toBe(1_000);
+    clock = nextClock(clock, at('a', 30), 6_000);
+    expect(clockMs(clock, 7_000)).toBe(7_000);
+  });
+
+  it('starts again for another file', () => {
+    let clock = nextClock(undefined, at('a', 100), 1_000);
+    clock = nextClock(clock, at('b', 0), 8_000);
+    expect(clockMs(clock, 8_250)).toBe(250);
+  });
+
+  it('stops at once for a file whose first record is its end', () => {
+    const clock = nextClock(undefined, at('a', 100), 1_000);
+    expect(clockMs(clock, 2_000)).toBe(0);
+  });
+});
+
+describe('the main-thread measurements', () => {
+  it('take the middle input latency, the upper one for an even count', () => {
+    expect(median([])).toBeNull();
+    expect(median([30, 10, 20])).toBe(20);
+    expect(median([40, 10, 30, 20])).toBe(30);
+  });
+
+  it('find the longest gap between two frames', () => {
+    expect(longestGap([])).toBe(0);
+    expect(longestGap([5])).toBe(0);
+    expect(longestGap([0, 16, 32, 150, 166])).toBe(118);
+  });
+
+  it('count the frames in the last second', () => {
+    expect(inLastSecond([], 1_000)).toBe(0);
+    expect(inLastSecond([0, 100, 999, 1_500, 1_999], 2_000)).toBe(2);
+  });
+});

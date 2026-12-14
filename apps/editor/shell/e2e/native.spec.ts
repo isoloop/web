@@ -16,8 +16,8 @@ import { expect, test } from './fixtures.ts';
 
 type Native = 'native' | 'native-workers';
 const BUILDS: Readonly<Record<Native, { name: string; engine: string }>> = {
-  native: { name: 'native', engine: 'main thread' },
-  'native-workers': { name: 'native + worker', engine: 'worker' },
+  native: { name: 'Native', engine: 'main thread' },
+  'native-workers': { name: 'Native + worker', engine: 'worker' },
 };
 
 /** The page's browser check probes module workers with a `data:` worker, which the CSP refuses (smoke.spec.ts). */
@@ -76,7 +76,10 @@ for (const build of ['native', 'native-workers'] as const) {
         for (const origin of originsOf(LOCAL_BASES)) expect(sources).toContain(origin);
       }
     const status = page.getByRole('status');
-    await expect(status.locator('[data-build]')).toHaveText(`Build: ${name}`);
+    await expect(status.locator('[data-build]')).toHaveText(
+      'Build: Isoloop Native Native + worker',
+    );
+    await expect(status.locator('[data-build] [aria-current="page"]')).toHaveText(name);
     await expect(status.locator('[data-mode="editor"]')).toHaveText('Editor: main thread');
     await expect(status.locator('[data-mode="engine"]')).toHaveText(`Engine: ${engine}`);
     await expect(status.locator('[data-engine]')).toHaveAttribute('data-engine', 'ready');

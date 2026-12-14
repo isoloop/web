@@ -1,9 +1,13 @@
 // The shell's page (decision 1): the layout, the file controls, the block and
-// crash controls (src/Controls.tsx), the editor's surface and the status bar,
-// in all three builds (decision 8). The metrics strip (A7c2) comes later.
+// crash controls (src/Controls.tsx), the metrics strip (src/metrics/Strip.tsx),
+// the editor's surface and the status bar, in all three builds (decision 8).
+// The status bar's "Build:" names the three builds: the current one as text,
+// the other two as links (decisions 96 and 99).
 import type { Progress } from 'editor-contracts';
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import type { StatsReader } from 'editor-contracts/values';
+import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Degraded, Durability } from './durability.ts';
+import { Strip } from './metrics/Strip.tsx';
 import { MF_CHANNEL } from './mf-channel.ts';
 import { PARTS, type RemoteName } from './remotes.ts';
 
@@ -19,12 +23,30 @@ const WHERE: Readonly<Record<Where, string>> = {
 /** The three builds (decision 8). */
 export type Build = 'isoloop' | 'native' | 'native-workers';
 
+/** The builds in the order the status bar names them. */
+export const BUILDS: readonly Build[] = ['isoloop', 'native', 'native-workers'];
+
 /** Each build's name, as the status bar says it. */
 export const BUILD_NAMES: Readonly<Record<Build, string>> = {
   isoloop: 'Isoloop',
-  native: 'native',
-  'native-workers': 'native + worker',
+  native: 'Native',
+  'native-workers': 'Native + worker',
 };
+
+/** Each build's folder, from the Isoloop build's (vite.config.ts). */
+const BUILD_DIRS: Readonly<Record<Build, string>> = {
+  isoloop: '',
+  native: 'native/',
+  'native-workers': 'native-workers/',
+};
+
+/**
+ * The link from one build's page to another's: relative, to the other
+ * build's folder, with none of the page's parameters, since the native builds
+ * read none (decision 99).
+ */
+export const buildHref = (from: Build, to: Build): string =>
+  `${from === 'isoloop' ? './' : '../'}${BUILD_DIRS[to]}`;
 
 /** Why each part that failed to start, or stopped after it had, did, by part. */
 export type Failures = Readonly<Partial<Record<RemoteName, string>>>;
@@ -49,6 +71,8 @@ export type ShellProps = {
   openSize?: number | undefined;
   /** Why the bus keeps its persistent topics in memory, listened to since the kernel was made. The native builds have no bus. */
   durability?: Durability;
+  /** How the isolate editor reads `parse.stats` (`?read=`), when the editor is an isolate. */
+  read?: StatsReader | undefined;
 };
 
 const NO_DURABILITY: Durability = { get: () => undefined, subscribe: () => () => {} };
@@ -71,6 +95,7 @@ export function Shell({
   restarts = 0,
   openSize,
   durability = NO_DURABILITY,
+  read,
 }: ShellProps) {
   const surface = useRef<HTMLDivElement>(null);
   const progress = useProgress();
@@ -90,9 +115,22 @@ export function Shell({
       </header>
       {files}
       {controls}
+      <Strip progress={progress} openSize={openSize} read={read} />
       <div ref={surface} className="editor-surface" data-surface="editor" />
       <footer className="status-bar" role="status">
-        <span data-build={build}>Build: {BUILD_NAMES[build]}</span>
+        <span data-build={build}>
+          Build:{' '}
+          {BUILDS.map((b, i) => (
+            <Fragment key={b}>
+              {i > 0 && ' '}
+              {b === build ? (
+                <span aria-current="page">{BUILD_NAMES[b]}</span>
+              ) : (
+                <a href={buildHref(build, b)}>{BUILD_NAMES[b]}</a>
+              )}
+            </Fragment>
+          ))}
+        </span>
         <span data-mode="editor">Editor: {WHERE[where.editor]}</span>
         <span data-mode="engine">Engine: {WHERE[where.engine]}</span>
         {/* An engine that failed before its first record isn't starting any more: its failure says why. */}

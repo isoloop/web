@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { crashTitle } from './Controls.tsx';
-import { DEGRADED, failureText, progressText } from './Shell.tsx';
+import {
+  BUILD_NAMES,
+  BUILDS,
+  buildHref,
+  DEGRADED,
+  failureText,
+  progressText,
+  type Build,
+} from './Shell.tsx';
 
 const progress = { bytes: 0, lines: 0, outputBytes: 0, outputLines: 0, ms: 0, reparsedBytes: 0 };
 
@@ -55,5 +63,42 @@ describe('the crash control’s title', () => {
     expect(crashTitle('editor', 'main')).toBe(
       'Throw an error while rendering. An error boundary catches it.',
     );
+  });
+});
+
+/** Where each build's page is served, as dist/ is laid out (vite.config.ts). */
+const BUILT_AT: Readonly<Record<Build, string>> = {
+  isoloop: '/editor/',
+  native: '/editor/native/',
+  'native-workers': '/editor/native-workers/',
+};
+
+describe('the build links (decision 99)', () => {
+  it('name the three builds in order', () => {
+    expect(BUILDS.map((b) => BUILD_NAMES[b])).toEqual(['Isoloop', 'Native', 'Native + worker']);
+  });
+
+  it('go from each build’s folder to the other two’s, with no parameters', () => {
+    const table = Object.fromEntries(
+      BUILDS.map((from) => [
+        from,
+        Object.fromEntries(
+          BUILDS.filter((to) => to !== from).map((to) => [to, buildHref(from, to)]),
+        ),
+      ]),
+    );
+    expect(table).toEqual({
+      isoloop: { native: './native/', 'native-workers': './native-workers/' },
+      native: { isoloop: '../', 'native-workers': '../native-workers/' },
+      'native-workers': { isoloop: '../', native: '../native/' },
+    });
+  });
+
+  it('land in the folder each build is built to', () => {
+    for (const from of BUILDS)
+      for (const to of BUILDS.filter((b) => b !== from))
+        expect(
+          new URL(buildHref(from, to), `https://x${BUILT_AT[from]}?editor=main&read=topic`).href,
+        ).toBe(`https://x${BUILT_AT[to]}`);
   });
 });

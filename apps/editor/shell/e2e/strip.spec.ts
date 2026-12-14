@@ -1,0 +1,175 @@
+// The metrics strip, the build links and `?read=` (M9 A7c2, decisions 94, 96
+// and 99). In each build a parse completes, the strip shows its figures, and
+// the status bar's two build links open the other builds, with none of the
+// page's parameters. In the Isoloop build the isolate editor reads
+// `parse.stats` with `useWatch`, or with `useTopic` for `?read=topic`, and its
+// summary counts the values its reader handed it: above 0, and no more than
+// the records the engine published (read through the E2E hook, which A7c3
+// replaces). Files go through the page's file input.
+import type { Locator, Page } from '@playwright/test';
+import { expect, test } from './fixtures.ts';
+
+type Build = 'isoloop' | 'native' | 'native-workers';
+const BUILDS: Readonly<Record<Build, { path: string; name: string; title: string }>> = {
+  isoloop: { path: './', name: 'Isoloop', title: 'Large-file editor' },
+  native: { path: './native/', name: 'Native', title: 'Large-file editor (Native)' },
+  'native-workers': {
+    path: './native-workers/',
+    name: 'Native + worker',
+    title: 'Large-file editor (Native + worker)',
+  },
+};
+
+/** The tab's title: the build's, then the suffix every app here gets (shared/search.ts). */
+const tab = (build: Build): string => `${BUILDS[build].title} · Isoloop`;
+
+const ORDER: readonly Build[] = ['isoloop', 'native', 'native-workers'];
+
+const strip = (page: Page): Locator => page.getByRole('complementary', { name: 'Measurements' });
+const figure = (page: Page, key: string): Locator => strip(page).locator(`[data-metric="${key}"]`);
+const summary = (page: Page): Locator =>
+  page.locator('[data-surface="editor"] [data-panel="summary"]');
+
+/** `lines` records, about 30 bytes each. */
+const made = (lines: number): string =>
+  Array.from({ length: lines }, (_, i) =>
+    JSON.stringify({ n: i + 1, level: ['info', 'warn', 'error'][i % 3] }),
+  ).join('\n') + '\n';
+
+/** Opens `text` with the page's file input, as a user picking a file. */
+async function pick(page: Page, text: string): Promise<number> {
+  const buffer = Buffer.from(text);
+  await page
+    .getByRole('region', { name: 'Files' })
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'strip.ndjson', mimeType: 'application/x-ndjson', buffer });
+  return buffer.byteLength;
+}
+
+async function open(page: Page, path: string): Promise<void> {
+  await page.goto(path);
+  await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
+    'data-engine',
+    'ready',
+  );
+}
+
+for (const build of ORDER) {
+  const { path, name } = BUILDS[build];
+
+  test(`${name}: a parse completes and the strip shows its figures`, async ({ page }) => {
+    await open(page, path);
+    await expect(page).toHaveTitle(tab(build));
+    await expect(figure(page, 'fps').locator('dd')).toHaveText(/^\d+ fps$/);
+    await expect(figure(page, 'frame-gap').locator('dd')).toHaveText(/^\d+ ms$/);
+    await expect(figure(page, 'input').locator('dd')).toHaveText(/^(\d+ ms|no input yet)$/);
+    // No file yet.
+    await expect(figure(page, 'parse-time').locator('dd')).toHaveText('—');
+    await expect(figure(page, 'parsed').locator('dd')).toHaveText('—');
+    await expect(figure(page, 'parsed-again').locator('dd')).toHaveText('—');
+
+    // 20,000 lines, about 600 KiB: under 1 MiB, so "Parsed" is in KiB.
+    const size = await pick(page, made(20_000));
+    expect(size).toBeLessThan(1024 * 1024);
+    const kib = Math.ceil(size / 1024);
+    await expect(figure(page, 'parsed').locator('dd')).toHaveText(`${kib} of ${kib} KiB`, {
+      timeout: 30_000,
+    });
+    await expect(figure(page, 'parsed')).toHaveAttribute('data-value', String(size));
+    await expect(figure(page, 'parsed')).toHaveAttribute('data-size', String(size));
+    await expect(figure(page, 'parse-time').locator('dd')).toHaveText(/^\d+\.\d s$/);
+    await expect(figure(page, 'parse-time')).toHaveAttribute('data-value', /^\d+(\.\d+)?$/);
+    // Nothing restarted, so nothing was parsed again.
+    await expect(figure(page, 'parsed-again').locator('dd')).toHaveText('—');
+    await expect(figure(page, 'parsed-again')).toHaveAttribute('data-value', '0');
+    // The page's own figures carry their raw values too.
+    await expect(figure(page, 'fps')).toHaveAttribute('data-value', /^\d+$/);
+    await expect(figure(page, 'frame-gap')).toHaveAttribute('data-value', /^\d+(\.\d+)?$/);
+    // An input gives the latency a value.
+    await page.getByRole('heading', { name: 'Large-file editor' }).click();
+    await expect(figure(page, 'input').locator('dd')).toHaveText(/^\d+ ms$/, { timeout: 5_000 });
+    await expect(figure(page, 'input')).toHaveAttribute('data-value', /^\d+(\.\d+)?$/);
+  });
+
+  for (const other of ORDER.filter((b) => b !== build))
+    test(`${name}: the ${BUILDS[other].name} link opens that build, with no parameters`, async ({
+      page,
+    }) => {
+      await page.goto(`${path}?editor=main&read=topic`);
+      const builds = page.getByRole('status').locator('[data-build]');
+      await expect(builds).toHaveText('Build: Isoloop Native Native + worker');
+      await expect(builds.locator('[aria-current="page"]')).toHaveText(name);
+      await expect(builds.getByRole('link')).toHaveText(
+        ORDER.filter((b) => b !== build).map((b) => BUILDS[b].name),
+      );
+      await builds.getByRole('link', { name: BUILDS[other].name, exact: true }).click();
+      await expect(page).toHaveTitle(tab(other));
+      const url = new URL(page.url());
+      expect(url.pathname).toBe(new URL(BUILDS[other].path, 'http://x/').pathname);
+      expect(url.search).toBe('');
+      await expect(
+        page.getByRole('status').locator('[data-build] [aria-current="page"]'),
+      ).toHaveText(BUILDS[other].name);
+    });
+}
+
+/** Counts the `parse.stats` records on the bus from `earliest`, as the editor's readers start (E2E hook; A7c3 replaces it). */
+async function countPublished(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    type Kernel = {
+      subscribe(topic: unknown, fn: () => void, opts: { from: 'earliest' }): () => void;
+    };
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
+    const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
+      kernel: Kernel;
+      topics: Record<string, unknown>;
+    };
+    const seen = { n: 0 };
+    Reflect.set(globalThis, 'statsPublished', seen);
+    kernel.subscribe(
+      topics['parseStats'],
+      () => {
+        seen.n += 1;
+      },
+      { from: 'earliest' },
+    );
+  });
+}
+
+const published = (page: Page): Promise<number> =>
+  page.evaluate(() => Number(Reflect.get(Reflect.get(globalThis, 'statsPublished') ?? {}, 'n')));
+
+for (const read of ['watch', 'topic'] as const) {
+  const hook = read === 'topic' ? 'useTopic' : 'useWatch';
+
+  test(`Isoloop, read=${read}: the isolate editor reads with ${hook} and counts the values shown`, async ({
+    page,
+  }) => {
+    await open(page, read === 'topic' ? './?read=topic' : './');
+    await countPublished(page);
+    const editor = page.locator('[data-surface="editor"] [data-part="editor"]');
+    // The editor says how it reads, from its own config.
+    await expect(editor).toHaveAttribute('data-read', read);
+    await expect(strip(page).locator('[data-read]')).toHaveText(`Stats read with: ${hook}`);
+    // Shown before any file too, 0 included.
+    const shown = summary(page).locator('[data-stats-shown]');
+    await expect(shown).toHaveText(/^Stats updates shown: \d+$/);
+    // What the editor counted before the hook subscribed: the hook hears at
+    // most one of those again, the value the topic retains.
+    const before = Number(await shown.getAttribute('data-stats-shown'));
+
+    await pick(page, made(20_000));
+    await expect(summary(page)).toHaveAttribute('data-records', '20000', { timeout: 30_000 });
+    const count = Number(await shown.getAttribute('data-stats-shown'));
+    expect(count).toBeGreaterThan(0);
+    await expect(shown).toHaveText(`Stats updates shown: ${count.toLocaleString('en')}`);
+    expect(count).toBeLessThanOrEqual(before + (await published(page)));
+  });
+}
+
+test('Isoloop, editor=main: no reader line and no count', async ({ page }) => {
+  await open(page, './?editor=main&read=topic');
+  await expect(summary(page)).toBeVisible();
+  await expect(strip(page).locator('[data-read]')).toHaveCount(0);
+  await expect(summary(page).locator('[data-stats-shown]')).toHaveCount(0);
+});
