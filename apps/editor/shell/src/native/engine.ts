@@ -171,7 +171,7 @@ export function workerEngine(
   let client: EngineClient | undefined;
   /** When the running worker said it started. */
   let startedAt: number | undefined;
-  /** A worker has started before: each one that starts after it is a restart, as the kernel counts readies. */
+  /** A worker has started before: each one that starts after it is a restart, as the Isoloop build's page counts them. */
   let everStarted = false;
   let cancel: (() => void) | undefined;
   let file: EngineFile | undefined;

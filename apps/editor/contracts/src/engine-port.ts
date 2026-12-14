@@ -142,7 +142,7 @@ export function engineClient(port: EnginePort, listener: EngineListener): Engine
     }
   });
   port.addEventListener('error', (e) => {
-    fail(`its worker stopped: ${e.message ?? 'its script failed'}`);
+    fail(e.message ? `its worker failed: ${e.message}` : 'its worker failed');
   });
 
   const send = (call: EngineCall): void => {

@@ -198,18 +198,25 @@ type ToPage = (e: { data: EngineEvent }) => void;
 /** The page's side of a worker: `post` takes each call; `send` delivers an event, cloned. */
 function pagePort(post: (call: EngineCall) => void) {
   const toPage = new Set<ToPage>();
+  const onError = new Set<(e: { message?: string }) => void>();
   const port: EnginePort = {
     postMessage: post,
     addEventListener(type: 'message' | 'error', fn: ToPage | ((e: { message?: string }) => void)) {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the type names which listener it is
       if (type === 'message') toPage.add(fn as ToPage);
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the type names which listener it is
+      else onError.add(fn as (e: { message?: string }) => void);
     },
     terminate() {},
   };
   const send = (event: EngineEvent): void => {
     for (const fn of toPage) fn({ data: structuredClone(event) });
   };
-  return { port, send };
+  /** The worker's `error` event, as a script error or a failed load fires it. */
+  const error = (e: { message?: string }): void => {
+    for (const fn of onError) fn(e);
+  };
+  return { port, send, error };
 }
 
 /** `serveEngine` and `engineClient` joined in one thread, with structured clones, as a worker's messages are. */
@@ -295,4 +302,26 @@ describe('the engine in a worker of the page’s own (native + worker)', () => {
     await expect(client.page({ of: 'input', from: 0, count: 1 })).rejects.toThrow('no remote');
     expect(failed).toHaveBeenCalledWith('no remote');
   });
+
+  it.each([
+    ['with its message', { message: 'boom' }, 'its worker failed: boom'],
+    ['with no message', {}, 'its worker failed'],
+    ['with an empty message', { message: '' }, 'its worker failed'],
+  ])(
+    'fails waiting pages, and tells the page, when its worker errors %s',
+    async (_, event, why) => {
+      const failed = vi.fn();
+      const { port, error } = pagePort(() => {});
+      const client = engineClient(port, {
+        started: () => {},
+        state: () => {},
+        blocked: () => {},
+        failed,
+      });
+      const waiting = client.page({ of: 'input', from: 0, count: 1 });
+      error(event);
+      await expect(waiting).rejects.toThrow(why);
+      expect(failed).toHaveBeenCalledWith(why);
+    },
+  );
 });
