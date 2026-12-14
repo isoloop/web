@@ -71,6 +71,7 @@ for (const build of ORDER) {
     await expect(figure(page, 'parsed').locator('dd')).toHaveText('—');
     await expect(figure(page, 'parsed-again').locator('dd')).toHaveText('—');
 
+    await recordStrip(page);
     // 20,000 lines, about 600 KiB: under 1 MiB, so "Parsed" is in KiB.
     const size = await pick(page, made(20_000));
     expect(size).toBeLessThan(1024 * 1024);
@@ -85,6 +86,10 @@ for (const build of ORDER) {
     // Nothing restarted, so nothing was parsed again.
     await expect(figure(page, 'parsed-again').locator('dd')).toHaveText('—');
     await expect(figure(page, 'parsed-again')).toHaveAttribute('data-value', '0');
+    // "Parse time" fills in the same render as "Parsed", never after it.
+    const log = await stripLog(page);
+    expect(log.some(([, parsed]) => parsed !== '—')).toBe(true);
+    expect(log.filter(([time, parsed]) => parsed !== '—' && time === '—')).toEqual([]);
     // The page's own figures carry their raw values too.
     await expect(figure(page, 'fps')).toHaveAttribute('data-value', /^\d+$/);
     await expect(figure(page, 'frame-gap')).toHaveAttribute('data-value', /^\d+(\.\d+)?$/);
@@ -234,6 +239,12 @@ for (const build of ['isoloop', 'native-workers'] as const)
     // last file's figures go (the maintainer's ruling on A7c2's review).
     await pick(page, made(5_000));
     await expect(page.getByRole('region', { name: 'Files' })).toContainText('strip.ndjson');
+    // The status bar has no record for this file either: it shows why the
+    // engine stopped, and no share of the new file (the old file's bytes
+    // over the new file's size, before).
+    const status = page.getByRole('status');
+    await expect(status.locator('[data-engine]')).toHaveCount(0);
+    await expect(status.locator('[data-failure="engine"]')).toContainText('The engine stopped');
     for (const key of ['parse-time', 'parsed', 'parsed-again'] as const) {
       // oxlint-disable-next-line no-await-in-loop -- one figure after another
       await expect(figure(page, key).locator('dd')).toHaveText('—');

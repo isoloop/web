@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { inLastSecond, longestGap, median } from './measure.ts';
 import {
+  clockStep,
+  NO_CLOCK,
   clockMs,
   fileFigures,
   fileProgress,
@@ -226,5 +228,33 @@ describe('the parse figures the strip shows', () => {
     expect(
       fileFigures({ progress: p, clock: undefined, openId: 'a', openSize: 50, now: 0 }).size,
     ).toBe(50);
+  });
+});
+
+describe('the clock as the strip steps it in each render', () => {
+  it('hears a record once, however often the strip renders it', () => {
+    const a = at('a', 10);
+    const one = clockStep(NO_CLOCK, a, false, 1_000);
+    expect(clockStep(one, a, false, 5_000)).toBe(one);
+    expect(clockMs(one.clock, 1_000)).toBe(0);
+    expect(clockMs(one.clock, 1_200)).toBe(200);
+  });
+
+  it('holds once at the stop, at a record heard in the same render', () => {
+    const a = at('a', 10);
+    const s = clockStep(NO_CLOCK, a, true, 1_000);
+    expect(clockMs(s.clock, 9_000)).toBe(0);
+    expect(clockStep(s, a, true, 9_000)).toBe(s);
+    // A later record for the file keeps the hold.
+    expect(clockMs(clockStep(s, at('a', 30), true, 9_000).clock, 20_000)).toBe(0);
+  });
+
+  it('lets a file opened after the stop run, from its first record on', () => {
+    let s = clockStep(NO_CLOCK, at('a', 10), false, 0);
+    s = clockStep(s, at('a', 20), true, 1_000);
+    expect(clockMs(s.clock, 50_000)).toBe(1_000);
+    s = clockStep(s, at('b', 0), true, 60_000);
+    s = clockStep(s, at('b', 50), true, 61_000);
+    expect(clockMs(s.clock, 62_000)).toBe(2_000);
   });
 });

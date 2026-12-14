@@ -102,6 +102,7 @@ export function Shell({
 }: ShellProps) {
   const surface = useRef<HTMLDivElement>(null);
   const progress = useProgress();
+  const shown = forOpenFile(progress, openId, failures.engine !== undefined);
   const degraded = useSyncExternalStore(
     (fn) => durability.subscribe(fn),
     () => durability.get(),
@@ -146,9 +147,9 @@ export function Shell({
         <span data-mode="editor">Editor: {WHERE[where.editor]}</span>
         <span data-mode="engine">Engine: {WHERE[where.engine]}</span>
         {/* An engine that failed before its first record isn't starting any more: its failure says why. */}
-        {(progress || !failures.engine) && (
-          <span data-engine={progress ? 'ready' : 'waiting'}>
-            {progress ? progressText(progress, openSize) : 'Engine starting'}
+        {(shown || !failures.engine) && (
+          <span data-engine={shown ? 'ready' : 'waiting'}>
+            {shown ? progressText(shown, openSize) : 'Engine starting'}
           </span>
         )}
         {restarts > 0 && <span data-restarts={restarts}>Engine restarts: {restarts}</span>}
@@ -173,8 +174,32 @@ export function Shell({
   );
 }
 
+/** No lines parsed yet: what a file shows before its first progress record. */
+const NO_LINES = { lines: 0, bytes: 0 } as const;
+
+/**
+ * The progress the status bar counts for the file open now. A record for
+ * another file isn't this file's: before this file's first record the bar
+ * shows what it shows for any file then, no lines parsed. After the engine
+ * stopped for good this file gets no record, so, as for an engine that failed
+ * before its first one, the bar shows only why it stopped. A record that
+ * names no file, a restarted engine's first, still counts.
+ */
+export function forOpenFile(
+  progress: Progress | undefined,
+  openId: string | undefined,
+  engineFailed: boolean,
+): Pick<Progress, 'lines' | 'bytes'> | undefined {
+  if (!progress || openId === undefined || progress.id === undefined || progress.id === openId)
+    return progress;
+  return engineFailed ? undefined : NO_LINES;
+}
+
 /** Lines parsed, and the share of the open file when its size is known. */
-export function progressText(progress: Progress, size: number | undefined): string {
+export function progressText(
+  progress: Pick<Progress, 'lines' | 'bytes'>,
+  size: number | undefined,
+): string {
   const lines = `${progress.lines.toLocaleString('en')} lines`;
   if (!size) return lines;
   return `${lines}, ${Math.min(100, Math.floor((progress.bytes / size) * 100))}% parsed`;

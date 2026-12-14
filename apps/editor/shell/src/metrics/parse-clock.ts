@@ -62,6 +62,38 @@ export function nextClock(
 export const haltClock = (clock: ParseClock | undefined): ParseClock | undefined =>
   clock && !clock.ended && !clock.halted ? { ...clock, halted: true } : clock;
 
+/** The clock as the strip keeps it, with what it last heard. */
+export type ClockState = {
+  readonly clock: ParseClock | undefined;
+  /** The last progress record the clock heard. */
+  readonly seen: unknown;
+  /** Whether the engine had stopped for good at the last step. */
+  readonly stopped: boolean;
+};
+
+export const NO_CLOCK: ClockState = { clock: undefined, seen: undefined, stopped: false };
+
+/**
+ * The clock after a render that has `progress` as the newest record and
+ * `stopped` as the engine's state, at `now`. It runs during the render, so
+ * "Parse time" fills in the same render as "Parsed". The same record moves it
+ * once however often the strip renders, and the engine's stop holds the
+ * clock running then only once, so another file opened after starts a clock
+ * that runs.
+ */
+export function clockStep(
+  state: ClockState,
+  progress: ClockProgress | undefined,
+  stopped: boolean,
+  now: number,
+): ClockState {
+  let { clock } = state;
+  if (progress !== state.seen) clock = nextClock(clock, progress, now);
+  if (stopped && !state.stopped) clock = haltClock(clock);
+  if (clock === state.clock && progress === state.seen && stopped === state.stopped) return state;
+  return { clock, seen: progress, stopped };
+}
+
 /** The parse's time at `now`, ms, or `undefined` before a file's first record. */
 export const clockMs = (clock: ParseClock | undefined, now: number): number | undefined =>
   clock && (clock.ended || clock.blocked || clock.halted ? clock.last : now) - clock.start;

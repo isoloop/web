@@ -6,6 +6,7 @@ import {
   buildHref,
   DEGRADED,
   failureText,
+  forOpenFile,
   progressText,
   type Build,
 } from './Shell.tsx';
@@ -100,5 +101,33 @@ describe('the build links (decision 99)', () => {
         expect(
           new URL(buildHref(from, to), `https://x${BUILT_AT[from]}?editor=main&read=topic`).href,
         ).toBe(`https://x${BUILT_AT[to]}`);
+  });
+});
+
+/** A record of 40 lines, for file `id` or, with none, for no file. */
+const of = (id?: string) => ({
+  ...progress,
+  ...(id !== undefined && { id }),
+  lines: 40,
+  bytes: 400,
+});
+
+describe('the status bar’s progress for the open file', () => {
+  it('counts the open file’s record, and one that names no file', () => {
+    expect(forOpenFile(of('a'), 'a', false)).toEqual(of('a'));
+    expect(forOpenFile(of(), 'a', false)).toEqual(of());
+    expect(forOpenFile(of('a'), undefined, false)).toEqual(of('a'));
+    expect(forOpenFile(undefined, 'a', false)).toBeUndefined();
+  });
+
+  it('shows no lines yet for a file opened since the last record', () => {
+    const shown = forOpenFile(of('a'), 'b', false);
+    expect(shown && progressText(shown, 1_000)).toBe('0 lines, 0% parsed');
+  });
+
+  it('shows nothing for a file opened after the engine stopped for good', () => {
+    expect(forOpenFile(of('a'), 'b', true)).toBeUndefined();
+    // The file that was open when it stopped keeps its figure.
+    expect(forOpenFile(of('a'), 'a', true)).toEqual(of('a'));
   });
 });

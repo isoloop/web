@@ -8,7 +8,7 @@ import type { Progress } from 'editor-contracts';
 import type { StatsReader } from 'editor-contracts/values';
 import { useEffect, useRef, useState } from 'react';
 import { mainThread, type MainThread } from './measure.ts';
-import { fileFigures, fileProgress, haltClock, nextClock, type ParseClock } from './parse-clock.ts';
+import { clockStep, fileFigures, fileProgress, NO_CLOCK, type ClockState } from './parse-clock.ts';
 import { STRIP_TEXT } from './strip-text.ts';
 
 /** How often the strip reads its figures again. */
@@ -53,24 +53,18 @@ export function Strip({
     const id = setInterval(() => setNow({ at: performance.now(), main: measure() }), EVERY_MS);
     return () => clearInterval(id);
   }, []);
-  // The clock hears each progress record after the render that shows it, and
-  // sets no state, so a record costs the page no render of its own; the
-  // strip shows the clock from its next render.
-  const clock = useRef<ParseClock>(undefined);
-  useEffect(() => {
-    clock.current = nextClock(clock.current, newest, performance.now());
-  }, [newest]);
-  // After the progress effect, so a record and the stop in one render hold at that record.
-  useEffect(() => {
-    if (engineStopped) clock.current = haltClock(clock.current);
-  }, [engineStopped]);
+  // The clock hears each progress record in the render that shows it, so
+  // "Parse time" fills with "Parsed"; it sets no state, so a record costs the
+  // page no render of its own.
+  const clock = useRef<ClockState>(NO_CLOCK);
+  clock.current = clockStep(clock.current, newest, engineStopped, performance.now());
   // The newest record that names a file, so a restarted engine's first record doesn't blank the figures.
   const withFile = useRef<Progress>(undefined);
   withFile.current = fileProgress(withFile.current, newest);
   const { main, at } = now;
   const parse = fileFigures({
     progress: withFile.current,
-    clock: clock.current,
+    clock: clock.current.clock,
     openId,
     openSize,
     now: at,

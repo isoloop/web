@@ -99,7 +99,7 @@ Whole numbers for fps and ms; one decimal for seconds and MiB; whole KiB, rounde
 
 ## The status bar
 
-The three builds, the current one as text and the other two as links, and where each part runs; the engine's lines parsed and the share of the open file, from `kernel.watch` on `parse.progress` (the page's store in the native builds); why the bus keeps its persistent topics in memory, from the kernel's `bus:durability_degraded`, when it does (listened to from the task the kernel is made in, so the one-time event is never missed); the count of `mf:` messages; the engine's restarts after a crash; and why a part didn't start, or stopped after it had.
+The three builds, the current one as text and the other two as links, and where each part runs; the engine's lines parsed and the share of the open file, from `kernel.watch` on `parse.progress` (the page's store in the native builds); why the bus keeps its persistent topics in memory, from the kernel's `bus:durability_degraded`, when it does (listened to from the task the kernel is made in, so the one-time event is never missed); the count of `mf:` messages; the engine's restarts after a crash; and why a part didn't start, or stopped after it had. The lines and the share are the open file's: before its first progress record the bar shows 0 lines, and a file opened after the engine stopped for good gets none, so the bar shows only why the engine stopped.
 
 ## Shared Preact
 
