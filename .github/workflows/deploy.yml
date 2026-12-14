@@ -79,6 +79,7 @@ jobs:
         env:
           PAGES_URL: ${{ steps.pages.outputs.base_url }}
         run: |
+          case "$PAGES_URL" in https://*) ;; *) echo "::error title=Deploy::configure-pages gave no https base_url ('$PAGES_URL'); the editor's remotes need one."; exit 1 ;; esac
           remotes="${PAGES_URL%/}/examples/editor/remotes"
           VITE_EDITOR_REMOTE="$remotes/editor/" VITE_ENGINE_REMOTE="$remotes/engine/" \
             pnpm --filter ./apps/editor/shell build

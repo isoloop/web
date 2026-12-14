@@ -41,6 +41,8 @@ In dev, the server has only the site's own pages, so `/examples/`'s frames don't
 
 ```bash
 pnpm --filter "./apps/dashboards/*" --filter ./apps/basic --filter ./apps/processor --filter ./apps/site build
+# The editor loads its remotes from absolute URLs fixed at build time: here, where `serve` puts them.
+VITE_EDITOR_REMOTE=http://localhost:4799/examples/editor/remotes/editor/ VITE_ENGINE_REMOTE=http://localhost:4799/examples/editor/remotes/engine/ pnpm --filter ./apps/editor/shell build
 pnpm --filter ui build:specimens
 SITE=1 scripts/assemble-site.sh site     # from the repo root; SITE=1 includes the site's pages
 pnpm --filter site linkcheck ../../site
