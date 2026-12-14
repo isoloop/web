@@ -115,3 +115,19 @@ export function busy(ms: number): void {
     // Nothing: the point is the wait.
   }
 }
+
+/**
+ * How the isolate editor reads `parse.stats` (decisions 14 and 99), set by
+ * the page's `?read=` and handed to the isolate as its `config`: `watch`
+ * reads with `useWatch`, `topic` with `useTopic` from `earliest`.
+ */
+export type StatsReader = 'watch' | 'topic';
+
+/** The isolate editor's `config`. */
+export type EditorConfig = { read: StatsReader };
+
+/** The reader an isolate editor's `config` names; with none, or any other, `watch`. */
+export const statsReaderOf = (config: unknown): StatsReader =>
+  typeof config === 'object' && config !== null && Reflect.get(config, 'read') === 'topic'
+    ? 'topic'
+    : 'watch';

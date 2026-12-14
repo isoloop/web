@@ -1,9 +1,13 @@
 // The shell's page (decision 1): the layout, the file controls, the block and
-// crash controls (src/Controls.tsx), the editor's surface and the status bar,
-// in all three builds (decision 8). The metrics strip (A7c2) comes later.
+// crash controls (src/Controls.tsx), the metrics strip (src/metrics/Strip.tsx),
+// the editor's surface and the status bar, in all three builds (decision 8).
+// The status bar's "Build:" names the three builds: the current one as text,
+// the other two as links (decisions 96 and 99).
 import type { Progress } from 'editor-contracts';
+import type { StatsReader } from 'editor-contracts/values';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Degraded, Durability } from './durability.ts';
+import { Strip } from './metrics/Strip.tsx';
 import { MF_CHANNEL } from './mf-channel.ts';
 import { PARTS, type RemoteName } from './remotes.ts';
 
@@ -19,12 +23,30 @@ const WHERE: Readonly<Record<Where, string>> = {
 /** The three builds (decision 8). */
 export type Build = 'isoloop' | 'native' | 'native-workers';
 
+/** The builds in the order the status bar names them. */
+export const BUILDS: readonly Build[] = ['isoloop', 'native', 'native-workers'];
+
 /** Each build's name, as the status bar says it. */
 export const BUILD_NAMES: Readonly<Record<Build, string>> = {
   isoloop: 'Isoloop',
-  native: 'native',
-  'native-workers': 'native + worker',
+  native: 'Native',
+  'native-workers': 'Native + worker',
 };
+
+/** Each build's folder, from the Isoloop build's (vite.config.ts). */
+const BUILD_DIRS: Readonly<Record<Build, string>> = {
+  isoloop: '',
+  native: 'native/',
+  'native-workers': 'native-workers/',
+};
+
+/**
+ * The link from one build's page to another's: relative, to the other
+ * build's folder, with none of the page's parameters, since the native builds
+ * read none (decision 99).
+ */
+export const buildHref = (from: Build, to: Build): string =>
+  `${from === 'isoloop' ? './' : '../'}${BUILD_DIRS[to]}`;
 
 /** Why each part that failed to start, or stopped after it had, did, by part. */
 export type Failures = Readonly<Partial<Record<RemoteName, string>>>;
@@ -47,8 +69,12 @@ export type ShellProps = {
   restarts?: number;
   /** The size of the file open now, for the share parsed. */
   openSize?: number | undefined;
+  /** The id of the file open now, whose figures the metrics strip shows. */
+  openId?: string | undefined;
   /** Why the bus keeps its persistent topics in memory, listened to since the kernel was made. The native builds have no bus. */
   durability?: Durability;
+  /** How the isolate editor reads `parse.stats` (`?read=`), when the editor is an isolate. */
+  read?: StatsReader | undefined;
 };
 
 const NO_DURABILITY: Durability = { get: () => undefined, subscribe: () => () => {} };
@@ -70,10 +96,13 @@ export function Shell({
   controls,
   restarts = 0,
   openSize,
+  openId,
   durability = NO_DURABILITY,
+  read,
 }: ShellProps) {
   const surface = useRef<HTMLDivElement>(null);
   const progress = useProgress();
+  const shown = forOpenFile(progress, openId, failures.engine !== undefined);
   const degraded = useSyncExternalStore(
     (fn) => durability.subscribe(fn),
     () => durability.get(),
@@ -90,15 +119,37 @@ export function Shell({
       </header>
       {files}
       {controls}
+      <Strip
+        progress={progress}
+        openId={openId}
+        openSize={openSize}
+        read={read}
+        engineStopped={failures.engine !== undefined}
+      />
       <div ref={surface} className="editor-surface" data-surface="editor" />
       <footer className="status-bar" role="status">
-        <span data-build={build}>Build: {BUILD_NAMES[build]}</span>
+        <span data-build={build}>
+          Build:{' '}
+          <span className="build-links">
+            {BUILDS.map((b) =>
+              b === build ? (
+                <span key={b} aria-current="page">
+                  {BUILD_NAMES[b]}
+                </span>
+              ) : (
+                <a key={b} href={buildHref(build, b)}>
+                  {BUILD_NAMES[b]}
+                </a>
+              ),
+            )}
+          </span>
+        </span>
         <span data-mode="editor">Editor: {WHERE[where.editor]}</span>
         <span data-mode="engine">Engine: {WHERE[where.engine]}</span>
         {/* An engine that failed before its first record isn't starting any more: its failure says why. */}
-        {(progress || !failures.engine) && (
-          <span data-engine={progress ? 'ready' : 'waiting'}>
-            {progress ? progressText(progress, openSize) : 'Engine starting'}
+        {(shown || !failures.engine) && (
+          <span data-engine={shown ? 'ready' : 'waiting'}>
+            {shown ? progressText(shown, openSize) : 'Engine starting'}
           </span>
         )}
         {restarts > 0 && <span data-restarts={restarts}>Engine restarts: {restarts}</span>}
@@ -123,8 +174,32 @@ export function Shell({
   );
 }
 
+/** No lines parsed yet: what a file shows before its first progress record. */
+const NO_LINES = { lines: 0, bytes: 0 } as const;
+
+/**
+ * The progress the status bar counts for the file open now. A record for
+ * another file isn't this file's: before this file's first record the bar
+ * shows what it shows for any file then, no lines parsed. After the engine
+ * stopped for good this file gets no record, so, as for an engine that failed
+ * before its first one, the bar shows only why it stopped. A record that
+ * names no file, a restarted engine's first, still counts.
+ */
+export function forOpenFile(
+  progress: Progress | undefined,
+  openId: string | undefined,
+  engineFailed: boolean,
+): Pick<Progress, 'lines' | 'bytes'> | undefined {
+  if (!progress || openId === undefined || progress.id === undefined || progress.id === openId)
+    return progress;
+  return engineFailed ? undefined : NO_LINES;
+}
+
 /** Lines parsed, and the share of the open file when its size is known. */
-export function progressText(progress: Progress, size: number | undefined): string {
+export function progressText(
+  progress: Pick<Progress, 'lines' | 'bytes'>,
+  size: number | undefined,
+): string {
   const lines = `${progress.lines.toLocaleString('en')} lines`;
   if (!size) return lines;
   return `${lines}, ${Math.min(100, Math.floor((progress.bytes / size) * 100))}% parsed`;

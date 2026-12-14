@@ -143,6 +143,7 @@ export async function startNative({ build, mainThread, engine: start }: NativeOp
         controls={<Controls parts={controls} />}
         restarts={engineStatus?.restarts ?? 0}
         openSize={current?.size}
+        openId={current?.id}
         files={
           <OpenFiles
             files={files}

@@ -6,7 +6,7 @@
 // file, storage is full, or another error; decision 78), the input viewer
 // (A5a), the query box's input (A4b), and the output viewer, the summary and
 // the error list (A5b).
-import type { LineError, Progress, Stats } from 'editor-contracts';
+import type { LineError, Progress, Stats, StatsReader } from 'editor-contracts';
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
 import {
   addError,
@@ -20,6 +20,7 @@ import {
 } from '../panels/errors.ts';
 import { blockedText } from '../panels/blocked.ts';
 import { ErrorList } from '../panels/ErrorList.tsx';
+import { useShown } from '../panels/shown.ts';
 import { Summary } from '../panels/Summary.tsx';
 import { InputViewer } from '../viewer/InputViewer.tsx';
 import { OutputViewer } from '../viewer/OutputViewer.tsx';
@@ -31,6 +32,11 @@ export type Where = 'main' | 'isolate';
 
 export type EditorProps = {
   where: Where;
+  /**
+   * How `useStats` reads `parse.stats` (`?read=`, decision 99), in an
+   * isolate only. The summary then shows how many values the reader handed it.
+   */
+  read?: StatsReader;
   /** The engine's newest `parse.progress`, or `undefined` before it has one. */
   useProgress: () => Progress | undefined;
   /** Asks for a `results.page` page; the function must be stable. */
@@ -51,6 +57,7 @@ export type EditorProps = {
 
 export function Editor({
   where,
+  read,
   useProgress,
   useRequestPage,
   useStats,
@@ -63,6 +70,7 @@ export function Editor({
   const publishQuery = usePublishQuery();
   const request = useRequestPage();
   const stats = useStats();
+  const statsShown = useShown(read !== undefined, stats, progress?.id);
   const [errors, setErrors] = useState(NO_ERRORS);
   useErrors(useCallback((error: LineError) => setErrors((list) => addError(list, error)), []));
   useEffect(() => setErrors((list) => addProgress(list, progress?.id)), [progress]);
@@ -76,7 +84,7 @@ export function Editor({
   useEffect(() => note.update(short, progress?.id, shown), [note, short, progress?.id, shown]);
   const blocked = blockedText(progress);
   return (
-    <section class="editor" data-part="editor" data-where={where}>
+    <section class="editor" data-part="editor" data-where={where} data-read={read}>
       <h2>Editor</h2>
       <p>
         Running {where === 'main' ? 'on the main thread' : 'in an isolate'}. Engine:{' '}
@@ -89,7 +97,7 @@ export function Editor({
       <QueryBox publish={publishQuery} />
       <OutputViewer progress={progress} request={request} />
       <div class="panels">
-        <Summary stats={stats} />
+        <Summary stats={stats} {...(read && { shown: statsShown })} />
         <ErrorList errors={shown} total={stats?.errors} missed={missed} />
       </div>
     </section>

@@ -5,7 +5,7 @@ import { holdResponder, type EditorBus } from 'editor-contracts/bus';
 import { EDITOR_GRANTS, ENGINE_GRANTS } from 'editor-contracts/grants';
 import { describe, expect, it, vi } from 'vitest';
 import type { MainThreadRemotes } from './main-thread.ts';
-import { modesFrom, type Modes } from './mode.ts';
+import { modesFrom, readFrom, type Modes } from './mode.ts';
 import { startParts, type PartsKernel } from './parts.ts';
 import { PREACT_VERSION } from './preact.ts';
 import type { RemoteName } from './remotes.ts';
@@ -142,6 +142,15 @@ describe('modesFrom', () => {
   });
 });
 
+describe('readFrom', () => {
+  it('reads with a watch by default, and with useTopic for `?read=topic` only', () => {
+    expect(readFrom(new URLSearchParams(''))).toBe('watch');
+    expect(readFrom(new URLSearchParams('read=watch'))).toBe('watch');
+    expect(readFrom(new URLSearchParams('read=topic'))).toBe('topic');
+    expect(readFrom(new URLSearchParams('read=Topic'))).toBe('watch');
+  });
+});
+
 describe('the parts as isolates', () => {
   it('spawn through mf:, each in its own remote’s pool, with its grants, before startParts returns', () => {
     const { kernel, spawned } = hostLikeKernel();
@@ -152,10 +161,18 @@ describe('the parts as isolates', () => {
         id: 'editor',
         src: 'mf:editor/Editor.isolate',
         surface,
+        config: { read: 'watch' },
         grants: EDITOR_GRANTS,
         pool: 'editor',
       },
     ]);
+  });
+
+  it('hand the editor how to read `parse.stats` in its config (decision 99)', () => {
+    const { kernel, spawned } = hostLikeKernel();
+    startParts(kernel, ISOLATES, surface, noRemotes, vi.fn(), [], () => {}, 'topic');
+    expect(spawned.find((m) => m.id === 'editor')?.config).toEqual({ read: 'topic' });
+    expect(spawned.find((m) => m.id === 'engine')).not.toHaveProperty('config');
   });
 
   it('report their own `failed` event, with the last crash’s message, as their own part', () => {
