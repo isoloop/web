@@ -26,8 +26,10 @@ body {
   --ui-surface: #1b1e22;
   --ui-text: #ddd;
   --ui-text-muted: #9aa0a6;
-  /* Decorative edges (the viewers, the panels), and control edges, which
-     need 3:1 against what's beside them (ADR 0003, decision 8). */
+  /* Decorative edges (the viewers, the panels), and field edges, which need
+     3:1 against what's beside them (WCAG 1.4.11). Buttons and segmented
+     controls are identified by their text, so they keep the dashboards'
+     quieter edge. */
   --ui-rule: #2a2d31;
   --ui-border: #6b7076;
   --ui-accent: #8ab4f8;
