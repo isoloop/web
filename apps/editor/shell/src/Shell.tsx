@@ -1,9 +1,10 @@
 // The shell's page (decision 1), laid out as the plant and markets dashboards
-// are: the header with the block and crash controls (src/Controls.tsx), the
-// metrics strip (src/metrics/Strip.tsx), the file controls, the editor's
-// surface and the status bar, in all three builds (decision 8).
-// The status bar's "Build:" names the three builds: the current one as text,
-// the other two as links (decisions 96 and 99).
+// are: the header with the build switch and the block and crash controls
+// (src/Controls.tsx), the metrics strip (src/metrics/Strip.tsx), the file
+// controls, the editor's surface and the status bar, in all three builds
+// (decision 8). The header's "Build" switch and the status bar's "Build:" name
+// the three builds: the current one as text, the other two as links
+// (decisions 96 and 99).
 import type { Progress } from 'editor-contracts';
 import type { StatsReader } from 'editor-contracts/values';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -120,6 +121,22 @@ export function Shell({
     <>
       <header className="editor-header">
         <h1>Large-file editor</h1>
+        <nav className="builds seg" aria-label="Builds">
+          <span className="seg-label">Build</span>
+          <span className="seg-items">
+            {BUILDS.map((b) =>
+              b === build ? (
+                <span key={b} aria-current="page">
+                  {BUILD_NAMES[b]}
+                </span>
+              ) : (
+                <a key={b} href={buildHref(build, b)}>
+                  {BUILD_NAMES[b]}
+                </a>
+              ),
+            )}
+          </span>
+        </nav>
         {controls}
       </header>
       <Strip

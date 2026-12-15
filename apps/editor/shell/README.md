@@ -86,7 +86,7 @@ Without OPFS (decision 28) the stored files, their controls and "keep for later"
 
 ## The page's look
 
-The page has the plant and markets dashboards' layout and colours: `ui`'s fixed-dark bar back to the site, a header with the title and the block and crash controls as segmented controls, then the metrics strip, the file controls, the editor and the status bar. It's dark only, as they are. The dashboards keep their colours as values in their own `page.css`, and [`src/page.css`](src/page.css) uses the same ones. It also sets `ui`'s colour tokens to them on the page's root, so the editor remote's styles, which read those tokens, take the same colours in an isolate's surface and on the main thread.
+The page has the plant and markets dashboards' layout and colours: `ui`'s fixed-dark bar back to the site, a header with the title, a build switch ("Build", then the three builds, linked as the status bar links them) and the block and crash controls, as segmented controls, then the metrics strip, the file controls, the editor and the status bar. It's dark only, as they are. The dashboards keep their colours as values in their own `page.css`, and [`src/page.css`](src/page.css) uses the same ones. It also sets `ui`'s colour tokens to them on the page's root, so the editor remote's styles, which read those tokens, take the same colours in an isolate's surface and on the main thread.
 
 ## The metrics strip
 
