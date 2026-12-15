@@ -92,7 +92,10 @@ for (const editor of ['isolate', 'main'] as const) {
     await expect(box(page)).toHaveAttribute('data-plan', /.+/);
     // Published before the parse reached the end.
     const parsed = await page.getByRole('status').locator('[data-engine]').textContent();
-    expect(Number(parsed?.replace(/\D/g, ''))).toBeLessThan(3_000_000);
+    // "N lines, P% parsed": the page opened the file, so it knows the share too.
+    const lines = Number(/^([\d,]+) lines/.exec(parsed ?? '')?.[1]?.replaceAll(',', '') ?? NaN);
+    expect(lines).toBeLessThan(3_000_000);
+    expect(parsed).not.toContain('100% parsed');
     const planId = await box(page).getAttribute('data-plan');
     await expect(output(page)).toHaveAttribute('data-plan', planId ?? '', { timeout: 30_000 });
     await outputDone(page, 1);

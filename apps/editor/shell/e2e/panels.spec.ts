@@ -81,12 +81,12 @@ for (const editor of ['isolate', 'main'] as const) {
 
 const entries = (page: Page) => errorList(page).locator('li');
 const inputFile = (page: Page) => page.locator('[data-viewer="input"]');
-/** Lines the engine has parsed, from the status line: "ready, N lines parsed". */
+/** Lines the engine has parsed, from the status line: "N lines, P% parsed". */
 const linesParsed = async (page: Page): Promise<number> =>
   Number(
-    (await page.getByRole('status').locator('[data-engine]').textContent())?.match(
-      /(\d+) lines/,
-    )?.[1],
+    (await page.getByRole('status').locator('[data-engine]').textContent())
+      ?.match(/([\d,]+) lines/)?.[1]
+      ?.replaceAll(',', ''),
   );
 /**
  * The list says it's missing errors only once it has stayed short for 2 s

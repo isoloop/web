@@ -61,9 +61,18 @@ export async function typeQuery(page: Page, text: string): Promise<string> {
   const before = await box.getAttribute('data-plan');
   await page.getByRole('textbox', { name: 'Query' }).fill(text);
   await expect(box).toHaveAttribute('data-state', 'valid');
-  await expect(box).not.toHaveAttribute('data-plan', before ?? '', { timeout: 10_000 });
-  const planId = await box.getAttribute('data-plan');
-  if (!planId) throw new Error(`the query box published nothing for ${text}`);
+  // A plan id, and not the one before: the box sets it once the pause publishes.
+  let planId: string | null = null;
+  await expect
+    .poll(
+      async () => {
+        planId = await box.getAttribute('data-plan');
+        return planId !== null && planId !== '' && planId !== before;
+      },
+      { message: `the query box published ${text}`, timeout: 10_000 },
+    )
+    .toBe(true);
+  if (planId === null) throw new Error(`the query box published nothing for ${text}`);
   return planId;
 }
 

@@ -162,6 +162,9 @@ for (const editor of ['isolate', 'main'] as const) {
         Reflect.set(globalThis, 'lefts', seen);
         el.addEventListener('scroll', () => seen.push(el.scrollLeft));
       });
+      // The open file's line in the Files region pushes the viewer down: bring
+      // it into the window, so the wheel lands on it.
+      await port(page).evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 40));
       const box = await port(page).boundingBox();
       if (!box) throw new Error('no viewport box');
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
