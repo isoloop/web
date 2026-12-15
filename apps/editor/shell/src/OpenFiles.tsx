@@ -1,7 +1,9 @@
 // The shell's file controls (decisions 5, 9, 27 to 29): drop or pick a file,
 // generate one, reopen a stored one, and clear them. Without OPFS (decision
 // 28) the stored files are hidden and the generator offers only the sizes
-// that fit in memory.
+// that fit in memory. A switch shows either the Open view (pick, stored
+// files) or the Generate view; dropping a file works on either, and the line
+// naming the open file shows under both.
 import type { KeepReply } from 'editor-contracts';
 import { MEMORY_MAX_BYTES } from 'editor-contracts/values';
 import { bytesOf, generatedName, SIZES_MIB } from 'editor-generator';
@@ -65,6 +67,13 @@ export const keptText = (reply: KeepReply): string =>
  */
 export const AFTER_FAILURE = { tries: 20, retryMs: 250 } as const;
 
+/** The two views of the file controls, as the switch names them. */
+export type FilesView = 'open' | 'generate';
+const VIEWS: readonly (readonly [FilesView, string])[] = [
+  ['open', 'Open'],
+  ['generate', 'Generate'],
+];
+
 const MIB = 1024 * 1024;
 const sizeText = (bytes: number): string =>
   bytes < MIB ? `${Math.ceil(bytes / 1024)} KiB` : `${(bytes / MIB).toFixed(1)} MiB`;
@@ -122,6 +131,7 @@ export function OpenFiles({
   const [mib, setMib] = useState<number>(SIZES_MIB[0]);
   const [seed, setSeed] = useState(1);
   const [dragging, setDragging] = useState(false);
+  const [view, setView] = useState<FilesView>('open');
 
   const refresh = useCallback(async () => {
     if (root) setStored(await listStored(root));
@@ -179,92 +189,120 @@ export function OpenFiles({
       onDragLeave={() => setDragging(false)}
       onDrop={onDrop}
     >
-      <div className="open-files-row">
-        <label className="ui-button">
-          Open a file
-          <input
-            type="file"
-            accept=".ndjson,.jsonl,.json,.log,.txt,application/x-ndjson,application/json,text/plain"
-            disabled={busy !== undefined}
-            onChange={(e) => {
-              open(e.currentTarget.files?.[0]);
-              e.currentTarget.value = '';
-            }}
-            hidden
-          />
-        </label>
-        <span>or drop one here. It’s read where it is and never leaves the device.</span>
-      </div>
-      {canGenerate ? (
-        <div className="open-files-row">
-          <label>
-            Size{' '}
-            <select
-              value={mib}
-              onChange={(e) => setMib(Number(e.currentTarget.value))}
-              data-sizes={sizes.join(',')}
+      <div className="files-view seg" role="group" aria-label="Open or generate">
+        <span className="seg-items">
+          {VIEWS.map(([value, text]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={value === view}
+              onClick={() => setView(value)}
             >
-              {sizes.map((s) => (
-                <option key={s} value={s}>
-                  {s} MiB
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Seed{' '}
-            <input
-              type="number"
-              min={1}
-              step={1}
-              value={seed}
-              onChange={(e) => setSeed(Math.max(1, Math.floor(Number(e.currentTarget.value)) || 1))}
-            />
-          </label>
-          <button
-            type="button"
-            className="ui-button"
-            disabled={busy !== undefined}
-            onClick={generate}
-          >
-            Generate logs
-          </button>
-          {!root && (
-            <span>Without storage for the page, files over 60 MiB can’t be generated.</span>
+              {text}
+            </button>
+          ))}
+        </span>
+      </div>
+      {view === 'open' && (
+        <>
+          <div className="open-files-row">
+            <label className="ui-button">
+              Open a file
+              <input
+                type="file"
+                accept=".ndjson,.jsonl,.json,.log,.txt,application/x-ndjson,application/json,text/plain"
+                disabled={busy !== undefined}
+                onChange={(e) => {
+                  open(e.currentTarget.files?.[0]);
+                  e.currentTarget.value = '';
+                }}
+                hidden
+              />
+            </label>
+            <span>or drop one here. It’s read where it is and never leaves the device.</span>
+          </div>
+          {root && (
+            <div className="open-files-row" data-stored={stored.length}>
+              <span>Stored on this device:</span>
+              {stored.length === 0 && <span>none</span>}
+              <ul className="stored-files">
+                {stored.map((s) => (
+                  <li key={s.path}>
+                    <button
+                      type="button"
+                      className="ui-button"
+                      disabled={busy !== undefined}
+                      onClick={() =>
+                        void act(`Opening ${s.name}`, () =>
+                          files.openStored(s).then(() => undefined),
+                        )
+                      }
+                    >
+                      {s.name}
+                    </button>{' '}
+                    {sizeText(s.size)}
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                className="ui-button"
+                disabled={busy !== undefined}
+                onClick={clear}
+              >
+                Clear stored files
+              </button>
+            </div>
           )}
-        </div>
-      ) : (
-        <p className="open-files-row" data-no-generator>
-          Generating logs needs the Isoloop build.
-          {root && ' Files stored there are listed below.'}
-        </p>
+        </>
       )}
-      {root && (
-        <div className="open-files-row" data-stored={stored.length}>
-          <span>Stored on this device:</span>
-          {stored.length === 0 && <span>none</span>}
-          <ul className="stored-files">
-            {stored.map((s) => (
-              <li key={s.path}>
-                <button
-                  type="button"
-                  className="ui-button"
-                  disabled={busy !== undefined}
-                  onClick={() =>
-                    void act(`Opening ${s.name}`, () => files.openStored(s).then(() => undefined))
-                  }
-                >
-                  {s.name}
-                </button>{' '}
-                {sizeText(s.size)}
-              </li>
-            ))}
-          </ul>
-          <button type="button" className="ui-button" disabled={busy !== undefined} onClick={clear}>
-            Clear stored files
-          </button>
-        </div>
-      )}
+      {view === 'generate' &&
+        (canGenerate ? (
+          <div className="open-files-row">
+            <label>
+              Size{' '}
+              <select
+                value={mib}
+                onChange={(e) => setMib(Number(e.currentTarget.value))}
+                data-sizes={sizes.join(',')}
+              >
+                {sizes.map((s) => (
+                  <option key={s} value={s}>
+                    {s} MiB
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Seed{' '}
+              <input
+                type="number"
+                min={1}
+                step={1}
+                value={seed}
+                onChange={(e) =>
+                  setSeed(Math.max(1, Math.floor(Number(e.currentTarget.value)) || 1))
+                }
+              />
+            </label>
+            <button
+              type="button"
+              className="ui-button"
+              disabled={busy !== undefined}
+              onClick={generate}
+            >
+              Generate logs
+            </button>
+            {!root && (
+              <span>Without storage for the page, files over 60 MiB can’t be generated.</span>
+            )}
+          </div>
+        ) : (
+          <p className="open-files-row" data-no-generator>
+            Generating logs needs the Isoloop build.
+            {root && ' Files stored there are listed under Open.'}
+          </p>
+        ))}
       {current && (
         <p data-current={current.id}>
           Open: {current.name}, {sizeText(current.size)}.

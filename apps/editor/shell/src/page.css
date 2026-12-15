@@ -146,7 +146,8 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* The file controls: a drop zone, as one compact row that wraps, so the
+/* The file controls: a drop zone with an Open and a Generate view, as one
+   compact row that wraps, so the
    editor's query box sits near the top. */
 .open-files {
   display: flex;
@@ -165,6 +166,13 @@ body {
 }
 .open-files > * {
   margin: 0;
+}
+/* The open file's line, and what the controls are doing, start a line of
+   their own under whichever view shows. */
+.open-files > [data-current],
+.open-files > [data-busy],
+.open-files > [data-message] {
+  flex-basis: 100%;
 }
 .open-files-row {
   display: flex;
