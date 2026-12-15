@@ -370,11 +370,6 @@ test('keeps a file when asked again right after the engine crashed mid-keep', as
     /The engine stopped while it kept the file|Kept/,
     { timeout: 10_000 },
   );
-  // The crash happened: the kernel restarted the engine, once its slow remote loaded.
-  await expect(page.getByRole('status').locator('[data-restarts]')).toHaveText(
-    'Engine restarts: 1',
-    { timeout: 30_000 },
-  );
   test.skip(
     ((await files(page).locator('[data-message]').textContent()) ?? '').startsWith('Kept'),
     'the copy finished before the kill',
@@ -384,6 +379,10 @@ test('keeps a file when asked again right after the engine crashed mid-keep', as
   // At once: the click waits until the restarted engine listens.
   await keep.click({ timeout: 60_000 });
   await expect(files(page).locator('[data-message]')).toHaveText(/^Kept/, { timeout: 30_000 });
+  // The crash happened: the kernel restarted the engine, once its slow remote loaded.
+  await expect(page.getByRole('status').locator('[data-restarts]')).toHaveText(
+    'Engine restarts: 1',
+  );
   const stored = Object.entries(await storedFiles(page));
   expect(stored).toHaveLength(1);
   expect(stored[0]?.[0]).toMatch(/^kept-.+-big\.ndjson$/);
