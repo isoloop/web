@@ -93,8 +93,8 @@ export function Editor({
         </output>
       </p>
       {blocked && <p role="alert">{blocked}</p>}
-      <InputViewer progress={progress} request={request} />
       <QueryBox publish={publishQuery} />
+      <InputViewer progress={progress} request={request} />
       <OutputViewer progress={progress} request={request} />
       <div class="panels">
         <Summary stats={stats} {...(read && { shown: statsShown })} />

@@ -19,6 +19,7 @@ import { watchEngineReady } from './engine-ready.ts';
 import { createFiles, type Current } from './files.ts';
 import generatorSrc from './generator.ts?isolate';
 import { createEditorKernel } from './kernel.ts';
+import { startDevtools } from './devtools.ts';
 import { webLocks } from './locks.ts';
 import { OpenFiles } from './OpenFiles.tsx';
 import { isStoredAt, opfsRoot, sweepLeftovers } from './storage.ts';
@@ -42,6 +43,8 @@ const modes = modesFrom(params);
 // How the isolate editor reads `parse.stats` (decision 99); a main-thread editor reads with a watch.
 const read = modes.editor === 'isolate' ? readFrom(params) : undefined;
 const kernel = createEditorKernel(entries);
+// The bar's Devtools switch, and the panel with `?devtools=1`, before the parts start.
+startDevtools(kernel);
 // Before anything else, so the one-time event is never missed.
 const durability = watchDurability(kernel);
 // Before the engine starts, so its first record is heard.

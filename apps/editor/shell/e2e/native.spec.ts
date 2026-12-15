@@ -12,7 +12,7 @@
 // controls, as every spec does.
 import type { Page } from '@playwright/test';
 import { LOCAL_BASES, originsOf } from '../src/remotes.ts';
-import { nextIdShim, setNextId } from './drop.ts';
+import { nextIdShim, setNextId, showView } from './drop.ts';
 import { expect, test } from './fixtures.ts';
 
 type Native = 'native' | 'native-workers';
@@ -77,16 +77,21 @@ for (const build of ['native', 'native-workers'] as const) {
         for (const origin of originsOf(LOCAL_BASES)) expect(sources).toContain(origin);
       }
     const status = page.getByRole('status');
-    await expect(status.locator('[data-build]')).toHaveText('Build: IsoloopNativeNative + worker');
-    await expect(status.locator('[data-build] [aria-current="page"]')).toHaveText(name);
+    await expect(status.locator('[data-build]')).toHaveText(`Build: ${name}`);
+    await expect(
+      page.getByRole('navigation', { name: 'Builds' }).locator('[aria-current="page"]'),
+    ).toHaveText(name);
     await expect(status.locator('[data-mode="editor"]')).toHaveText('Editor: main thread');
     await expect(status.locator('[data-mode="engine"]')).toHaveText(`Engine: ${engine}`);
     await expect(status.locator('[data-engine]')).toHaveAttribute('data-engine', 'ready');
     await expect(editorOf(page)).toHaveAttribute('data-where', 'main');
     await expect(editorOf(page).locator('output')).toHaveAttribute('data-engine', 'ready');
     // Generating and keeping need the kernel, so they aren't offered.
+    await showView(page, 'Generate');
     await expect(page.getByRole('button', { name: 'Generate logs' })).toHaveCount(0);
-    await expect(page.locator('[data-no-generator]')).toBeVisible();
+    await expect(page.locator('[data-no-generator]')).toHaveText(
+      'Generating logs needs the Isoloop build. Files stored there are listed under Open.',
+    );
     await expect(status.locator('[data-failure]')).toHaveCount(0);
     // No bus worker and no isolate.
     expect(requested.filter((p) => /\/assets\/(bus-worker|worker)-[\w-]+\.js$/.test(p))).toEqual(

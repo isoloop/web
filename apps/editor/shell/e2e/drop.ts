@@ -6,6 +6,16 @@ import { expect } from './fixtures.ts';
 
 export const filesRegion = (page: Page): Locator => page.getByRole('region', { name: 'Files' });
 
+/**
+ * Shows one view of the file controls, `Open` (pick a file, the stored
+ * files) or `Generate`, with the switch at the top of the Files region.
+ */
+export const showView = (page: Page, view: 'Open' | 'Generate'): Promise<void> =>
+  filesRegion(page)
+    .getByRole('group', { name: 'Open or generate' })
+    .getByRole('button', { name: view, exact: true })
+    .click();
+
 /** The id of the file the page has open, or null before any. */
 export const currentId = (page: Page): Promise<string | null> =>
   filesRegion(page)

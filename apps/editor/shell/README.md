@@ -43,7 +43,7 @@ One code base, three builds of the same two remotes (decision 8), each at its ow
 
 `vite build --mode native` and `--mode native-workers` build them into `dist/native/` and `dist/native-workers/` ([`vite.config.ts`](vite.config.ts)), after the Isoloop build, which empties `dist/`. The URL parameters above apply to the Isoloop build only. The tab titles are "Large-file editor", "Large-file editor (Native)" and "Large-file editor (Native + worker)", each followed by " · Isoloop", as every app here is (`unindexed` in `shared/search.ts`).
 
-The status bar's "Build:" names the three builds: the current one as text with `aria-current="page"`, the other two as links (decision 99). Each link is relative, to the other build's folder (`./native/` from the Isoloop build, `../` and `../native-workers/` from Native), so the three builds stay together wherever they're served, and carries none of the page's parameters, since the native builds read none (`buildHref` in [`src/Shell.tsx`](src/Shell.tsx)).
+The header's build switch, "Build", names the three builds: the current one as text with `aria-current="page"`, the other two as links (decision 99). The status bar's "Build:" names the current one only. Each link is relative, to the other build's folder (`./native/` from the Isoloop build, `../` and `../native-workers/` from Native), so the three builds stay together wherever they're served, and carries none of the page's parameters, since the native builds read none (`buildHref` in [`src/Shell.tsx`](src/Shell.tsx)).
 
 The native builds have no kernel, no bus and no watchers (decision 68). The engine's parse loop runs with no bus (`driveEngine` in the engine remote), and the page keeps what the topics would carry in a plain store ([`src/native/store.ts`](src/native/store.ts)): the newest progress and stats, the last 1,000 errors, and the newest checkpoint. The editor mounts on that store with `mountNativeEditor` from `./Editor`, and reads it with no watchers. The file's id and size, `outputLines`, `outputBytes` and `planId` on progress, the file's id on each error, and the limit of a file's first 100 errors come from the same code as in the Isoloop build, so the editor shows the same.
 
@@ -56,7 +56,7 @@ The native shells carry no Isoloop code. A native build fails when a module of a
 
 ## Block and crash
 
-Under the file controls, each part has two controls (decisions 12, 93, 95 and 97): **Block for 3 s** busy-loops the part on the thread it runs on, and **Crash** crashes it. Both wait until the part is up.
+In the page's header, each part has two controls (decisions 12, 93, 95 and 97): **Block for 3 s** busy-loops the part on the thread it runs on, and **Crash** crashes it. Both wait until the part is up.
 
 - **Block, in the Isoloop build:** the shell publishes `part.block` (`{ part }`, memory, the last record only), and each part reads it from `latest` and busy-loops in its handler, in its isolate or on the main thread under `?engine=main` and `?editor=main`. A part that restarts never blocks on a record from before. In the native builds the page calls the part directly: the engine's worker takes a `block` call over `postMessage` (`editor-contracts/engine-port`), and a part on the main thread blocks the page.
 - **Crash, in an isolate:** The crash control ends a part's worker with `kernel.inspect().kill(id)`. `kernel.inspect()` is `@experimental` and may change before it's stable. The kernel restarts the part with its default rule: the engine resumes from `parse.checkpoint`, and the editor comes back with its watched values. The fourth crash in a row fails the part; a crash after a run of 60 s or more counts as the first again. The failed editor shows the kernel's fallback, whose Retry starts it again; the engine has no surface, so it stays down until a reload.
@@ -84,9 +84,19 @@ Which files are in use is told by Web Locks ([`src/locks.ts`](src/locks.ts)). A 
 
 Without OPFS (decision 28) the stored files, their controls and "keep for later" are hidden, and the generator offers only the sizes that fit in memory: 1, 10 and 60 MiB.
 
+The file controls show one view at a time, picked with the switch they start with: **Open**, with the file picker and the stored files, and **Generate**, with the generator (on the native builds, a note that generating needs the Isoloop build). Open shows first, and generating doesn't switch views. You can drop a file on the controls in either view, and the line naming the open file shows in both.
+
+## The page's look
+
+The page has the plant and markets dashboards' layout and colours, and is dark only, as they are. From the top: `ui`'s fixed-dark bar back to the site (with the Devtools switch on the Isoloop build), a header, the metrics strip, the file controls, the editor and the status bar. The header holds the title, the build switch, the layout switch and the block and crash controls. The file controls are one compact row that wraps, showing the Open or the Generate view, so the editor's query box sits near the top.
+
+The dashboards keep their colours in their own `page.css`, with no shared file, so [`src/page.css`](src/page.css) repeats the values it needs. It also sets `ui`'s colour tokens on the page's root. The editor remote's styles read those tokens, so they take the same colours in an isolate's surface and on the main thread.
+
+The editor shows the query box above its two viewers. Over 1100 px the viewers sit side by side, and the header's "Layout" switch ("Side by side", "Stacked") puts them one above the other; at 1100 px and under, where the dashboards change layout too, they always stack and the switch is hidden. The choice lasts until the page reloads, and the build links don't carry it. The shell sets one property on the editor's surface, `--editor-columns`: the columns of the editor remote's grid, two equal ones side by side, none (the remote's default, one column) stacked. Custom properties inherit into an isolate's shadow root, so the same rule reaches the editor in an isolate and on the main thread (the editor remote's README, "Layout").
+
 ## The metrics strip
 
-Under the controls, the same code on the main thread in every build (decision 94, [`src/metrics/`](src/metrics/)), read again every 500 ms:
+Under the header, the same code on the main thread in every build (decision 94, [`src/metrics/`](src/metrics/)), read again every 500 ms:
 
 - **Frame rate**, the frames in the last second, and the **longest frame gap** between two frames in the last 10 s, from `requestAnimationFrame`.
 - **Input latency**, the median time from a `pointerdown`, `keydown` or `input` event to the frame after it, over the last 10 s.
@@ -99,7 +109,7 @@ Whole numbers for fps and ms; one decimal for seconds and MiB; whole KiB, rounde
 
 ## The status bar
 
-The three builds, the current one as text and the other two as links, and where each part runs; the engine's lines parsed and the share of the open file, from `kernel.watch` on `parse.progress` (the page's store in the native builds); why the bus keeps its persistent topics in memory, from the kernel's `bus:durability_degraded`, when it does (listened to from the task the kernel is made in, so the one-time event is never missed); the count of `mf:` messages; the engine's restarts after a crash; and why a part didn't start, or stopped after it had. The lines and the share are the open file's: before its first progress record the bar shows 0 lines, and a file opened after the engine stopped for good gets none, so the bar shows only why the engine stopped.
+The current build's name, and where each part runs; the engine's lines parsed and the share of the open file, from `kernel.watch` on `parse.progress` (the page's store in the native builds); why the bus keeps its persistent topics in memory, from the kernel's `bus:durability_degraded`, when it does (listened to from the task the kernel is made in, so the one-time event is never missed); the count of `mf:` messages; the engine's restarts after a crash; and why a part didn't start, or stopped after it had. The lines and the share are the open file's: before its first progress record the bar shows 0 lines, and a file opened after the engine stopped for good gets none, so the bar shows only why the engine stopped.
 
 ## Shared Preact
 

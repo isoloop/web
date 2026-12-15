@@ -2,6 +2,7 @@ import { isoloop } from '@isoloop/vite';
 import { ui } from 'ui/vite';
 import { defineConfig, type Plugin } from 'vite';
 import { browserCheck } from '../../../shared/browser-check.ts';
+import { optInOutput } from '../../../shared/opt-in.ts';
 import { unindexed } from '../../../shared/search.ts';
 import { editorCsp } from './csp.ts';
 import { noIsoloop } from './scripts/no-isoloop.ts';
@@ -62,7 +63,8 @@ export default defineConfig(({ mode }) => {
       ...(build === 'isoloop'
         ? [isoloop({ csp: editorCsp(originsOf(bases)) })]
         : [nativeEntry(build), noIsoloop()]),
-      ui({ meta: () => unindexed(TITLE[build]) }),
+      // The thin bar back to the site, fixed dark, as on the dashboards (ADR 0003, decision 7).
+      ui({ bar: true, meta: () => unindexed(TITLE[build]) }),
     ],
     base: './',
     worker: { format: 'es', plugins: () => (build === 'isoloop' ? [] : [noIsoloop()]) },
@@ -70,6 +72,8 @@ export default defineConfig(({ mode }) => {
       target: 'esnext',
       outDir: build === 'isoloop' ? 'dist' : `dist/${build}`,
       emptyOutDir: true,
+      // The devtools panel, loaded only with `?devtools=1`, as `opt-in-*`, as on the dashboards.
+      rolldownOptions: { output: optInOutput },
     },
     server: { port: PORTS.shell, strictPort: true },
     preview: { port: PORTS.shell, strictPort: true },

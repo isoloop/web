@@ -4,7 +4,8 @@
 // lines (the range is the lines' own height) and over (its second half
 // follows the input bytes). A new query starts the output at its top, in a
 // new scrolling element (decisions 87 and 88). Past the memory cap the
-// viewer says why there are no lines (decision 79). The editor runs in an
+// viewer says why there are no lines (decision 79), and side by side its
+// rows still start level with the input's. The editor runs in an
 // isolate and on the main thread; the engine in an isolate (engine.spec.ts
 // pages the output of an engine on the main thread). The specs drop their
 // files on the page and type their queries into the query box; with no
@@ -88,10 +89,12 @@ for (const editor of ['isolate', 'main'] as const) {
     );
   });
 
-  test(`editor=${editor}: says why there are no lines once the output is past the memory cap`, async ({
+  test(`editor=${editor}: says why there are no lines once the output is past the memory cap, its rows level with the input's`, async ({
     page,
   }) => {
     test.setTimeout(180_000);
+    // Over 1100 px, where the viewers sit side by side.
+    await page.setViewportSize({ width: 1280, height: 900 });
     await ready(page, editor);
     // A group per line, each over 200 bytes: past 60 MiB of groups well before the end.
     await typeQuery(page, '| count by msg');
@@ -100,6 +103,13 @@ for (const editor of ['isolate', 'main'] as const) {
     await expect(notice).toBeVisible({ timeout: 120_000 });
     await expect(notice).toContainText('60 MiB');
     await expect(output(page)).toHaveAttribute('data-unavailable', 'over_memory_cap');
+    // The notice sits in its own row, shared with the input viewer: both
+    // viewers' ports still start level.
+    const top = async (viewer: 'input' | 'output'): Promise<number | undefined> =>
+      (await page.locator(`[data-viewer="${viewer}"] .viewer-port`).boundingBox())?.y;
+    const inputTop = await top('input');
+    expect(inputTop).toBeDefined();
+    expect(await top('output')).toBe(inputTop);
     await expect(output(page).locator('.viewer-row[data-line]')).toHaveCount(0);
     // The summary still counts every line.
     await expect(page.locator('[data-panel="summary"]')).toHaveAttribute('data-records', '350000', {

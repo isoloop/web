@@ -1,8 +1,10 @@
-// The shell's page (decision 1): the layout, the file controls, the block and
-// crash controls (src/Controls.tsx), the metrics strip (src/metrics/Strip.tsx),
-// the editor's surface and the status bar, in all three builds (decision 8).
-// The status bar's "Build:" names the three builds: the current one as text,
-// the other two as links (decisions 96 and 99).
+// The shell's page (decision 1), laid out as the plant and markets dashboards
+// are: the header with the build switch, the layout switch and the block and
+// crash controls (src/Controls.tsx), the metrics strip (src/metrics/Strip.tsx), the file
+// controls, the editor's surface and the status bar, in all three builds
+// (decision 8). The header's "Build" switch names the three builds: the
+// current one as text, the other two as links (decisions 96 and 99). The
+// status bar's "Build:" names the current one only.
 import type { Progress } from 'editor-contracts';
 import type { StatsReader } from 'editor-contracts/values';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -23,10 +25,10 @@ const WHERE: Readonly<Record<Where, string>> = {
 /** The three builds (decision 8). */
 export type Build = 'isoloop' | 'native' | 'native-workers';
 
-/** The builds in the order the status bar names them. */
+/** The builds in the order the header's build switch names them. */
 export const BUILDS: readonly Build[] = ['isoloop', 'native', 'native-workers'];
 
-/** Each build's name, as the status bar says it. */
+/** Each build's name, as the build switch and the status bar say it. */
 export const BUILD_NAMES: Readonly<Record<Build, string>> = {
   isoloop: 'Isoloop',
   native: 'Native',
@@ -77,6 +79,40 @@ export type ShellProps = {
   read?: StatsReader | undefined;
 };
 
+/** How the editor shows its two viewers: side by side, or one above the other. */
+export type Layout = 'side-by-side' | 'stacked';
+
+const LAYOUTS: readonly (readonly [Layout, string])[] = [
+  ['side-by-side', 'Side by side'],
+  ['stacked', 'Stacked'],
+];
+
+/**
+ * The header's layout switch. Under 1100 px the page always stacks and the
+ * switch is hidden (page.css). The choice lasts until the page reloads.
+ */
+function LayoutSwitch({ layout, set }: { layout: Layout; set: (l: Layout) => void }) {
+  return (
+    <div className="layout seg" role="group" aria-label="Layout">
+      <span className="seg-label" aria-hidden="true">
+        Layout
+      </span>
+      <span className="seg-items">
+        {LAYOUTS.map(([value, text]) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={value === layout}
+            onClick={() => set(value)}
+          >
+            {text}
+          </button>
+        ))}
+      </span>
+    </div>
+  );
+}
+
 const NO_DURABILITY: Durability = { get: () => undefined, subscribe: () => () => {} };
 
 /** Why the bus keeps persistent topics in memory, as the status bar says it. */
@@ -101,6 +137,7 @@ export function Shell({
   read,
 }: ShellProps) {
   const surface = useRef<HTMLDivElement>(null);
+  const [layout, setLayout] = useState<Layout>('side-by-side');
   const progress = useProgress();
   const shown = forOpenFile(progress, openId, failures.engine !== undefined);
   const degraded = useSyncExternalStore(
@@ -116,21 +153,9 @@ export function Shell({
     <>
       <header className="editor-header">
         <h1>Large-file editor</h1>
-      </header>
-      {files}
-      {controls}
-      <Strip
-        progress={progress}
-        openId={openId}
-        openSize={openSize}
-        read={read}
-        engineStopped={failures.engine !== undefined}
-      />
-      <div ref={surface} className="editor-surface" data-surface="editor" />
-      <footer className="status-bar" role="status">
-        <span data-build={build}>
-          Build:{' '}
-          <span className="build-links">
+        <nav className="builds seg" aria-label="Builds">
+          <span className="seg-label">Build</span>
+          <span className="seg-items">
             {BUILDS.map((b) =>
               b === build ? (
                 <span key={b} aria-current="page">
@@ -143,7 +168,21 @@ export function Shell({
               ),
             )}
           </span>
-        </span>
+        </nav>
+        <LayoutSwitch layout={layout} set={setLayout} />
+        {controls}
+      </header>
+      <Strip
+        progress={progress}
+        openId={openId}
+        openSize={openSize}
+        read={read}
+        engineStopped={failures.engine !== undefined}
+      />
+      {files}
+      <div ref={surface} className="editor-surface" data-surface="editor" data-layout={layout} />
+      <footer className="status-bar" role="status">
+        <span data-build={build}>Build: {BUILD_NAMES[build]}</span>
         <span data-mode="editor">Editor: {WHERE[where.editor]}</span>
         <span data-mode="engine">Engine: {WHERE[where.engine]}</span>
         {/* An engine that failed before its first record isn't starting any more: its failure says why. */}

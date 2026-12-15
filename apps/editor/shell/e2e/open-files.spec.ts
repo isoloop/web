@@ -5,6 +5,7 @@
 // generator writes to memory and the stored files are hidden.
 import type { Page } from '@playwright/test';
 import { PORTS } from '../src/remotes.ts';
+import { showView } from './drop.ts';
 import { expect, test } from './fixtures.ts';
 import { pressCrash } from './output-file.ts';
 
@@ -47,9 +48,11 @@ test('opens a dropped file and parses it', async ({ page }) => {
 
 test('generates a file to OPFS, and reopens it after a reload', async ({ page }) => {
   await openPage(page);
+  await showView(page, 'Generate');
   await files(page).getByRole('button', { name: 'Generate logs' }).click();
   await expect(status(page)).toHaveText(/lines, 100% parsed$/, { timeout: 30_000 });
   const parsed = await status(page).textContent();
+  await showView(page, 'Open');
   const stored = files(page).getByRole('button', { name: 'logs-1mib-seed1.ndjson' });
   await expect(stored).toBeVisible();
   await expect(files(page).locator('[data-current]')).not.toContainText('a reload loses it');
@@ -210,6 +213,7 @@ test('leaves no part-written file when the tab closes mid-generation, and makes 
   await openPage(page);
   const watcher = await page.context().newPage();
   await openPage(watcher);
+  await showView(page, 'Generate');
   await files(page).getByLabel('Size').selectOption('200');
   await files(page).getByRole('button', { name: 'Generate logs' }).click();
   const seen = await fileAppears(watcher, 'logs-200mib-seed1');
@@ -234,6 +238,7 @@ test('leaves no part-written file when the tab closes mid-generation, and makes 
     .toBe(true);
 
   // Asked again, the same size and seed give the whole file.
+  await showView(next, 'Generate');
   await files(next).getByLabel('Size').selectOption('200');
   await files(next).getByRole('button', { name: 'Generate logs' }).click();
   await expect
@@ -406,6 +411,7 @@ test('the generator waits on the finish lock, and keeps a file another tab made 
       }),
     lock,
   );
+  await showView(page, 'Generate');
   await files(page).getByRole('button', { name: 'Generate logs' }).click();
   // The generator's worker asks for it, exclusive, and waits.
   await expect
@@ -447,12 +453,14 @@ test('opens the file another tab generated, without writing it again', async ({ 
   await openPage(page);
   const first = await page.context().newPage();
   await openPage(first);
+  await showView(first, 'Generate');
   await files(first).getByLabel('Size').selectOption('10');
   await files(first).getByRole('button', { name: 'Generate logs' }).click();
   await expect(status(first)).toHaveText(/100% parsed$/, { timeout: 60_000 });
   const before = (await storedFiles(first))['logs-10mib-seed1.ndjson'];
   const written = await modifiedAt(first, 'logs-10mib-seed1.ndjson');
 
+  await showView(page, 'Generate');
   await files(page).getByLabel('Size').selectOption('10');
   await files(page).getByRole('button', { name: 'Generate logs' }).click();
   await expect(status(page)).toHaveText(/100% parsed$/, { timeout: 60_000 });
@@ -479,11 +487,13 @@ test('opens the file another tab generated, without writing it again', async ({ 
 
 test('clears stored files, keeping the one open', async ({ page }) => {
   await openPage(page);
+  await showView(page, 'Generate');
   const generate = files(page).getByRole('button', { name: 'Generate logs' });
   await generate.click();
   await expect(status(page)).toHaveText(/100% parsed$/, { timeout: 30_000 });
   await files(page).getByLabel('Seed').fill('2');
   await generate.click();
+  await showView(page, 'Open');
   await expect(files(page).getByRole('button', { name: 'logs-1mib-seed2.ndjson' })).toBeVisible({
     timeout: 30_000,
   });
@@ -565,6 +575,7 @@ test('generates to memory in a WebKit temporary session, with no OPFS', async ({
   await openPage(page);
   // The page found no OPFS: no stored files, and no size past the memory cap.
   await expect(files(page).locator('[data-stored]')).toHaveCount(0);
+  await showView(page, 'Generate');
   await expect(files(page).getByLabel('Size')).toHaveAttribute('data-sizes', '1,10,60');
   await files(page).getByRole('button', { name: 'Generate logs' }).click();
   await expect(status(page)).toHaveText(/lines, 100% parsed$/, { timeout: 30_000 });
