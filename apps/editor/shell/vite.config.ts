@@ -66,10 +66,7 @@ export default defineConfig(({ mode }) => {
       ui({ bar: true, meta: () => unindexed(TITLE[build]) }),
     ],
     base: './',
-    worker: {
-      format: 'es',
-      plugins: () => (build === 'isoloop' ? [] : [noIsoloop()]),
-    },
+    worker: { format: 'es', plugins: () => (build === 'isoloop' ? [] : [noIsoloop()]) },
     build: {
       target: 'esnext',
       outDir: build === 'isoloop' ? 'dist' : `dist/${build}`,

@@ -25,7 +25,7 @@ export const VIEWER_CSS = `
   height: ${VIEW_PX}px;
   overflow-x: scroll;
   overflow-y: auto;
-  border: 1px solid var(--ui-border, currentColor);
+  border: 1px solid var(--ui-rule, currentColor);
   border-radius: 4px;
   background: var(--ui-surface, transparent);
   font-family: var(--ui-font-mono, ui-monospace, monospace);
@@ -55,7 +55,7 @@ export const VIEWER_CSS = `
 }
 .panel {
   padding: var(--ui-space-2, 8px) var(--ui-space-3, 12px);
-  border: 1px solid var(--ui-border, currentColor);
+  border: 1px solid var(--ui-rule, currentColor);
   border-radius: 4px;
   background: var(--ui-surface, transparent);
 }

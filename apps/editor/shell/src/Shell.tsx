@@ -79,10 +79,7 @@ export type ShellProps = {
   read?: StatsReader | undefined;
 };
 
-const NO_DURABILITY: Durability = {
-  get: () => undefined,
-  subscribe: () => () => {},
-};
+const NO_DURABILITY: Durability = { get: () => undefined, subscribe: () => () => {} };
 
 /** Why the bus keeps persistent topics in memory, as the status bar says it. */
 export const DEGRADED: Readonly<Record<Degraded, string>> = {

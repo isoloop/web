@@ -26,7 +26,10 @@ body {
   --ui-surface: #1b1e22;
   --ui-text: #ddd;
   --ui-text-muted: #9aa0a6;
-  --ui-border: #2a2d31;
+  /* Decorative edges (the viewers, the panels), and control edges, which
+     need 3:1 against what's beside them (ADR 0003, decision 8). */
+  --ui-rule: #2a2d31;
+  --ui-border: #6b7076;
   --ui-accent: #8ab4f8;
   --ui-bad: #e4696b;
   color-scheme: dark;
@@ -101,6 +104,11 @@ body {
 .editor-app .seg-items > [aria-current] {
   background: #3a4a63;
   color: #fff;
+}
+.editor-app .seg-items > :focus-visible {
+  /* Inside the item: the group's overflow: hidden would clip an outer ring. */
+  outline: 2px solid #8ab4f8;
+  outline-offset: -2px;
 }
 .editor-app .seg-items > :disabled {
   color: #5f6368;
@@ -181,9 +189,13 @@ body {
   font: inherit;
   font-weight: normal;
 }
+.open-files select,
+.open-files input:not([type='file']) {
+  border-color: #6b7076;
+}
 .editor-app .ui-button:hover:enabled,
 .editor-app label.ui-button:hover {
-  background: #2a2f35;
+  background: #3a3f45;
 }
 .editor-app .ui-button:disabled {
   color: #5f6368;
@@ -227,4 +239,16 @@ body {
 .editor-header .builds .seg-items > * {
   flex: 1;
   text-align: center;
+}
+@media (max-width: 480px) {
+  .editor-header .builds {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+  .editor-header .builds .seg-items {
+    width: auto;
+  }
+  .editor-header .builds .seg-items > * {
+    white-space: nowrap;
+  }
 }
