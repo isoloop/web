@@ -190,7 +190,7 @@ export async function openTagged(page: Page, tag: string, lines: number): Promis
         JSON.stringify({ n: i + 1, f: want.tag, msg: 'y'.repeat(60) }),
       );
       // Named by the tag's first characters: the Files region shows the name,
-      // and a 400-character one would widen the page.
+      // and a 400-character one would widen the page (#460).
       const file = new File(
         want.lines === 0 ? [] : [`${text.join('\n')}\n`],
         `${want.tag.slice(0, 16)}.ndjson`,

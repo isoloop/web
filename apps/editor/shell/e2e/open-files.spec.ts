@@ -449,17 +449,19 @@ test('opens the file another tab generated, without writing it again', async ({ 
   await expect(status(page)).toHaveText(/100% parsed$/, { timeout: 60_000 });
 
   // The first tab still reads its file: it wasn't truncated and written again.
-  // Its viewer asks the engine for the file's last lines, which a truncated
+  // Its viewer asks the engine for the file's last line, which a truncated
   // file no longer has.
   const input = first.locator('[data-viewer="input"]');
   const failed = async () => Number(await input.getAttribute('data-page-failed'));
   const failedBefore = await failed();
+  const lastLine = await input.getAttribute('data-total');
   await input.locator('.viewer-port').evaluate((el) => {
     el.scrollTop = el.scrollHeight;
   });
-  await expect(input.locator('.viewer-row[data-line] .viewer-text').last()).toContainText('{', {
-    timeout: 15_000,
-  });
+  await expect(input.locator(`.viewer-row[data-line="${lastLine}"] .viewer-text`)).toHaveText(
+    /\S/,
+    { timeout: 15_000 },
+  );
   expect(await failed()).toBe(failedBefore);
   expect((await storedFiles(first))['logs-10mib-seed1.ndjson']).toBe(before);
   expect(await modifiedAt(first, 'logs-10mib-seed1.ndjson')).toBe(written);
