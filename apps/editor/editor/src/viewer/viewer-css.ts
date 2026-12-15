@@ -13,6 +13,7 @@
 import { ROW_PX, VIEW_PX } from './geometry.ts';
 
 export const VIEWER_CSS = `
+.editor > h2 { margin: var(--ui-space-2, 8px) 0 0; font-size: 14px; color: var(--ui-text-muted, inherit); }
 .viewer { margin-block: var(--ui-space-3, 12px); }
 .viewer-head { display: flex; gap: var(--ui-space-3, 12px); align-items: baseline; }
 .viewer-head h3 { margin: 0; font-size: var(--ui-text-m, 1rem); }
@@ -24,6 +25,8 @@ export const VIEWER_CSS = `
   overflow-x: scroll;
   overflow-y: auto;
   border: 1px solid var(--ui-border, currentColor);
+  border-radius: 4px;
+  background: var(--ui-surface, transparent);
   font-family: var(--ui-font-mono, ui-monospace, monospace);
   font-size: 13px;
   line-height: ${ROW_PX}px;
@@ -48,6 +51,12 @@ export const VIEWER_CSS = `
   grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
   gap: var(--ui-space-3, 12px);
   margin-block: var(--ui-space-3, 12px);
+}
+.panel {
+  padding: var(--ui-space-2, 8px) var(--ui-space-3, 12px);
+  border: 1px solid var(--ui-border, currentColor);
+  border-radius: 4px;
+  background: var(--ui-surface, transparent);
 }
 .panel h3 { margin: 0 0 var(--ui-space-2, 8px); font-size: var(--ui-text-m, 1rem); }
 .panel h4 { margin: var(--ui-space-2, 8px) 0 0; font-size: var(--ui-text-s, 0.875rem); }

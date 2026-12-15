@@ -62,10 +62,14 @@ export default defineConfig(({ mode }) => {
       ...(build === 'isoloop'
         ? [isoloop({ csp: editorCsp(originsOf(bases)) })]
         : [nativeEntry(build), noIsoloop()]),
-      ui({ meta: () => unindexed(TITLE[build]) }),
+      // The thin bar back to the site, fixed dark, as on the dashboards (ADR 0003, decision 7).
+      ui({ bar: true, meta: () => unindexed(TITLE[build]) }),
     ],
     base: './',
-    worker: { format: 'es', plugins: () => (build === 'isoloop' ? [] : [noIsoloop()]) },
+    worker: {
+      format: 'es',
+      plugins: () => (build === 'isoloop' ? [] : [noIsoloop()]),
+    },
     build: {
       target: 'esnext',
       outDir: build === 'isoloop' ? 'dist' : `dist/${build}`,

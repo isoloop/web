@@ -6,6 +6,11 @@ export const QUERY_CSS = `
 .query label { display: flex; gap: var(--ui-space-2, 8px); align-items: baseline; }
 .query input {
   flex: 1;
+  padding: 2px 6px;
+  border: 1px solid var(--ui-border, currentColor);
+  border-radius: 4px;
+  background: var(--ui-surface, transparent);
+  color: var(--ui-text, inherit);
   font-family: var(--ui-font-mono, ui-monospace, monospace);
   font-size: 13px;
 }

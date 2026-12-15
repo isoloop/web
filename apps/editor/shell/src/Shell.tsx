@@ -1,6 +1,7 @@
-// The shell's page (decision 1): the layout, the file controls, the block and
-// crash controls (src/Controls.tsx), the metrics strip (src/metrics/Strip.tsx),
-// the editor's surface and the status bar, in all three builds (decision 8).
+// The shell's page (decision 1), laid out as the plant and markets dashboards
+// are: the header with the block and crash controls (src/Controls.tsx), the
+// metrics strip (src/metrics/Strip.tsx), the file controls, the editor's
+// surface and the status bar, in all three builds (decision 8).
 // The status bar's "Build:" names the three builds: the current one as text,
 // the other two as links (decisions 96 and 99).
 import type { Progress } from 'editor-contracts';
@@ -77,7 +78,10 @@ export type ShellProps = {
   read?: StatsReader | undefined;
 };
 
-const NO_DURABILITY: Durability = { get: () => undefined, subscribe: () => () => {} };
+const NO_DURABILITY: Durability = {
+  get: () => undefined,
+  subscribe: () => () => {},
+};
 
 /** Why the bus keeps persistent topics in memory, as the status bar says it. */
 export const DEGRADED: Readonly<Record<Degraded, string>> = {
@@ -116,9 +120,8 @@ export function Shell({
     <>
       <header className="editor-header">
         <h1>Large-file editor</h1>
+        {controls}
       </header>
-      {files}
-      {controls}
       <Strip
         progress={progress}
         openId={openId}
@@ -126,6 +129,7 @@ export function Shell({
         read={read}
         engineStopped={failures.engine !== undefined}
       />
+      {files}
       <div ref={surface} className="editor-surface" data-surface="editor" />
       <footer className="status-bar" role="status">
         <span data-build={build}>

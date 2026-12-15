@@ -1,8 +1,9 @@
-// The block and crash controls (decisions 12 and 93), one group per part,
-// under the file controls, in all three builds. Each build passes what its
-// controls call: the Isoloop build publishes `part.block` and kills an
-// isolate's worker (decision 95), the native builds call the part. This file
-// imports no Isoloop code, so the native shells can use it.
+// The block and crash controls (decisions 12 and 93), one group per part, in
+// the page's header, as the dashboards' settings are, in all three builds.
+// Each build passes what its controls call: the Isoloop build publishes
+// `part.block` and kills an isolate's worker (decision 95), the native builds
+// call the part. This file imports no Isoloop code, so the native shells can
+// use it.
 import type { RemoteName } from './remotes.ts';
 import type { Where } from './Shell.tsx';
 
@@ -35,26 +36,30 @@ export function crashTitle(part: RemoteName, where: Where): string {
 function Group({ part, control }: { part: RemoteName; control: PartControl }) {
   const { label, the } = NAMES[part];
   return (
-    <div role="group" aria-label={label} data-controls={part}>
-      <span aria-hidden="true">{label}:</span>
-      <button
-        type="button"
-        name="block"
-        title={`Keep the ${the} busy for 3 s`}
-        disabled={!control.up}
-        onClick={() => control.block()}
-      >
-        Block for 3 s
-      </button>
-      <button
-        type="button"
-        name="crash"
-        title={crashTitle(part, control.where)}
-        disabled={!control.up}
-        onClick={() => control.crash()}
-      >
-        Crash
-      </button>
+    <div role="group" aria-label={label} data-controls={part} className="seg">
+      <span className="seg-label" aria-hidden="true">
+        {label}:
+      </span>
+      <span className="seg-items">
+        <button
+          type="button"
+          name="block"
+          title={`Keep the ${the} busy for 3 s`}
+          disabled={!control.up}
+          onClick={() => control.block()}
+        >
+          Block for 3 s
+        </button>
+        <button
+          type="button"
+          name="crash"
+          title={crashTitle(part, control.where)}
+          disabled={!control.up}
+          onClick={() => control.crash()}
+        >
+          Crash
+        </button>
+      </span>
     </div>
   );
 }

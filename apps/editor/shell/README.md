@@ -56,7 +56,7 @@ The native shells carry no Isoloop code. A native build fails when a module of a
 
 ## Block and crash
 
-Under the file controls, each part has two controls (decisions 12, 93, 95 and 97): **Block for 3 s** busy-loops the part on the thread it runs on, and **Crash** crashes it. Both wait until the part is up.
+In the page's header, each part has two controls (decisions 12, 93, 95 and 97): **Block for 3 s** busy-loops the part on the thread it runs on, and **Crash** crashes it. Both wait until the part is up.
 
 - **Block, in the Isoloop build:** the shell publishes `part.block` (`{ part }`, memory, the last record only), and each part reads it from `latest` and busy-loops in its handler, in its isolate or on the main thread under `?engine=main` and `?editor=main`. A part that restarts never blocks on a record from before. In the native builds the page calls the part directly: the engine's worker takes a `block` call over `postMessage` (`editor-contracts/engine-port`), and a part on the main thread blocks the page.
 - **Crash, in an isolate:** The crash control ends a part's worker with `kernel.inspect().kill(id)`. `kernel.inspect()` is `@experimental` and may change before it's stable. The kernel restarts the part with its default rule: the engine resumes from `parse.checkpoint`, and the editor comes back with its watched values. The fourth crash in a row fails the part; a crash after a run of 60 s or more counts as the first again. The failed editor shows the kernel's fallback, whose Retry starts it again; the engine has no surface, so it stays down until a reload.
@@ -84,9 +84,13 @@ Which files are in use is told by Web Locks ([`src/locks.ts`](src/locks.ts)). A 
 
 Without OPFS (decision 28) the stored files, their controls and "keep for later" are hidden, and the generator offers only the sizes that fit in memory: 1, 10 and 60 MiB.
 
+## The page's look
+
+The page has the plant and markets dashboards' layout and colours: `ui`'s fixed-dark bar back to the site, a header with the title and the block and crash controls as segmented controls, then the metrics strip, the file controls, the editor and the status bar. It's dark only, as they are. The dashboards keep their colours as values in their own `page.css`, and [`src/page.css`](src/page.css) uses the same ones. It also sets `ui`'s colour tokens to them on the page's root, so the editor remote's styles, which read those tokens, take the same colours in an isolate's surface and on the main thread.
+
 ## The metrics strip
 
-Under the controls, the same code on the main thread in every build (decision 94, [`src/metrics/`](src/metrics/)), read again every 500 ms:
+Under the header, the same code on the main thread in every build (decision 94, [`src/metrics/`](src/metrics/)), read again every 500 ms:
 
 - **Frame rate**, the frames in the last second, and the **longest frame gap** between two frames in the last 10 s, from `requestAnimationFrame`.
 - **Input latency**, the median time from a `pointerdown`, `keydown` or `input` event to the frame after it, over the last 10 s.
