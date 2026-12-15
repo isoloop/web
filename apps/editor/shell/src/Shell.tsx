@@ -2,9 +2,9 @@
 // are: the header with the build switch and the block and crash controls
 // (src/Controls.tsx), the metrics strip (src/metrics/Strip.tsx), the file
 // controls, the editor's surface and the status bar, in all three builds
-// (decision 8). The header's "Build" switch and the status bar's "Build:" name
-// the three builds: the current one as text, the other two as links
-// (decisions 96 and 99).
+// (decision 8). The header's "Build" switch names the three builds: the
+// current one as text, the other two as links (decisions 96 and 99). The
+// status bar's "Build:" names the current one only.
 import type { Progress } from 'editor-contracts';
 import type { StatsReader } from 'editor-contracts/values';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -25,10 +25,10 @@ const WHERE: Readonly<Record<Where, string>> = {
 /** The three builds (decision 8). */
 export type Build = 'isoloop' | 'native' | 'native-workers';
 
-/** The builds in the order the status bar names them. */
+/** The builds in the order the header's build switch names them. */
 export const BUILDS: readonly Build[] = ['isoloop', 'native', 'native-workers'];
 
-/** Each build's name, as the status bar says it. */
+/** Each build's name, as the build switch and the status bar say it. */
 export const BUILD_NAMES: Readonly<Record<Build, string>> = {
   isoloop: 'Isoloop',
   native: 'Native',
@@ -146,22 +146,7 @@ export function Shell({
       {files}
       <div ref={surface} className="editor-surface" data-surface="editor" />
       <footer className="status-bar" role="status">
-        <span data-build={build}>
-          Build:{' '}
-          <span className="build-links">
-            {BUILDS.map((b) =>
-              b === build ? (
-                <span key={b} aria-current="page">
-                  {BUILD_NAMES[b]}
-                </span>
-              ) : (
-                <a key={b} href={buildHref(build, b)}>
-                  {BUILD_NAMES[b]}
-                </a>
-              ),
-            )}
-          </span>
-        </span>
+        <span data-build={build}>Build: {BUILD_NAMES[build]}</span>
         <span data-mode="editor">Editor: {WHERE[where.editor]}</span>
         <span data-mode="engine">Engine: {WHERE[where.engine]}</span>
         {/* An engine that failed before its first record isn't starting any more: its failure says why. */}

@@ -224,13 +224,6 @@ body {
 .status-bar [data-failure] {
   color: #e4696b;
 }
-.build-links {
-  display: inline-flex;
-  gap: 12px;
-}
-.status-bar [aria-current='page'] {
-  color: #ddd;
-}
 /* The build switch: wide enough for the three builds, so the header doesn't
    move between them; the items share it, as on the dashboards. */
 .editor-header .builds .seg-items {

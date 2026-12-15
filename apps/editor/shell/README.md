@@ -43,7 +43,7 @@ One code base, three builds of the same two remotes (decision 8), each at its ow
 
 `vite build --mode native` and `--mode native-workers` build them into `dist/native/` and `dist/native-workers/` ([`vite.config.ts`](vite.config.ts)), after the Isoloop build, which empties `dist/`. The URL parameters above apply to the Isoloop build only. The tab titles are "Large-file editor", "Large-file editor (Native)" and "Large-file editor (Native + worker)", each followed by " · Isoloop", as every app here is (`unindexed` in `shared/search.ts`).
 
-The status bar's "Build:" names the three builds: the current one as text with `aria-current="page"`, the other two as links (decision 99). Each link is relative, to the other build's folder (`./native/` from the Isoloop build, `../` and `../native-workers/` from Native), so the three builds stay together wherever they're served, and carries none of the page's parameters, since the native builds read none (`buildHref` in [`src/Shell.tsx`](src/Shell.tsx)).
+The header's build switch, "Build", names the three builds: the current one as text with `aria-current="page"`, the other two as links (decision 99). The status bar's "Build:" names the current one only. Each link is relative, to the other build's folder (`./native/` from the Isoloop build, `../` and `../native-workers/` from Native), so the three builds stay together wherever they're served, and carries none of the page's parameters, since the native builds read none (`buildHref` in [`src/Shell.tsx`](src/Shell.tsx)).
 
 The native builds have no kernel, no bus and no watchers (decision 68). The engine's parse loop runs with no bus (`driveEngine` in the engine remote), and the page keeps what the topics would carry in a plain store ([`src/native/store.ts`](src/native/store.ts)): the newest progress and stats, the last 1,000 errors, and the newest checkpoint. The editor mounts on that store with `mountNativeEditor` from `./Editor`, and reads it with no watchers. The file's id and size, `outputLines`, `outputBytes` and `planId` on progress, the file's id on each error, and the limit of a file's first 100 errors come from the same code as in the Isoloop build, so the editor shows the same.
 
@@ -86,7 +86,9 @@ Without OPFS (decision 28) the stored files, their controls and "keep for later"
 
 ## The page's look
 
-The page has the plant and markets dashboards' layout and colours: `ui`'s fixed-dark bar back to the site, a header with the title, a build switch ("Build", then the three builds, linked as the status bar links them) and the block and crash controls, as segmented controls, then the metrics strip, the file controls, the editor and the status bar. It's dark only, as they are. The dashboards keep their colours as values in their own `page.css`, and [`src/page.css`](src/page.css) uses the same ones. It also sets `ui`'s colour tokens to them on the page's root, so the editor remote's styles, which read those tokens, take the same colours in an isolate's surface and on the main thread.
+The page has the plant and markets dashboards' layout and colours, and is dark only, as they are. From the top: `ui`'s fixed-dark bar back to the site (with the Devtools switch on the Isoloop build), a header, the metrics strip, the file controls, the editor and the status bar. The header holds the title, the build switch and the block and crash controls.
+
+The dashboards keep their colours in their own `page.css`, with no shared file, so [`src/page.css`](src/page.css) repeats the values it needs. It also sets `ui`'s colour tokens on the page's root. The editor remote's styles read those tokens, so they take the same colours in an isolate's surface and on the main thread.
 
 ## The metrics strip
 
@@ -103,7 +105,7 @@ Whole numbers for fps and ms; one decimal for seconds and MiB; whole KiB, rounde
 
 ## The status bar
 
-The three builds, the current one as text and the other two as links, and where each part runs; the engine's lines parsed and the share of the open file, from `kernel.watch` on `parse.progress` (the page's store in the native builds); why the bus keeps its persistent topics in memory, from the kernel's `bus:durability_degraded`, when it does (listened to from the task the kernel is made in, so the one-time event is never missed); the count of `mf:` messages; the engine's restarts after a crash; and why a part didn't start, or stopped after it had. The lines and the share are the open file's: before its first progress record the bar shows 0 lines, and a file opened after the engine stopped for good gets none, so the bar shows only why the engine stopped.
+The current build's name, and where each part runs; the engine's lines parsed and the share of the open file, from `kernel.watch` on `parse.progress` (the page's store in the native builds); why the bus keeps its persistent topics in memory, from the kernel's `bus:durability_degraded`, when it does (listened to from the task the kernel is made in, so the one-time event is never missed); the count of `mf:` messages; the engine's restarts after a crash; and why a part didn't start, or stopped after it had. The lines and the share are the open file's: before its first progress record the bar shows 0 lines, and a file opened after the engine stopped for good gets none, so the bar shows only why the engine stopped.
 
 ## Shared Preact
 

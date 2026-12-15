@@ -103,8 +103,9 @@ for (const build of ORDER) {
     }) => {
       // Started, as a user would find it: WebKit can drop a click made while the Isoloop page starts.
       await open(page, `${path}?editor=main&read=topic`);
-      const builds = page.getByRole('status').locator('[data-build]');
-      await expect(builds).toHaveText('Build: IsoloopNativeNative + worker');
+      const builds = page.getByRole('navigation', { name: 'Builds' });
+      await expect(builds).toHaveText('BuildIsoloopNativeNative + worker');
+      await expect(page.getByRole('status').locator('[data-build]')).toHaveText(`Build: ${name}`);
       await expect(builds.locator('[aria-current="page"]')).toHaveText(name);
       await expect(builds.getByRole('link')).toHaveText(
         ORDER.filter((b) => b !== build).map((b) => BUILDS[b].name),
@@ -119,8 +120,11 @@ for (const build of ORDER) {
       expect(url.pathname).toBe(new URL(BUILDS[other].path, 'http://x/').pathname);
       expect(url.search).toBe('');
       await expect(
-        page.getByRole('status').locator('[data-build] [aria-current="page"]'),
+        page.getByRole('navigation', { name: 'Builds' }).locator('[aria-current="page"]'),
       ).toHaveText(BUILDS[other].name);
+      await expect(page.getByRole('status').locator('[data-build]')).toHaveText(
+        `Build: ${BUILDS[other].name}`,
+      );
     });
 }
 
