@@ -303,6 +303,11 @@ test('lists no part-copied file after the engine crashes mid-keep', async ({ pag
     /The engine stopped while it kept the file|Kept/,
     { timeout: 10_000 },
   );
+  // The crash happened: the kernel restarted the engine.
+  await expect(page.getByRole('status').locator('[data-restarts]')).toHaveText(
+    'Engine restarts: 1',
+    { timeout: 30_000 },
+  );
   await expect(files(page).locator('[data-busy]')).toHaveCount(0);
   expect(
     Object.entries(await storedFiles(page)).every(
@@ -364,6 +369,11 @@ test('keeps a file when asked again right after the engine crashed mid-keep', as
   await expect(files(page).locator('[data-message]')).toHaveText(
     /The engine stopped while it kept the file|Kept/,
     { timeout: 10_000 },
+  );
+  // The crash happened: the kernel restarted the engine, once its slow remote loaded.
+  await expect(page.getByRole('status').locator('[data-restarts]')).toHaveText(
+    'Engine restarts: 1',
+    { timeout: 30_000 },
   );
   test.skip(
     ((await files(page).locator('[data-message]').textContent()) ?? '').startsWith('Kept'),

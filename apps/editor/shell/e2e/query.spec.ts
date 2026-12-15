@@ -3,8 +3,9 @@
 // publishes nothing, and a valid one is published on `query` with a fresh
 // `planId` once typing pauses, which changes the output. The editor runs in
 // an isolate and on the main thread; the engine in an isolate. A refused
-// publish has no control on the page; a unit test covers sending the plan
-// again after one (decision 97).
+// publish has no control on the page, so unit tests cover it (decision 97):
+// the box's marks in editor/src/query/QueryBox.test.ts, and sending the plan
+// again in publish.test.ts.
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { openMade, output, outputDone } from './output-file.ts';

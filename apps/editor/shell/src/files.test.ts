@@ -198,6 +198,40 @@ describe('createFiles', () => {
     expect(held()).toEqual([]);
   });
 
+  it('keeps waiting through a generator crash, and opens the file the restarted generator writes', async () => {
+    // The first run crashes mid-write; the kernel restarts it, and the second run finishes.
+    let runs = 0;
+    const kernel = fakeKernel((m, k) => {
+      runs += 1;
+      if (runs === 1) {
+        k.crash(m.id);
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the generator's config
+        const config = m.config as { id: string; name: string };
+        // The restarted generator writes the whole file and publishes it.
+        setTimeout(() => {
+          void k.publish(
+            { name: 'file.opened.v1' },
+            { id: config.id, name: config.name, size: 99, path: `editor/files/${config.name}` },
+          );
+        }, 0);
+      }
+    });
+    const { locks } = recordingLocks();
+    const opens: Current[] = [];
+    const files = createFiles({
+      kernel: asKernel(kernel),
+      locks,
+      generatorSrc: 'g',
+      newId: ids(),
+      onOpen: (c) => opens.push(c),
+    });
+    await files.generate(200, 1);
+    expect(opens).toEqual([
+      { id: 'id1', name: 'logs-200mib-seed1.ndjson', size: 99, stored: true },
+    ]);
+    expect(kernel.stopped).toEqual(['generator-1']);
+  });
+
   it('gives each generator its own isolate id, so the next never finds one taken', async () => {
     const kernel = fakeKernel((m, k) => {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the generator's config
