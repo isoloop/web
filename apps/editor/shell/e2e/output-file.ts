@@ -1,6 +1,8 @@
 // The output viewer's and the panels' E2E helpers: files made in the page and
-// opened on the bus, plans published on `query`, and the output viewer.
-import type { Locator, Page } from '@playwright/test';
+// dropped on it, queries typed into the query box, the editor's Crash
+// control, and the output viewer.
+import type { JSHandle, Locator, Page } from '@playwright/test';
+import { dropFile } from './drop.ts';
 import { expect } from './fixtures.ts';
 
 /**
@@ -15,20 +17,14 @@ import { expect } from './fixtures.ts';
  */
 export type LineKind = 'short' | 'wide' | 'errors' | 'errors7' | 'long' | 'bad';
 
-/** Makes a file of `lines` lines of `kind` in the page, in pieces, and publishes it on `file.opened`. */
+/** Makes a file of `lines` lines of `kind` in the page, in pieces, and drops it on the page. */
 export async function openMade(
   page: Page,
   kind: LineKind,
   lines: number,
 ): Promise<{ id: string; size: number }> {
-  return page.evaluate(
-    async (want) => {
-      type Kernel = { publish(topic: unknown, value: unknown): Promise<void> };
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
-      const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
-        kernel: Kernel;
-        topics: Record<string, unknown> & { newFileId: () => string };
-      };
+  const file: JSHandle<File> = await page.evaluateHandle(
+    (want) => {
       const line = (n: number): string => {
         if (want.kind === 'wide') {
           const m = Math.min(n, 300);
@@ -47,30 +43,37 @@ export async function openMade(
         for (let n = from; n < from + 10_000 && n <= want.lines; n += 1) chunk.push(line(n));
         parts.push(`${chunk.join('\n')}\n`);
       }
-      const file = new File(parts, `${want.kind}.ndjson`);
-      const id = topics.newFileId();
-      await kernel.publish(topics['fileOpened'], { id, name: file.name, size: file.size, file });
-      return { id, size: file.size };
+      return new File(parts, `${want.kind}.ndjson`);
     },
     { kind, lines },
   );
+  const size = await file.evaluate((f) => f.size);
+  const id = await dropFile(page, file);
+  return { id, size };
 }
 
-/** Publishes `plan` on `query` with a fresh `planId`, as the query box does; returns the id. */
-export async function publishPlan(page: Page, plan: Record<string, unknown>): Promise<string> {
-  return page.evaluate(async (value) => {
-    type Kernel = {
-      publish(topic: unknown, value: unknown, opts?: { key?: string }): Promise<void>;
-    };
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
-    const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
-      kernel: Kernel;
-      topics: Record<string, unknown> & { newPlanId: () => string; CURRENT: string };
-    };
-    const planId = topics.newPlanId();
-    await kernel.publish(topics['query'], { ...value, planId }, { key: topics.CURRENT });
-    return planId;
-  }, plan);
+/**
+ * Types `text` into the query box and waits until the box has published it.
+ * @returns The plan's id, from the box.
+ */
+export async function typeQuery(page: Page, text: string): Promise<string> {
+  const box = page.locator('[data-query]');
+  const before = await box.getAttribute('data-plan');
+  await page.getByRole('textbox', { name: 'Query' }).fill(text);
+  await expect(box).toHaveAttribute('data-state', 'valid');
+  // A plan id, and not the one before: the box sets it once the pause publishes.
+  let planId: string | null = null;
+  await expect
+    .poll(
+      async () => {
+        planId = await box.getAttribute('data-plan');
+        return planId !== null && planId !== '' && planId !== before;
+      },
+      { message: `the query box published ${text}`, timeout: 10_000 },
+    )
+    .toBe(true);
+  if (planId === null) throw new Error(`the query box published nothing for ${text}`);
+  return planId;
 }
 
 export const output = (page: Page): Locator => page.locator('[data-viewer="output"]');
@@ -120,11 +123,20 @@ export async function rowShowsWhole(page: Page, line: number): Promise<boolean> 
 /** The editor's parts that a restart draws again. */
 const EDITOR_PARTS = '[data-panel="summary"], [data-panel="errors"], [data-viewer="output"]';
 
+/** A part's Crash control, once the page has enabled it. */
+export async function pressCrash(page: Page, part: 'engine' | 'editor'): Promise<void> {
+  const crash = page
+    .getByRole('group', { name: part === 'engine' ? 'Engine' : 'Editor' })
+    .locator('button[name="crash"]');
+  await expect(crash).toBeEnabled({ timeout: 30_000 });
+  await crash.click();
+}
+
 /**
- * Kills the editor's isolate, as a crash, and waits for the kernel to start
- * it again: the parts drawn before the kill are marked, and it returns once
- * every part is drawn by the new editor, so what a test checks next comes
- * from after the restart.
+ * Crashes the editor's isolate with the page's Crash control, and waits for
+ * the kernel to start it again: the parts drawn before the crash are marked,
+ * and it returns once every part is drawn by the new editor, so what a test
+ * checks next comes from after the restart.
  */
 export async function killEditor(page: Page): Promise<void> {
   // A locator, not querySelectorAll: the editor draws in a shadow root.
@@ -132,12 +144,7 @@ export async function killEditor(page: Page): Promise<void> {
     .locator(EDITOR_PARTS)
     .evaluateAll((els) => els.map((el) => el.setAttribute('data-before-restart', '')).length);
   expect(marked).toBe(3);
-  await page.evaluate(async () => {
-    type Kernel = { inspect(): { kill(id: string): Promise<void> } };
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
-    const { kernel } = Reflect.get(globalThis, 'editorE2E') as { kernel: Kernel };
-    await kernel.inspect().kill('editor');
-  });
+  await pressCrash(page, 'editor');
   await expect(page.locator('[data-before-restart]')).toHaveCount(0, { timeout: 30_000 });
   await Promise.all(
     EDITOR_PARTS.split(', ').map((part) =>

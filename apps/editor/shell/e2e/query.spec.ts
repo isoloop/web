@@ -2,7 +2,10 @@
 // box compiles as you type: an invalid one shows its error under the box and
 // publishes nothing, and a valid one is published on `query` with a fresh
 // `planId` once typing pauses, which changes the output. The editor runs in
-// an isolate and on the main thread; the engine in an isolate.
+// an isolate and on the main thread; the engine in an isolate. A refused
+// publish has no control on the page, so unit tests cover it (decision 97):
+// the box's marks in editor/src/query/QueryBox.test.ts, and sending the plan
+// again in publish.test.ts.
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import { openMade, output, outputDone } from './output-file.ts';
@@ -91,7 +94,10 @@ for (const editor of ['isolate', 'main'] as const) {
     await expect(box(page)).toHaveAttribute('data-plan', /.+/);
     // Published before the parse reached the end.
     const parsed = await page.getByRole('status').locator('[data-engine]').textContent();
-    expect(Number(parsed?.replace(/\D/g, ''))).toBeLessThan(3_000_000);
+    // "N lines, P% parsed": the page opened the file, so it knows the share too.
+    const lines = Number(/^([\d,]+) lines/.exec(parsed ?? '')?.[1]?.replaceAll(',', '') ?? NaN);
+    expect(lines).toBeLessThan(3_000_000);
+    expect(parsed).not.toContain('100% parsed');
     const planId = await box(page).getAttribute('data-plan');
     await expect(output(page)).toHaveAttribute('data-plan', planId ?? '', { timeout: 30_000 });
     await outputDone(page, 1);
@@ -128,36 +134,3 @@ for (const editor of ['isolate', 'main'] as const) {
     }
   });
 }
-
-// Only on the main thread: the editor publishes there through the shell's
-// kernel, where the spec can refuse it. An isolate's publish has no such hook.
-test('editor=main: a refused publish is marked, and its plan is not named', async ({ page }) => {
-  test.setTimeout(120_000);
-  await ready(page, 'main');
-  await field(page).pressSequentially('n=5');
-  await expect(box(page)).toHaveAttribute('data-plan', /.+/);
-  await expect(box(page)).not.toHaveAttribute('data-publish-failed');
-  const accepted = (await box(page).getAttribute('data-plan')) ?? '';
-
-  // From here on the bus refuses `query`; every other topic goes through.
-  await page.evaluate(() => {
-    type Publish = (topic: { name: string }, value: unknown, opts?: unknown) => Promise<void>;
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
-    const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
-      kernel: { publish: Publish };
-      topics: { query: { name: string } };
-    };
-    const real = kernel.publish.bind(kernel);
-    kernel.publish = (topic, value, opts) => {
-      if (topic.name !== topics.query.name) return real(topic, value, opts);
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what the query box publishes
-      Reflect.set(globalThis, 'refusedPlan', (value as { planId: string }).planId);
-      return Promise.reject(new Error('bus_unavailable'));
-    };
-  });
-  await field(page).fill('n=6');
-  await expect(box(page)).toHaveAttribute('data-publish-failed', '');
-  const refused = await page.evaluate(() => String(Reflect.get(globalThis, 'refusedPlan')));
-  expect(refused).not.toBe(accepted);
-  await expect(box(page)).toHaveAttribute('data-plan', accepted);
-});

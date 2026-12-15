@@ -3,12 +3,10 @@
 // the status bar's two build links open the other builds, with none of the
 // page's parameters. In the Isoloop build the isolate editor reads
 // `parse.stats` with `useWatch`, or with `useTopic` for `?read=topic`, and its
-// summary counts the values its reader handed it: above 0, and no more than
-// the records the engine published. That upper bound is read through the E2E
-// hook: nothing on the built page counts published records, so A7c3, which
-// removes the hook, drops this bound with it, and the count's unit tests
-// (editor/src/panels/shown.test.ts) stay. Files go through the page's file
-// input.
+// summary counts the values its reader handed it, above 0. Nothing on the
+// page counts the records the engine published, so the unit tests
+// (editor/src/panels/shown.test.ts) check that each value counts once,
+// however often the editor renders. Files go through the page's file input.
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 
@@ -126,36 +124,6 @@ for (const build of ORDER) {
     });
 }
 
-/**
- * Counts the `parse.stats` records on the bus from `earliest`, as the
- * editor's readers start, through the E2E hook. A7c3 removes the hook and
- * this bound with it; the count's unit tests stay.
- */
-async function countPublished(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    type Kernel = {
-      subscribe(topic: unknown, fn: () => void, opts: { from: 'earliest' }): () => void;
-    };
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
-    const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
-      kernel: Kernel;
-      topics: Record<string, unknown>;
-    };
-    const seen = { n: 0 };
-    Reflect.set(globalThis, 'statsPublished', seen);
-    kernel.subscribe(
-      topics['parseStats'],
-      () => {
-        seen.n += 1;
-      },
-      { from: 'earliest' },
-    );
-  });
-}
-
-const published = (page: Page): Promise<number> =>
-  page.evaluate(() => Number(Reflect.get(Reflect.get(globalThis, 'statsPublished') ?? {}, 'n')));
-
 for (const read of ['watch', 'topic'] as const) {
   const hook = read === 'topic' ? 'useTopic' : 'useWatch';
 
@@ -163,7 +131,6 @@ for (const read of ['watch', 'topic'] as const) {
     page,
   }) => {
     await open(page, read === 'topic' ? './?read=topic' : './');
-    await countPublished(page);
     const editor = page.locator('[data-surface="editor"] [data-part="editor"]');
     // The editor says how it reads, from its own config.
     await expect(editor).toHaveAttribute('data-read', read);
@@ -171,9 +138,6 @@ for (const read of ['watch', 'topic'] as const) {
     // Shown before any file too, 0 included.
     const shown = summary(page).locator('[data-stats-shown]');
     await expect(shown).toHaveText(/^Stats updates shown: \d+$/);
-    // What the editor counted before the hook subscribed: the hook hears at
-    // most one of those again, the value the topic retains.
-    const before = Number(await shown.getAttribute('data-stats-shown'));
 
     await pick(page, made(20_000));
     await expect(summary(page)).toHaveAttribute('data-records', '20000', { timeout: 30_000 });
@@ -189,8 +153,6 @@ for (const read of ['watch', 'topic'] as const) {
       .toBe(true);
     const count = Number(await shown.getAttribute('data-stats-shown'));
     expect(count).toBeGreaterThan(0);
-    // Published is read after the count, so it's never short of what the count saw.
-    expect(count).toBeLessThanOrEqual(before + (await published(page)));
   });
 }
 

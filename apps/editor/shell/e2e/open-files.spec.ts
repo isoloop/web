@@ -6,6 +6,7 @@
 import type { Page } from '@playwright/test';
 import { PORTS } from '../src/remotes.ts';
 import { expect, test } from './fixtures.ts';
+import { pressCrash } from './output-file.ts';
 
 const ndjson = (lines: number): string =>
   Array.from({ length: lines }, (_, i) => JSON.stringify({ i, level: 'info' })).join('\n') + '\n';
@@ -240,38 +241,6 @@ test('leaves no part-written file when the tab closes mid-generation, and makes 
     .toBeGreaterThan(200 * MIB - 1_000);
 });
 
-test('finishes a file when the generator is killed mid-write and restarts', async ({ page }) => {
-  test.setTimeout(150_000);
-  await openPage(page);
-  await files(page).getByLabel('Size').selectOption('200');
-  await files(page).getByRole('button', { name: 'Generate logs' }).click();
-  const seen = await fileAppears(page, 'logs-200mib-seed1');
-  const refused = (await files(page).locator('[data-message]').allTextContents()).join(' ');
-  test.skip(
-    !seen && /Not enough storage/.test(refused ?? ''),
-    'this profile has no room for 200 MiB',
-  );
-  expect(seen).toBe(true);
-  await page.evaluate(() => {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
-    const { kernel } = Reflect.get(globalThis, 'editorE2E') as {
-      kernel: { inspect(): { kill(id: string): Promise<void> } };
-    };
-    return kernel.inspect().kill('generator-1');
-  });
-  // The restart opens the part again, once the killed worker lets go of it,
-  // and writes the whole file.
-  await expect(files(page).locator('[data-current]')).toContainText('logs-200mib-seed1.ndjson', {
-    timeout: 120_000,
-  });
-  await expect(files(page).locator('[data-message]')).toHaveCount(0);
-  const stored = await storedFiles(page);
-  expect(Object.keys(stored).filter((name) => name.includes('200mib'))).toEqual([
-    'logs-200mib-seed1.ndjson',
-  ]);
-  expect(stored['logs-200mib-seed1.ndjson']).toBeGreaterThan(200 * MIB - 1_000);
-});
-
 /** Drops a file of about `mib` MiB, made in the page, and waits for the engine to have it. */
 async function dropBig(page: Page, mib: number): Promise<void> {
   const drop = await page.evaluateHandle((size) => {
@@ -327,18 +296,17 @@ test('lists no part-copied file after the engine crashes mid-keep', async ({ pag
   const said = (await files(page).locator('[data-message]').allTextContents()).join(' ');
   test.skip(!seen && /Not enough storage/.test(said ?? ''), 'this profile has no room for 60 MiB');
   expect(seen).toBe(true);
-  await page.evaluate(() => {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
-    const { kernel } = Reflect.get(globalThis, 'editorE2E') as {
-      kernel: { inspect(): { kill(id: string): Promise<void> } };
-    };
-    return kernel.inspect().kill('engine');
-  });
+  await pressCrash(page, 'engine');
   // The page says so at once, rather than waiting out the request, and removes
   // what the copy left; unless the copy finished first.
   await expect(files(page).locator('[data-message]')).toHaveText(
     /The engine stopped while it kept the file|Kept/,
     { timeout: 10_000 },
+  );
+  // The crash happened: the kernel restarted the engine.
+  await expect(page.getByRole('status').locator('[data-restarts]')).toHaveText(
+    'Engine restarts: 1',
+    { timeout: 30_000 },
   );
   await expect(files(page).locator('[data-busy]')).toHaveCount(0);
   expect(
@@ -360,16 +328,6 @@ test('lists no part-copied file after the engine crashes mid-keep', async ({ pag
     Object.keys(await storedFiles(page)).length,
   );
 });
-
-/** Kills the engine isolate through the E2E hook (src/main.tsx). */
-const killEngine = (page: Page): Promise<void> =>
-  page.evaluate(() => {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
-    const { kernel } = Reflect.get(globalThis, 'editorE2E') as {
-      kernel: { inspect(): { kill(id: string): Promise<void> } };
-    };
-    return kernel.inspect().kill('engine');
-  });
 
 test('waits for the engine to start before it keeps a file, then keeps it', async ({ page }) => {
   test.setTimeout(90_000);
@@ -407,7 +365,7 @@ test('keeps a file when asked again right after the engine crashed mid-keep', as
     await new Promise((resolve) => setTimeout(resolve, 3_000));
     await route.continue();
   });
-  await killEngine(page);
+  await pressCrash(page, 'engine');
   await expect(files(page).locator('[data-message]')).toHaveText(
     /The engine stopped while it kept the file|Kept/,
     { timeout: 10_000 },
@@ -421,6 +379,10 @@ test('keeps a file when asked again right after the engine crashed mid-keep', as
   // At once: the click waits until the restarted engine listens.
   await keep.click({ timeout: 60_000 });
   await expect(files(page).locator('[data-message]')).toHaveText(/^Kept/, { timeout: 30_000 });
+  // The crash happened: the kernel restarted the engine, once its slow remote loaded.
+  await expect(page.getByRole('status').locator('[data-restarts]')).toHaveText(
+    'Engine restarts: 1',
+  );
   const stored = Object.entries(await storedFiles(page));
   expect(stored).toHaveLength(1);
   expect(stored[0]?.[0]).toMatch(/^kept-.+-big\.ndjson$/);
@@ -496,17 +458,20 @@ test('opens the file another tab generated, without writing it again', async ({ 
   await expect(status(page)).toHaveText(/100% parsed$/, { timeout: 60_000 });
 
   // The first tab still reads its file: it wasn't truncated and written again.
-  const pageOf = await first.evaluate(async () => {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
-    const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
-      kernel: {
-        request(topic: unknown, value: unknown): Promise<{ lines: string[]; total: number }>;
-      };
-      topics: Record<string, unknown>;
-    };
-    return kernel.request(topics['resultsPage'], { of: 'input', from: 0, count: 2 });
+  // Its viewer asks the engine for the file's last line, which a truncated
+  // file no longer has.
+  const input = first.locator('[data-viewer="input"]');
+  const failed = async () => Number(await input.getAttribute('data-page-failed'));
+  const failedBefore = await failed();
+  const lastLine = await input.getAttribute('data-total');
+  await input.locator('.viewer-port').evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
   });
-  expect(pageOf.lines).toHaveLength(2);
+  await expect(input.locator(`.viewer-row[data-line="${lastLine}"] .viewer-text`)).toHaveText(
+    /\S/,
+    { timeout: 15_000 },
+  );
+  expect(await failed()).toBe(failedBefore);
   expect((await storedFiles(first))['logs-10mib-seed1.ndjson']).toBe(before);
   expect(await modifiedAt(first, 'logs-10mib-seed1.ndjson')).toBe(written);
   await first.close();

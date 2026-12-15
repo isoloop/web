@@ -29,8 +29,7 @@ export default defineConfig({
   use: { baseURL: shell },
   webServer: [
     {
-      // The E2E build exposes the kernel to the specs (src/main.tsx).
-      command: 'VITE_EDITOR_E2E=1 pnpm build && pnpm preview',
+      command: 'pnpm build && pnpm preview',
       timeout: 180_000,
       url: shell,
       reuseExistingServer: !process.env['CI'],
@@ -38,7 +37,7 @@ export default defineConfig({
     // A development build of the shell, where StrictMode runs each effect
     // twice, for e2e/strict-mode.spec.ts. Its remotes are the ones above.
     {
-      command: `NODE_ENV=development VITE_EDITOR_E2E=1 pnpm exec vite build --configLoader runner ${DEV_BUILD} && pnpm exec vite preview --configLoader runner ${DEV_BUILD} --port ${PORTS.devShell}`,
+      command: `NODE_ENV=development pnpm exec vite build --configLoader runner ${DEV_BUILD} && pnpm exec vite preview --configLoader runner ${DEV_BUILD} --port ${PORTS.devShell}`,
       timeout: 180_000,
       url: `http://localhost:${PORTS.devShell}/`,
       reuseExistingServer: !process.env['CI'],

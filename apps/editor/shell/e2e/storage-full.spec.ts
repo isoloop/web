@@ -11,6 +11,7 @@
 // engine in its isolate and on the main thread, where its output goes through
 // the writer worker (decision 80).
 import type { Page } from '@playwright/test';
+import { dropFile } from './drop.ts';
 import { expect, test } from './fixtures.ts';
 
 type Engine = 'isolate' | 'main';
@@ -33,30 +34,19 @@ async function openEditor(page: Page, engine: Engine) {
 }
 
 /**
- * Opens a 14 MB file held in memory, so only the engine's output counts
+ * Drops a 14 MB file held in memory, so only the engine's output counts
  * against the quota, and checks the editor says storage is full and the
  * input still pages, short of the file's end.
  */
 async function expectStorageFull(page: Page): Promise<void> {
   const editor = page.locator('[data-surface="editor"] [data-part="editor"]');
-  await page.evaluate((lines) => {
-    type Kernel = { publish(topic: unknown, value: unknown): Promise<void> };
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
-    const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
-      kernel: Kernel;
-      topics: Record<string, unknown> & { newFileId: () => string };
-    };
+  const file = await page.evaluateHandle((lines) => {
     const parts: string[] = [];
     for (let i = 1; i <= lines; i += 1)
       parts.push(JSON.stringify({ i, level: 'info', msg: `line ${i} ${'x'.repeat(100)}` }));
-    const file = new File([`${parts.join('\n')}\n`], 'full.ndjson');
-    void kernel.publish(topics['fileOpened'], {
-      id: topics.newFileId(),
-      name: file.name,
-      size: file.size,
-      file,
-    });
+    return new File([`${parts.join('\n')}\n`], 'full.ndjson');
   }, LINES);
+  await dropFile(page, file);
 
   await expect(editor.locator('output')).toHaveAttribute('data-blocked', 'no_space', {
     timeout: 30_000,
@@ -65,23 +55,16 @@ async function expectStorageFull(page: Page): Promise<void> {
     'Storage is full, so the parse stopped. Clearing stored files may free enough: then open the file again.',
   );
 
-  const input = await page.evaluate(async () => {
-    type Kernel = {
-      request(topic: unknown, value: unknown): Promise<{ lines: string[]; total: number }>;
-    };
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
-    const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
-      kernel: Kernel;
-      topics: Record<string, unknown>;
-    };
-    return kernel.request(topics['resultsPage'], { of: 'input', from: 9, count: 2 });
-  });
-  expect(input.lines).toEqual([
-    expect.stringContaining('{"i":10,'),
-    expect.stringContaining('{"i":11,'),
-  ]);
-  expect(input.total).toBeGreaterThan(11);
-  expect(input.total).toBeLessThan(LINES);
+  // The input viewer still shows the lines parsed before the stop.
+  const input = editor.locator('[data-viewer="input"]');
+  for (const line of [10, 11])
+    // oxlint-disable-next-line no-await-in-loop -- two rows
+    await expect(input.locator(`.viewer-row[data-line="${line}"] .viewer-text`)).toContainText(
+      `{"i":${line},`,
+    );
+  const total = async () => Number(await input.getAttribute('data-total'));
+  await expect.poll(total).toBeGreaterThan(11);
+  expect(await total()).toBeLessThan(LINES);
 }
 
 // On the main thread the engine writes through its writer worker (decision

@@ -6,9 +6,9 @@
 // new scrolling element (decisions 87 and 88). Past the memory cap the
 // viewer says why there are no lines (decision 79). The editor runs in an
 // isolate and on the main thread; the engine in an isolate (engine.spec.ts
-// pages the output of an engine on the main thread). The specs
-// publish plans through the kernel the E2E build exposes, with a fresh
-// `planId` as the query box does; query.spec.ts types them into the box.
+// pages the output of an engine on the main thread). The specs drop their
+// files on the page and type their queries into the query box; with no
+// query, the output is every record as it is.
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 import {
@@ -18,8 +18,8 @@ import {
   outputDone,
   outputPort,
   outputSettled,
-  publishPlan,
   rowShowsWhole,
+  typeQuery,
 } from './output-file.ts';
 
 const ready = async (page: Page, editor: string): Promise<void> => {
@@ -37,7 +37,6 @@ for (const editor of ['isolate', 'main'] as const) {
     }) => {
       test.setTimeout(180_000);
       await ready(page, editor);
-      await publishPlan(page, {});
       await openMade(page, 'short', lines);
       await outputDone(page, lines);
       // Under 200,000 lines the range is the lines' own height; over, the full range.
@@ -68,10 +67,8 @@ for (const editor of ['isolate', 'main'] as const) {
   }) => {
     test.setTimeout(120_000);
     await ready(page, editor);
-    const first = await publishPlan(page, {});
     await openMade(page, 'short', 20_000);
     await outputDone(page, 20_000);
-    await expect(output(page)).toHaveAttribute('data-plan', first);
     await outputPort(page).evaluate((el) => {
       el.scrollTop = 100_000;
     });
@@ -79,7 +76,7 @@ for (const editor of ['isolate', 'main'] as const) {
     await expect(output(page)).toHaveAttribute('data-top-line', '5001');
     const before = await outputPort(page).elementHandle();
 
-    const second = await publishPlan(page, { map: ['n'] });
+    const second = await typeQuery(page, '| fields n');
     await expect(output(page)).toHaveAttribute('data-plan', second, { timeout: 30_000 });
     await expect(output(page)).toHaveAttribute('data-scroll-top', '0');
     await expect(output(page)).toHaveAttribute('data-top-line', '1');
@@ -97,7 +94,7 @@ for (const editor of ['isolate', 'main'] as const) {
     test.setTimeout(180_000);
     await ready(page, editor);
     // A group per line, each over 200 bytes: past 60 MiB of groups well before the end.
-    await publishPlan(page, { groupBy: ['msg'], aggregate: { count: { fn: 'count' } } });
+    await typeQuery(page, '| count by msg');
     await openMade(page, 'long', 350_000);
     const notice = output(page).locator('[data-notice="over_memory_cap"]');
     await expect(notice).toBeVisible({ timeout: 120_000 });
@@ -116,7 +113,7 @@ test('editor=isolate: says why there are no lines again after the editor restart
 }) => {
   test.setTimeout(180_000);
   await ready(page, 'isolate');
-  await publishPlan(page, { groupBy: ['msg'], aggregate: { count: { fn: 'count' } } });
+  await typeQuery(page, '| count by msg');
   await openMade(page, 'long', 350_000);
   const notice = output(page).locator('[data-notice="over_memory_cap"]');
   await expect(notice).toBeVisible({ timeout: 120_000 });

@@ -9,9 +9,10 @@
 // native, the writer worker writes the output to OPFS and pages it from
 // there, another tab's hold on that file gives decision 30's message, and a
 // full quota gives `no_space` (decision 78). The specs use the page's own
-// controls: these builds have no E2E hook.
+// controls, as every spec does.
 import type { Page } from '@playwright/test';
 import { LOCAL_BASES, originsOf } from '../src/remotes.ts';
+import { nextIdShim, setNextId } from './drop.ts';
 import { expect, test } from './fixtures.ts';
 
 type Native = 'native' | 'native-workers';
@@ -243,18 +244,8 @@ test('native: writes the output to OPFS through the writer worker, and pages it 
 });
 
 test('native: says so when another tab holds the file the engine writes', async ({ page }) => {
-  // The next file's id, known before the page opens it: `newFileId` is
-  // `crypto.randomUUID`, and this hands out the id the test sets.
-  await page.addInitScript(() => {
-    const random = crypto.randomUUID.bind(crypto);
-    crypto.randomUUID = () => {
-      const next: unknown = Reflect.get(globalThis, 'nextFileId');
-      if (typeof next !== 'string') return random();
-      Reflect.deleteProperty(globalThis, 'nextFileId');
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a test's id in UUID form
-      return next as ReturnType<typeof crypto.randomUUID>;
-    };
-  });
+  // The next file's id, known before the page opens it.
+  await page.addInitScript(nextIdShim);
   const editor = await openBuild(page, 'native');
   const id = '00000000-0000-4000-8000-00000000a7b0';
   const other = await page.context().newPage();
@@ -267,7 +258,7 @@ test('native: says so when another tab holds the file the engine writes', async 
     const writer = await (await dir.getFileHandle(name, { create: true })).createWritable();
     Reflect.set(globalThis, 'heldWriter', writer);
   }, outputName(id));
-  await page.evaluate((next) => Reflect.set(globalThis, 'nextFileId', next), id);
+  await setNextId(page, id);
   await pick(page, 'held.ndjson', '{"a":1}\n{"a":2}\n');
   await expect(page.locator('[data-current]')).toHaveAttribute('data-current', id);
   await expect(editor.locator('output')).toHaveAttribute('data-blocked', 'open_elsewhere');

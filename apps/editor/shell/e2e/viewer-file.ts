@@ -1,6 +1,7 @@
-// The input viewer's E2E helpers: a 200 MB file made in the page and opened
-// on the bus, and scrolling the viewer to a line.
-import type { Locator, Page } from '@playwright/test';
+// The input viewer's E2E helpers: a 200 MB file made in the page and dropped
+// on it, and scrolling the viewer to a line.
+import type { JSHandle, Locator, Page } from '@playwright/test';
+import { dropFile } from './drop.ts';
 import { expect } from './fixtures.ts';
 
 /** About 200 MB of NDJSON, built in 1 MB pieces so the page never holds one 200 MB string. */
@@ -10,15 +11,21 @@ export const MAX_REPLY_BYTES = 256 * 1024;
 
 export type Opened = { size: number; lines: number };
 
-/** Builds the file in the page and publishes it on `file.opened`. Line n holds `"n":<n>`. */
+/** Drops the file a page-side builder made, and returns its size and lines. */
+async function dropMade(
+  page: Page,
+  made: JSHandle<{ file: File; lines: number }>,
+): Promise<Opened & { id: string }> {
+  const file = await made.evaluateHandle((m) => m.file);
+  const lines = await made.evaluate((m) => m.lines);
+  const size = await file.evaluate((f) => f.size);
+  const id = await dropFile(page, file);
+  return { id, size, lines };
+}
+
+/** Builds the file in the page and drops it on the page. Line n holds `"n":<n>`. */
 export async function openBigFile(page: Page): Promise<Opened> {
-  return page.evaluate(async (target) => {
-    type Kernel = { publish(topic: unknown, value: unknown): Promise<void> };
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
-    const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
-      kernel: Kernel;
-      topics: Record<string, unknown> & { newFileId: () => string };
-    };
+  const made = await page.evaluateHandle((target) => {
     const levels = ['info', 'warn', 'error'];
     const services = ['api', 'auth', 'billing', 'search'];
     const parts: Blob[] = [];
@@ -43,34 +50,23 @@ export async function openBigFile(page: Page): Promise<Opened> {
       parts.push(blob);
       size += blob.size;
     }
-    const file = new File(parts, 'big.ndjson');
-    await kernel.publish(topics['fileOpened'], {
-      id: topics.newFileId(),
-      name: file.name,
-      size: file.size,
-      file,
-    });
-    return { size: file.size, lines: n };
+    return { file: new File(parts, 'big.ndjson'), lines: n };
   }, TARGET_BYTES);
+  const { size, lines } = await dropMade(page, made);
+  return { size, lines };
 }
 
 /** Bytes in each of the huge lines `openHugeFirst` starts with. */
 export const HUGE_LINE_BYTES = 4 * 1024 * 1024;
 
 /**
- * Publishes a file of 3 lines of 4 MiB and 300,000 lines of 100 bytes, the
+ * Drops a file of 3 lines of 4 MiB and 300,000 lines of 100 bytes, the
  * huge ones first (the first record's rate says the file is a few lines
  * long) or last (it says the file is all short lines).
  */
 async function openHuge(page: Page, first: boolean): Promise<Opened> {
-  return page.evaluate(
-    async ({ huge, hugeFirst }) => {
-      type Kernel = { publish(topic: unknown, value: unknown): Promise<void> };
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
-      const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
-        kernel: Kernel;
-        topics: Record<string, unknown> & { newFileId: () => string };
-      };
+  const made = await page.evaluateHandle(
+    ({ huge, hugeFirst }) => {
       // Line n as `{"n":n,"p":"x…"}` of `bytes` bytes, its newline included.
       // oxlint-disable-next-line unicorn/consistent-function-scoping -- runs in the page, which has only this scope
       const line = (n: number, bytes: number) => {
@@ -89,17 +85,15 @@ async function openHuge(page: Page, first: boolean): Promise<Opened> {
         parts.push(chunk.join(''));
       }
       if (!hugeFirst) huges();
-      const file = new File(parts, hugeFirst ? 'huge-first.ndjson' : 'huge-last.ndjson');
-      await kernel.publish(topics['fileOpened'], {
-        id: topics.newFileId(),
-        name: file.name,
-        size: file.size,
-        file,
-      });
-      return { size: file.size, lines: n };
+      return {
+        file: new File(parts, hugeFirst ? 'huge-first.ndjson' : 'huge-last.ndjson'),
+        lines: n,
+      };
     },
     { huge: HUGE_LINE_BYTES, hugeFirst: first },
   );
+  const { size, lines } = await dropMade(page, made);
+  return { size, lines };
 }
 
 /** A file of 3 lines of 4 MiB, then 300,000 lines of 100 bytes. */
@@ -185,27 +179,25 @@ export async function lineAtTop(page: Page): Promise<number> {
 }
 
 /**
- * Publishes a small file on `file.opened`: `lines` lines, line n holding
+ * Drops a small file: `lines` lines, line n holding
  * `{"n":<n>,"f":"<tag>"}`, or an empty file for 0.
- * @returns The id it was opened with.
+ * @returns The id the page opened it with.
  */
 export async function openTagged(page: Page, tag: string, lines: number): Promise<string> {
-  return page.evaluate(
-    async (want) => {
-      type Kernel = { publish(topic: unknown, value: unknown): Promise<void> };
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
-      const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
-        kernel: Kernel;
-        topics: Record<string, unknown> & { newFileId: () => string };
-      };
+  const made = await page.evaluateHandle(
+    (want) => {
       const text = Array.from({ length: want.lines }, (_, i) =>
         JSON.stringify({ n: i + 1, f: want.tag, msg: 'y'.repeat(60) }),
       );
-      const file = new File(want.lines === 0 ? [] : [`${text.join('\n')}\n`], `${want.tag}.ndjson`);
-      const id = topics.newFileId();
-      await kernel.publish(topics['fileOpened'], { id, name: file.name, size: file.size, file });
-      return id;
+      // Named by the tag's first characters: the Files region shows the name,
+      // and a 400-character one would widen the page (#460).
+      const file = new File(
+        want.lines === 0 ? [] : [`${text.join('\n')}\n`],
+        `${want.tag.slice(0, 16)}.ndjson`,
+      );
+      return { file, lines: want.lines };
     },
     { tag, lines },
   );
+  return (await dropMade(page, made)).id;
 }

@@ -588,6 +588,40 @@ describe('startEngine', () => {
     expect(progress.reparsedBytes).toBe(crashedAt.offset);
   });
 
+  it('never moves the checkpoint back after two crashes in a row', async () => {
+    const { bus, values, onPublish } = memoryBus();
+    const first = startEngine(bus, { publishEveryMs: 0 });
+    const crash = crashPast(onPublish, first.stop, 1 / 4);
+    await bus.publish(fileOpened, opened);
+    const crashedAt = await crash;
+    expect(crashedAt.offset).toBeLessThan(want.bytes);
+    const before = values(parseCheckpoint).length;
+
+    // The restarted engine crashes too, on the first checkpoint it publishes.
+    let stopSecond: (() => void) | undefined;
+    let second: Checkpoint | undefined;
+    onPublish((name, value) => {
+      if (second || name !== parseCheckpoint.name || !stopSecond) return;
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the checkpoint topic's value
+      second = value as Checkpoint;
+      stopSecond();
+    });
+    stopSecond = startEngine(bus, { publishEveryMs: 0 }).stop;
+    await vi.waitFor(() => expect(second).toBeDefined());
+    expect(second?.offset).toBeLessThan(want.bytes);
+
+    // The third engine finishes the file.
+    stops.push(startEngine(bus).stop);
+    await parsed(() => values(parseCheckpoint));
+    const all = values(parseCheckpoint);
+    expect(all.length).toBeGreaterThan(before + 1);
+    expectRising(all);
+    expect(second?.offset).toBeGreaterThanOrEqual(crashedAt.offset);
+    expect(lastOf(values(parseStats))).toEqual(want.stats);
+    expect(contractErrors(values(parseErrors))).toEqual(wantErrors);
+    expect(lastOf(values(parseProgress)).reparsedBytes).toBeGreaterThan(0);
+  });
+
   it('reports no error twice after a crash between two publishes of the state', async () => {
     const { bus, values, onPublish } = memoryBus();
     // The default interval: errors are found every slice, the checkpoint goes out every 100 ms.
