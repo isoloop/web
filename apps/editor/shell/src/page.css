@@ -7,9 +7,16 @@ body {
   margin: 0;
   background: #15171a;
   color: #ddd;
+  /* Line heights in whole pixels, here and below: the viewers' rows are 20 px
+     and sit on whole pixels only when everything above them does. The
+     dashboards use 14px/1.4. */
   font:
-    14px/1.4 system-ui,
+    14px/20px system-ui,
     sans-serif;
+}
+/* ui's bar, in whole pixels too. */
+.ui-bar {
+  line-height: 22px;
 }
 /* ui's tokens, set to the dashboards' values: the editor remote's styles
    (viewer-css.ts, query-css.ts) and ui's buttons read them, in an isolate's
@@ -44,6 +51,7 @@ body {
 .editor-header h1 {
   margin: 0;
   font-size: 18px;
+  line-height: 24px;
 }
 .editor-header h1 + * {
   margin-left: auto;
@@ -62,6 +70,7 @@ body {
 .editor-app .seg-label {
   color: #9aa0a6;
   font-size: 12px;
+  line-height: 16px;
 }
 .editor-app .seg-items {
   display: inline-flex;
@@ -107,6 +116,7 @@ body {
   padding: 6px 16px;
   border-bottom: 1px solid #333;
   font-size: 12px;
+  line-height: 16px;
 }
 .metrics-strip dl {
   display: flex;
@@ -196,6 +206,7 @@ body {
   padding: 6px 16px;
   border-top: 1px solid #333;
   font-size: 12px;
+  line-height: 16px;
   color: #9aa0a6;
 }
 .status-bar [data-failure] {

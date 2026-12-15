@@ -13,6 +13,7 @@
 import { ROW_PX, VIEW_PX } from './geometry.ts';
 
 export const VIEWER_CSS = `
+.editor { line-height: 20px; }
 .editor > h2 { margin: var(--ui-space-2, 8px) 0 0; font-size: 14px; color: var(--ui-text-muted, inherit); }
 .viewer { margin-block: var(--ui-space-3, 12px); }
 .viewer-head { display: flex; gap: var(--ui-space-3, 12px); align-items: baseline; }
