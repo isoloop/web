@@ -13,7 +13,27 @@
 import { ROW_PX, VIEW_PX } from './geometry.ts';
 
 export const VIEWER_CSS = `
-.editor { line-height: 20px; }
+.editor {
+  display: grid;
+  grid-template-columns: var(--editor-columns, minmax(0, 1fr));
+  column-gap: var(--ui-space-3, 12px);
+  align-items: start;
+  line-height: 20px;
+}
+.editor > * { grid-column: 1 / -1; }
+/* Each viewer takes three of the editor's rows (its head, a notice, its rows),
+   so side by side a notice or a longer head in one moves both, and their
+   rows start level. */
+.editor > .viewer {
+  grid-column: auto;
+  grid-row: span 3;
+  display: grid;
+  grid-template-rows: subgrid;
+  min-width: 0;
+}
+.viewer > .viewer-head { grid-row: 1; }
+.viewer > .viewer-notice { grid-row: 2; }
+.viewer > .viewer-port { grid-row: 3; }
 .editor > h2 { margin: var(--ui-space-2, 8px) 0 0; font-size: 14px; color: var(--ui-text-muted, inherit); }
 .viewer { margin-block: var(--ui-space-3, 12px); }
 .viewer-head { display: flex; gap: var(--ui-space-3, 12px); align-items: baseline; }

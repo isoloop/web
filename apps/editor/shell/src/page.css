@@ -146,12 +146,15 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* The file controls: a drop zone, boxed as the dashboards' panels are. */
+/* The file controls: a drop zone, as one compact row that wraps, so the
+   editor's query box sits near the top. */
 .open-files {
-  display: grid;
-  gap: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
   margin: 8px;
-  padding: 8px 12px;
+  padding: 4px 12px;
   border: 1px dashed #3a3f45;
   border-radius: 4px;
   background: #1b1e22;
@@ -160,7 +163,7 @@ body {
   border-style: solid;
   border-color: #8ab4f8;
 }
-.open-files p {
+.open-files > * {
   margin: 0;
 }
 .open-files-row {
@@ -227,7 +230,7 @@ body {
 /* The build switch: wide enough for the three builds, so the header doesn't
    move between them; the items share it, as on the dashboards. */
 .editor-header .builds .seg-items {
-  width: 22rem;
+  width: 18rem;
 }
 .editor-header .builds .seg-items > * {
   flex: 1;
@@ -244,4 +247,24 @@ body {
   .editor-header .builds .seg-items > * {
     white-space: nowrap;
   }
+}
+/* The editor's layout. The editor remote reads one property, --editor-columns
+   (its grid's columns: the two viewers take one each, everything else spans
+   them), which reaches it in an isolate's shadow root too, since custom
+   properties inherit. Side by side over 1100 px; at 1100 px and under, where
+   the dashboards change layout too, the page always stacks and the switch
+   goes. */
+@media (width > 1100px) {
+  .editor-surface[data-layout='side-by-side'] {
+    --editor-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+@media (max-width: 1100px) {
+  .editor-header .layout {
+    display: none;
+  }
+}
+.editor-app .seg-items > [aria-pressed='true'] {
+  background: #3a4a63;
+  color: #fff;
 }

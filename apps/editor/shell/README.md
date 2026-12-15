@@ -86,9 +86,11 @@ Without OPFS (decision 28) the stored files, their controls and "keep for later"
 
 ## The page's look
 
-The page has the plant and markets dashboards' layout and colours, and is dark only, as they are. From the top: `ui`'s fixed-dark bar back to the site (with the Devtools switch on the Isoloop build), a header, the metrics strip, the file controls, the editor and the status bar. The header holds the title, the build switch and the block and crash controls.
+The page has the plant and markets dashboards' layout and colours, and is dark only, as they are. From the top: `ui`'s fixed-dark bar back to the site (with the Devtools switch on the Isoloop build), a header, the metrics strip, the file controls, the editor and the status bar. The header holds the title, the build switch, the layout switch and the block and crash controls. The file controls are one compact row that wraps, so the editor's query box sits near the top.
 
 The dashboards keep their colours in their own `page.css`, with no shared file, so [`src/page.css`](src/page.css) repeats the values it needs. It also sets `ui`'s colour tokens on the page's root. The editor remote's styles read those tokens, so they take the same colours in an isolate's surface and on the main thread.
+
+The editor shows the query box above its two viewers. Over 1100 px the viewers sit side by side, and the header's "Layout" switch ("Side by side", "Stacked") puts them one above the other; at 1100 px and under, where the dashboards change layout too, they always stack and the switch is hidden. The choice lasts until the page reloads, and the build links don't carry it. The shell sets one property on the editor's surface, `--editor-columns`: the columns of the editor remote's grid, two equal ones side by side, none (the remote's default, one column) stacked. Custom properties inherit into an isolate's shadow root, so the same rule reaches the editor in an isolate and on the main thread (the editor remote's README, "Layout").
 
 ## The metrics strip
 

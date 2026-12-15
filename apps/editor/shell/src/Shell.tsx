@@ -1,6 +1,6 @@
 // The shell's page (decision 1), laid out as the plant and markets dashboards
-// are: the header with the build switch and the block and crash controls
-// (src/Controls.tsx), the metrics strip (src/metrics/Strip.tsx), the file
+// are: the header with the build switch, the layout switch and the block and
+// crash controls (src/Controls.tsx), the metrics strip (src/metrics/Strip.tsx), the file
 // controls, the editor's surface and the status bar, in all three builds
 // (decision 8). The header's "Build" switch names the three builds: the
 // current one as text, the other two as links (decisions 96 and 99). The
@@ -79,6 +79,40 @@ export type ShellProps = {
   read?: StatsReader | undefined;
 };
 
+/** How the editor shows its two viewers: side by side, or one above the other. */
+export type Layout = 'side-by-side' | 'stacked';
+
+const LAYOUTS: readonly (readonly [Layout, string])[] = [
+  ['side-by-side', 'Side by side'],
+  ['stacked', 'Stacked'],
+];
+
+/**
+ * The header's layout switch. Under 1100 px the page always stacks and the
+ * switch is hidden (page.css). The choice lasts until the page reloads.
+ */
+function LayoutSwitch({ layout, set }: { layout: Layout; set: (l: Layout) => void }) {
+  return (
+    <div className="layout seg" role="group" aria-label="Layout">
+      <span className="seg-label" aria-hidden="true">
+        Layout
+      </span>
+      <span className="seg-items">
+        {LAYOUTS.map(([value, text]) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={value === layout}
+            onClick={() => set(value)}
+          >
+            {text}
+          </button>
+        ))}
+      </span>
+    </div>
+  );
+}
+
 const NO_DURABILITY: Durability = { get: () => undefined, subscribe: () => () => {} };
 
 /** Why the bus keeps persistent topics in memory, as the status bar says it. */
@@ -103,6 +137,7 @@ export function Shell({
   read,
 }: ShellProps) {
   const surface = useRef<HTMLDivElement>(null);
+  const [layout, setLayout] = useState<Layout>('side-by-side');
   const progress = useProgress();
   const shown = forOpenFile(progress, openId, failures.engine !== undefined);
   const degraded = useSyncExternalStore(
@@ -134,6 +169,7 @@ export function Shell({
             )}
           </span>
         </nav>
+        <LayoutSwitch layout={layout} set={setLayout} />
         {controls}
       </header>
       <Strip
@@ -144,7 +180,7 @@ export function Shell({
         engineStopped={failures.engine !== undefined}
       />
       {files}
-      <div ref={surface} className="editor-surface" data-surface="editor" />
+      <div ref={surface} className="editor-surface" data-surface="editor" data-layout={layout} />
       <footer className="status-bar" role="status">
         <span data-build={build}>Build: {BUILD_NAMES[build]}</span>
         <span data-mode="editor">Editor: {WHERE[where.editor]}</span>
