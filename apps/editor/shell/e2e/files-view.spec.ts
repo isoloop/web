@@ -44,6 +44,8 @@ for (const { name, path, generates } of PAGES) {
 
     await showView(page, 'Generate');
     await expect(viewButton(page, 'Generate')).toHaveAttribute('aria-pressed', 'true');
+    // With the pointer still on it, the pressed button shows as selected, not hovered.
+    await expect(viewButton(page, 'Generate')).toHaveCSS('background-color', 'rgb(58, 74, 99)');
     await expect(viewButton(page, 'Open')).toHaveAttribute('aria-pressed', 'false');
     await expect(generateView).toBeVisible();
     await expect(pick).toHaveCount(0);

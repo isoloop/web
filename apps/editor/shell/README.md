@@ -84,7 +84,7 @@ Which files are in use is told by Web Locks ([`src/locks.ts`](src/locks.ts)). A 
 
 Without OPFS (decision 28) the stored files, their controls and "keep for later" are hidden, and the generator offers only the sizes that fit in memory: 1, 10 and 60 MiB.
 
-The file controls show one view at a time, picked with the switch at their top: **Open**, with the file picker and the stored files, and **Generate**, with the generator. Open shows first, and generating doesn't switch views. A file dropped on the controls opens under either view, and the line naming the open file shows under both.
+The file controls show one view at a time, picked with the switch they start with: **Open**, with the file picker and the stored files, and **Generate**, with the generator (on the native builds, a note that generating needs the Isoloop build). Open shows first, and generating doesn't switch views. You can drop a file on the controls in either view, and the line naming the open file shows in both.
 
 ## The page's look
 

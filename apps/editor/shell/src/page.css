@@ -98,7 +98,7 @@ body {
   border-left: 1px solid #3a3f45;
 }
 .editor-app .seg-items > a:hover,
-.editor-app .seg-items > button:hover:enabled {
+.editor-app .seg-items > button:hover:enabled:not([aria-pressed='true']) {
   background: #22262b;
 }
 .editor-app .seg-items > [aria-current] {
