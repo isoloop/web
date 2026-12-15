@@ -3,8 +3,9 @@
 // `other` count once it's full (decision 72). The error list has one entry
 // per line that isn't a record (decision 81), of the open file only: each
 // error names its file, in every placement of the editor and the engine. An
-// editor that restarts lists the errors again from the topic, and says so
-// when the topic no longer holds the file's first ones. The editor runs in an
+// editor that restarts lists the errors again from the topic; the note for a
+// topic that no longer holds the file's first ones has no control on the page,
+// so its unit tests cover it (decision 97). The editor runs in an
 // isolate and on the main thread; the engine in an isolate, and on the main
 // thread for the error list.
 import type { Page } from '@playwright/test';
@@ -181,54 +182,4 @@ test('editor=isolate: lists the open file’s first errors again after a restart
   await expect(summary(page)).toHaveAttribute('data-errors', String(lines), { timeout: 120_000 });
   await expect(errorList(page)).toContainText('The first 100 of 2,000,000 lines with errors.');
   await expectNoNote(page);
-});
-
-/**
- * Publishes `count` errors on `parse.errors` under a file id no progress
- * names, so the topic, which keeps the last 1,000, drops the open file's.
- */
-const pushOtherErrors = (page: Page, count: number): Promise<void> =>
-  page.evaluate(async (n) => {
-    type Kernel = { publish(topic: unknown, value: unknown): Promise<void> };
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by the E2E build (src/main.tsx)
-    const { kernel, topics } = Reflect.get(globalThis, 'editorE2E') as {
-      kernel: Kernel;
-      topics: Record<string, unknown> & { newFileId: () => string };
-    };
-    const id = topics.newFileId();
-    // A hundred at a time, well under the calls the bus lets wait.
-    for (let from = 1; from <= n; from += 100) {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- a batch at a time
-      await Promise.all(
-        Array.from({ length: Math.min(100, n - from + 1) }, (_, i) =>
-          kernel.publish(topics['parseErrors'], { id, line: from + i, reason: 'invalid_json' }),
-        ),
-      );
-    }
-  }, count);
-
-test('editor=isolate: says the list is missing errors when the topic no longer holds them', async ({
-  page,
-}) => {
-  await ready(page, 'isolate');
-  await openMade(page, 'bad', 50);
-  await expect(summary(page)).toHaveAttribute('data-errors', '50', { timeout: 30_000 });
-  await expect(entries(page)).toHaveCount(50);
-  // Another file's errors push the open file's out of the topic, and the
-  // restarted editor reads what's left from `earliest`: none of the 50.
-  await pushOtherErrors(page, 1_100);
-  await killEditor(page);
-  await expect(summary(page)).toHaveAttribute('data-errors', '50', { timeout: 30_000 });
-  // While the list waits to say so, it never says "No errors".
-  const deadline = Date.now() + 1_500;
-  while (Date.now() < deadline) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- samples the list during the wait
-    expect(await errorList(page).textContent()).not.toContain('No errors');
-  }
-  await expect(errorList(page)).toHaveAttribute('data-missed', '', { timeout: 10_000 });
-  await expect(errorList(page).locator('.panel-note')).toHaveText(
-    'This list is missing some of the file’s first 100 lines with errors.',
-  );
-  await expect(entries(page)).toHaveCount(0);
-  await expect(errorList(page)).not.toContainText('No errors');
 });

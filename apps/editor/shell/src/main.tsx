@@ -66,12 +66,6 @@ if (opfs)
     console.warn('Files left by closed tabs were not removed:', e),
   );
 
-// E2E builds only (VITE_EDITOR_E2E=1, set by playwright.config.ts): for the
-// specs that don't use the page's controls yet (task A7c3 removes it). Other
-// builds drop this branch.
-if (import.meta.env.VITE_EDITOR_E2E === '1')
-  Object.assign(globalThis, { editorE2E: { kernel, topics: await import('editor-contracts') } });
-
 // Imported on first use, so a page with both remotes in isolates never
 // downloads Module Federation's runtime or Preact for the main thread.
 let remotes: Promise<MainThreadRemotes> | undefined;

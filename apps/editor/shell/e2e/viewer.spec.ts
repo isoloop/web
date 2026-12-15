@@ -5,8 +5,8 @@
 // asks only for what's near the view, never the whole file. The editor runs
 // in an isolate and on the main thread; the engine in an isolate here
 // (engine.spec.ts and strict-mode.spec.ts page it on the main thread). The
-// page has no file controls yet (A6), so the spec publishes the file through
-// the kernel the E2E build exposes. Another file, as long or longer, and an
+// spec makes each file in the page and drops it on the page (decision 99).
+// Another file, as long or longer, and an
 // empty one each show their own lines, never the last file's (decision 85).
 // The scroll range follows bytes and is set once per file (decision 86): in
 // a file past the height cap (400,000 lines), a view left alone keeps its
