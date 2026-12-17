@@ -1,0 +1,40 @@
+{
+  "engine": "webkit",
+  "build": "isoloop",
+  "placement": "one",
+  "size": "normal",
+  "secs": 11.118,
+  "threads": 3,
+  "unreadThreads": 0,
+  "messagesPerSec": 577,
+  "messagesPerSecByType": {
+    "boot": 0,
+    "publish": 17.6,
+    "attach": 0,
+    "subscribe": 0,
+    "hub": 0,
+    "init": 0,
+    "other": 53.1,
+    "result": 18.3,
+    "event": 0,
+    "commits": 72.3,
+    "beat": 16.3,
+    "ready": 0,
+    "results": 27.7,
+    "deliver": 288.3,
+    "metrics": 0.9,
+    "publishes": 28.1,
+    "patch": 53.6,
+    "call": 0.9
+  },
+  "bus0": {
+    "watched": [],
+    "recordsPerSec": 459,
+    "subscriptions": 44
+  },
+  "bus1": {
+    "watched": [],
+    "recordsPerSec": 465,
+    "subscriptions": 44
+  }
+}

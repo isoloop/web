@@ -1,0 +1,52 @@
+#!/bin/bash
+# M8 Watchers W2 task 13b, on bench machine 1. Two parts, one lock, one bench-mode session.
+# Part 1: markets with the price tables and alert rules on watchers (w) against
+#   the same build on subscriptions (s). Web main 114a7bc, @isoloop/* packed from
+#   isoloop 6d82659 (main). Placements own, one, teams. 5 rounds, the order
+#   alternating w,s / s,w. Figures on Chromium and Firefox, messages on all three.
+# Part 2: recovery recheck, 30 rounds of compare:pairs on Firefox under
+#   placement=one, task 13's builds a (isoloop 6c985e0 + the burst fix) and
+#   c (isoloop 6850c30), the order alternating a,c / c,a.
+# Usage: run.sh smoke|measured. Bench mode on for measured, off on any exit.
+set -uo pipefail
+MODE=${1:-smoke}
+B=~/bench/m8-w2-task13b; LOG=$B/$MODE.log
+exec >>"$LOG" 2>&1
+trap '' HUP
+echo "== $MODE start $(date -Is)"
+exec 9>~/bench/.lock; flock 9
+echo "== lock $(date -Is)"
+if [ "$MODE" = measured ]; then
+  trap 'sudo -n bench-mode off; echo "== bench-mode off $(date -Is)"' EXIT
+  if docker ps --format '{{.Status}}' | grep -q Paused; then echo "bench mode already on"; else sudo -n bench-mode on || { echo "bench-mode on failed"; exit 1; }; fi
+  sleep 5
+  # Every core fixed at 2.0 GHz, or no figures: the governor's limits, not the instant reading.
+  off=0
+  for c in /sys/devices/system/cpu/cpu[0-9]*/cpufreq; do
+    [ "$(cat $c/scaling_min_freq)" = 2000000 ] && [ "$(cat $c/scaling_max_freq)" = 2000000 ] && [ "$(cat $c/scaling_governor)" = performance ] || off=$((off + 1))
+  done
+  [ "$off" = 0 ] || { echo "== $off cores not at 2.0 GHz, stopping"; exit 1; }
+fi
+echo "== cpu MHz: $(grep MHz /proc/cpuinfo | awk '{print int($4)}' | sort -n | uniq -c | tr '\n' ' ')"
+echo "== containers: $(docker ps --format '{{.Names}}:{{.Status}}' | tr '\n' ' ')"
+run() { docker run --rm --init --sig-proxy=false --cpuset-cpus=2,4,6,8 --shm-size=2g -v "$B/$1":/work -w /work plant-bench bash -lc "$2"; }
+for t in w s a c; do echo "== install $(cat $B/$t/.rev)"; run $t 'pnpm install --frozen-lockfile >/dev/null 2>&1; echo "installed $?"'; done
+ROUNDS=5; RECHECK=30
+[ "$MODE" = smoke ] && { ROUNDS=1; RECHECK=1; }
+for r in $(seq 1 $ROUNDS); do
+  if [ $((r % 2)) = 1 ]; then ORDER="w s"; else ORDER="s w"; fi
+  for t in $ORDER; do
+    echo "== part 1 round $r $t pairs $(date -Is)"
+    run $t "pnpm --filter ./apps/dashboards/markets compare:pairs --extra isoloop:own --extra isoloop:one --extra mixed:teams --sizes normal --rounds 1 --hold 0 --engines chromium,firefox --out comparison/w2s/$MODE/pairs/r$r" 2>&1 | tail -2
+    echo "== part 1 round $r $t msgs $(date -Is)"
+    run $t "cd apps/dashboards/markets && W2_CONFIGS=isoloop:own,isoloop:one,mixed:teams W2_OUT=comparison/w2s/$MODE/msgs/r$r npx playwright test -c playwright.w2.config.ts --project chromium --project firefox --project webkit --reporter=line" 2>&1 | grep -E 'passed|failed|✘|Error' | tail -5
+  done
+done
+for r in $(seq 1 $RECHECK); do
+  if [ $((r % 2)) = 1 ]; then ORDER="a c"; else ORDER="c a"; fi
+  for t in $ORDER; do
+    echo "== part 2 round $r $t $(date -Is)"
+    run $t "pnpm --filter ./apps/dashboards/markets compare:pairs --extra isoloop:one --sizes normal --rounds 1 --hold 0 --engines firefox --out comparison/recheck/$MODE/r$r" 2>&1 | grep -i 'recovery' | tail -1
+  done
+done
+echo "== done $(date -Is)"
