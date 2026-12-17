@@ -3,13 +3,13 @@
 W1's comparison ([`../m8-watch/`](../m8-watch/README.md)) measured again on the library as it is now. Markets' two price tables and its alert rules read through `useWatch` (W) or through subscriptions (S), with everything else the same. Both builds are web `main` (`114a7bc`) with `@isoloop/*` packed from isoloop/isoloop `main` (`6d82659`), which has the burst-rule fix (isoloop/isoloop#719) and W2's runtime hub (isoloop/isoloop#629).
 
 - **W, watchers:** markets as on `main`.
-- **S, subscriptions:** the same, with #345's change to `src/env/isoloop.ts` taken back, so `useKeyed` folds the records of a `bus.subscribe` again through the app's own hooks, as before #345. That's the only change: [`s-subscriptions.diff.txt`](s-subscriptions.diff.txt). The `/mixed/` build uses the same file, so it covers all three placements.
+- **S, subscriptions:** the same, with #345's change to `src/env/isoloop.ts` taken back, so `useKeyed` folds the records of a `bus.subscribe` again through the app's own hooks, as before #345, which is W1's build A ([`../m8-watch/`](../m8-watch/README.md)). That's the only change: [`s-subscriptions.diff.txt`](s-subscriptions.diff.txt). The `/mixed/` build uses the same file, so it covers all three placements.
 
 In the same session, task 13's builds A and C ran 30 more rounds of Firefox's recovery after a block under `placement=one`.
 
 ## Findings
 
-- **Under `own`, the totals are the same with a watcher or with subscriptions.** The page and its workers post about 1,900 to 2,000 messages a second either way, on all three engines: W − S is −5/s (−11 to +13) on Chromium, +9/s (−15 to +28) on Firefox and −11/s (−18 to +6) on WebKit. W1 measured 233 to 279 fewer a second under `own`, before the fix.
+- **Under `own`, the totals are about the same with a watcher or with subscriptions.** The page and its workers post about 1,900 to 2,000 messages a second either way, on all three engines: W − S is −5/s (−11 to +13) on Chromium, +9/s (−15 to +28) on Firefox and −11/s (−18 to +6) on WebKit. W1 measured 233 to 279 fewer a second under `own`, before the fix. W1 ran on `0.2.0-next.1`, where the two builds posted about 2,700 to 3,000 messages a second under `own`, against about 1,970 for S here. Since then, M10 Bus pacing has changed how the bus delivers records and sends publishes (isoloop/isoloop#588, isoloop/isoloop#589), so the two runs differ by more than the fix.
 - **Under `one` and `teams`, fewer messages with a watcher.** On Firefox under `one`, and on all three engines under `teams`, the gap stays below zero in every round. On Chromium and WebKit under `one`, it crosses zero.
 
   | Engine, placement | W, watchers | S, subscriptions | W − S, median (lowest to highest round) |
@@ -22,18 +22,17 @@ In the same session, task 13's builds A and C ran 30 more rounds of Firefox's re
   | Firefox, teams | 1,561 messages/s | 1,689 messages/s | −144/s, −8.5 % (−150 to −108) |
   | WebKit, own | 1,910 messages/s | 1,916 messages/s | −11/s (−18 to +6) |
   | WebKit, one | 538 messages/s | 563 messages/s | −40/s (−93 to +24) |
-  | WebKit, teams | 1,315 messages/s | 1,527 messages/s | −210/s, −13.7 % (−233 to −201) |
+  | WebKit, teams | 1,315 messages/s | 1,527 messages/s | −210/s, −13.7 % (−233 to −201), with a watch that gets about 6 views a second (see below) |
 
-- **Where the messages go.** With a watcher, `deliver` falls by about 200 a second (−191 to −225) under `own` and `teams` on every engine, and by 167 on Chromium and 125 on Firefox under `one`. In its place come `view` and `commits`:
+- **Where the messages go.** With a watcher, `deliver` falls by about 200 a second (medians −195 to −218; per round −180 to −225) under `own` and `teams` on every engine, and by 167 on Chromium and 125 on Firefox under `one`. In its place come `view` and `commits`:
   - Under `own`, each of the two tables has its own watch. Together they get about 105 views a second, and `commits` adds about 88 a second. That's about as many messages as `deliver` loses.
   - Under `one` and `teams`, the two tables share one watch per worker. On Chromium and Firefox, they get 41 to 53 views a second, and `commits` adds 28 to 39 a second.
 
   The bus carried the same load on both builds, about 460 records a second.
-- **WebKit's pooled watch gets about 6 views a second.** That's under `one` and `teams`, against about 104 under `own`. The page applies half as many DOM changes (`patch`) as with subscriptions, 27 against 54 a second under `one` and 26 against 50 under `teams`. Under `one`, that's about half of WebKit's drop; under `teams`, most of it is `deliver`. Task 13 measured the same 6 views a second on WebKit after W2 (`../m8-w2/`). These runs don't explain why.
-- **No CPU, memory, typing or frame cost showed beyond the spread, with some leans.** On Chromium:
-  - Under `one`, main-thread CPU is 0.4 pp higher with the watcher, and higher in every round (+0.3 to +1.0). Renderer CPU is +3.0 pp (−1.6 to +5.3).
-  - Under `one`, first data comes 33 ms later (0 to +99).
-  - Under `teams`, all 16 widgets have data 20 ms sooner (−109 to −7).
+- **WebKit's pooled watch gets about 6 views a second.** That's under `one` and `teams`, against about 104 under `own`. The page applies half as many DOM changes (`patch`) as with subscriptions, 27 against 54 a second under `one` and 26 against 50 under `teams`. Under `one`, that's most of WebKit's drop (−25 of −40 a second); under `teams`, most of it is `deliver`. Task 13 measured the same 6 views a second on WebKit after W2 ([`../m8-w2/`](../m8-w2/README.md)). These runs don't explain why; isoloop/isoloop#733 follows it up.
+- **One CPU cost showed, on Chromium under `one`; the other CPU, memory, typing and frame figures stayed within the spread.** Under `one`, Chromium's main-thread CPU is 0.4 pp higher with the watcher, and higher in every round (+0.3 to +1.0). Renderer CPU is +3.0 pp (−1.6 to +5.3). Two other figures lean one way on Chromium:
+  - under `one`, first data comes 33 ms later (0 to +99);
+  - under `teams`, all 16 widgets have data 20 ms sooner (−109 to −7).
 
   W1 measured Chromium's renderer CPU about 8 pp lower with the watcher, before the fix. With the fix, the tables redraw about once per frame of their worker (task 13).
 - **Firefox's recovery under `one` has two groups, about 3,100 ms and about 3,850 ms, in every build measured.** In 30 rounds each, task 13's A was slow in 12 and C in 15. That's within what chance gives for the same rate (Fisher's exact test, two-sided, p = 0.60), so 30 rounds don't separate the builds. In the W/S rounds, W was slow in 3 of 5 and S in 5 of 5.
@@ -46,7 +45,7 @@ In the same session, task 13's builds A and C ran 30 more rounds of Firefox's re
   - A and C were rebuilt from task 13's commits: A is `6c985e0` with [`burst-fix-on-6c985e0.diff.txt`](burst-fix-on-6c985e0.diff.txt), and C is `6850c30`. Their packed files match task 13's file for file.
 - **W and S, 5 rounds:** each round runs both builds, and the order alternates W, S and S, W.
   - **Figures:** `compare:pairs --extra isoloop:own --extra isoloop:one --extra mixed:teams --sizes normal --rounds 1 --hold 0 --engines chromium,firefox`. Raw results are in `*/pairs/`.
-  - **Messages:** task 13's message probe ([`probe.spec.ts.txt`](probe.spec.ts.txt), with [`probe.config.ts.txt`](probe.config.ts.txt)), with `W2_CONFIGS=isoloop:own,isoloop:one,mixed:teams`, on Chromium, Firefox and WebKit. It counts every `postMessage` on the page and its workers, by bus message type, over a 10 s window that starts 6 s after all 16 widgets have data. It also reads the bus rows from `kernel.inspect()`. No thread was left unread. Raw results are in `*/msgs/`.
+  - **Messages:** task 13's message probe ([`../m8-w2/`](../m8-w2/README.md); [`probe.spec.ts.txt`](probe.spec.ts.txt), with [`probe.config.ts.txt`](probe.config.ts.txt)), with `W2_CONFIGS=isoloop:own,isoloop:one,mixed:teams`, on Chromium, Firefox and WebKit. It counts every `postMessage` on the page and its workers, by bus message type, over a 10 s window that starts 6 s after all 16 widgets have data. It also reads the bus rows from `kernel.inspect()`. No thread was left unread. Raw results are in `*/msgs/`.
 - **Recovery recheck, 30 rounds:** each round runs A and C, and the order alternates A, C and C, A. The command was `compare:pairs --extra isoloop:one --sizes normal --rounds 1 --hold 0 --engines firefox`. The groups were set before the run: 2,900 to 3,300 ms, and 3,700 to 4,100 ms. Every round fell in one of them. Raw results are in `recheck/`.
 - **The run:** [`run.sh.txt`](run.sh.txt).
 
