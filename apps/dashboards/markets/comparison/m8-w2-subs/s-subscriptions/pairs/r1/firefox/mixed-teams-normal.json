@@ -1,0 +1,99 @@
+{
+  "engine": "firefox",
+  "build": "mixed",
+  "placement": "teams",
+  "size": "normal",
+  "stopped": false,
+  "url": "/mixed/?size=normal&speed=1&seed=7&placement=teams",
+  "workers": 8,
+  "firstDataMs": 879,
+  "allWidgetsMs": 4648,
+  "widgets": 16,
+  "frames": 600,
+  "fps": 60,
+  "frameP95Ms": 17.1,
+  "framesLate": 0,
+  "longTasks": 0,
+  "typingMedianMs": 52,
+  "typing": [70, 50, 86, 52, 42],
+  "mainThreadCpuPct": null,
+  "rendererCpuPct": null,
+  "gpuCpuPct": null,
+  "rendererPssMb": null,
+  "rendererPssGcMb": null,
+  "memAtMs": 20692,
+  "holdMs": null,
+  "rendererPssHoldMb": null,
+  "rendererPssHoldGcMb": null,
+  "recoveryMs": 3094,
+  "fault": "price",
+  "jsFiles": 45,
+  "jsKb": 763,
+  "jsGzKb": 243,
+  "categories": [
+    {
+      "category": "raw · canvas",
+      "slots": 1,
+      "workMsPerSec": 99.6,
+      "applyMsPerSec": 0,
+      "updatesPerSec": 55
+    },
+    {
+      "category": "raw · dom",
+      "slots": 1,
+      "workMsPerSec": 7.2,
+      "applyMsPerSec": 0.8906702293475841,
+      "updatesPerSec": 4
+    },
+    {
+      "category": "filtered · canvas",
+      "slots": 1,
+      "workMsPerSec": 451.8,
+      "applyMsPerSec": 0,
+      "updatesPerSec": 55
+    },
+    {
+      "category": "filtered · dom",
+      "slots": 2,
+      "workMsPerSec": 11.2,
+      "applyMsPerSec": 2.6720106880427523,
+      "updatesPerSec": 4
+    },
+    {
+      "category": "aggregated · canvas",
+      "slots": 5,
+      "workMsPerSec": 3.2,
+      "applyMsPerSec": 0,
+      "updatesPerSec": 5
+    },
+    {
+      "category": "aggregated · dom",
+      "slots": 1,
+      "workMsPerSec": 0.2,
+      "applyMsPerSec": 0.22266755733689603,
+      "updatesPerSec": 2
+    },
+    {
+      "category": "combined · canvas",
+      "slots": 2,
+      "workMsPerSec": 4.4,
+      "applyMsPerSec": 0.22266755733689603,
+      "updatesPerSec": 2
+    },
+    {
+      "category": "combined · dom",
+      "slots": 3,
+      "workMsPerSec": 15.8,
+      "applyMsPerSec": 11.356045424181698,
+      "updatesPerSec": 89
+    },
+    {
+      "category": "engines",
+      "slots": 3,
+      "workMsPerSec": 6.2,
+      "applyMsPerSec": 0,
+      "updatesPerSec": 0
+    }
+  ],
+  "bundle": "247 KB"
+}

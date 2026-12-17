@@ -1,0 +1,40 @@
+{
+  "engine": "firefox",
+  "build": "mixed",
+  "placement": "teams",
+  "size": "normal",
+  "secs": 11.042,
+  "threads": 10,
+  "unreadThreads": 0,
+  "messagesPerSec": 1688,
+  "messagesPerSecByType": {
+    "boot": 0,
+    "publish": 37.6,
+    "attach": 0,
+    "subscribe": 0,
+    "init": 0,
+    "other": 94.5,
+    "hub": 0,
+    "result": 38.5,
+    "event": 0,
+    "commits": 99.1,
+    "beat": 81,
+    "ready": 0,
+    "publishes": 115.2,
+    "patch": 93.6,
+    "call": 0.9,
+    "results": 115.4,
+    "deliver": 1011.3,
+    "metrics": 0.9
+  },
+  "bus0": {
+    "watched": [],
+    "recordsPerSec": 464,
+    "subscriptions": 44
+  },
+  "bus1": {
+    "watched": [],
+    "recordsPerSec": 459,
+    "subscriptions": 44
+  }
+}

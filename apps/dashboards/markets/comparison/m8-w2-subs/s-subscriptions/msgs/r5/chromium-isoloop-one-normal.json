@@ -1,0 +1,40 @@
+{
+  "engine": "chromium",
+  "build": "isoloop",
+  "placement": "one",
+  "size": "normal",
+  "secs": 11.027,
+  "threads": 3,
+  "unreadThreads": 0,
+  "messagesPerSec": 1255.1,
+  "messagesPerSecByType": {
+    "boot": 0,
+    "publish": 25,
+    "attach": 0,
+    "subscribe": 0,
+    "hub": 0,
+    "init": 0,
+    "other": 67.5,
+    "result": 26.9,
+    "event": 0,
+    "commits": 96.8,
+    "beat": 18.1,
+    "ready": 0,
+    "results": 83.1,
+    "deliver": 755.1,
+    "metrics": 0.9,
+    "publishes": 83,
+    "patch": 97.8,
+    "call": 0.9
+  },
+  "bus0": {
+    "watched": [],
+    "recordsPerSec": 463,
+    "subscriptions": 44
+  },
+  "bus1": {
+    "watched": [],
+    "recordsPerSec": 459,
+    "subscriptions": 44
+  }
+}
