@@ -2,6 +2,8 @@
 
 Markets' two price tables and its alert rules read through `useWatch` (B, `use-watch/`) instead of a subscription (A, `subscriptions/`). Everything else in the build is the same, with `@isoloop/*@0.2.0-next.1` on both sides.
 
+> **Update, 2026-12-17:** these figures were measured before the burst-rule fix (isoloop/isoloop#719), which can change them. Without the fix, a burst could be held to about one view per commit interval. The fix was measured on its own on bench machine 1, 2026-12-16 to 2026-12-17 (UTC): two local builds of `0.3.0-next.1` (`6c985e0`), one with the fix, under `placement=one` and `teams` ([`../m8-w2/`](../m8-w2/README.md)). On Chromium and Firefox, the fix raises `view` and `commits` by about 65 to 90 a second each, and all messages by about 205 to 285 a second. On WebKit, `view` rises by about 1 to 4 a second and all messages stay within the spread. On Chromium, main-thread CPU rises by about 10 pp and renderer CPU by about 14 to 15 pp. That run didn't measure watchers against subscriptions; [isoloop/web#470](https://github.com/isoloop/web/pull/470) did, with the fix, on 2026-12-17: about the same under `own`, and fewer messages under `teams` on every engine and under `one` on Firefox. The drop in messages and the CPU lean below were measured before the fix.
+
 ## Findings
 
 - **Fewer messages on every engine and placement measured.** With the price tables on a watcher, the page and its workers post 233 to 324 fewer messages a second, 8 to 12 % of the total. The bus carried the same load on both builds: about 460 records and 413 publishes a second.

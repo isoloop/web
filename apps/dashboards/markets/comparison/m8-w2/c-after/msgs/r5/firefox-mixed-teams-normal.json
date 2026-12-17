@@ -1,0 +1,97 @@
+{
+  "engine": "firefox",
+  "build": "mixed",
+  "placement": "teams",
+  "size": "normal",
+  "secs": 11.06,
+  "threads": 10,
+  "unreadThreads": 0,
+  "messagesPerSec": 1528.5,
+  "messagesPerSecByType": {
+    "boot": 0,
+    "publish": 38.2,
+    "attach": 0,
+    "subscribe": 0,
+    "init": 0,
+    "other": 108.7,
+    "hub": 0,
+    "result": 39.2,
+    "event": 0,
+    "commits": 123.9,
+    "beat": 80.9,
+    "ready": 0,
+    "patch": 83.5,
+    "call": 0.9,
+    "join": 0,
+    "watch": 0,
+    "publishes": 114.5,
+    "results": 114.6,
+    "deliver": 783.6,
+    "view": 39.6,
+    "metrics": 0.9
+  },
+  "bus0": {
+    "watched": [
+      {
+        "topic": "prices.v1",
+        "recordsPerSec": 159.84015984015986,
+        "watch": {
+          "watches": 1,
+          "liveKeys": 80,
+          "transport": "messages",
+          "records": 1585,
+          "values": 1579,
+          "members": 2,
+          "snapshotKeys": 41
+        }
+      },
+      {
+        "topic": "alert-rules.v1",
+        "recordsPerSec": 0,
+        "watch": {
+          "watches": 1,
+          "liveKeys": 0,
+          "transport": "messages",
+          "records": 0,
+          "values": 0,
+          "members": 1,
+          "snapshotKeys": 0
+        }
+      }
+    ],
+    "recordsPerSec": 463,
+    "subscriptions": 41
+  },
+  "bus1": {
+    "watched": [
+      {
+        "topic": "prices.v1",
+        "recordsPerSec": 160,
+        "watch": {
+          "watches": 1,
+          "liveKeys": 80,
+          "transport": "messages",
+          "records": 3506,
+          "values": 3490,
+          "members": 2,
+          "snapshotKeys": 41
+        }
+      },
+      {
+        "topic": "alert-rules.v1",
+        "recordsPerSec": 0,
+        "watch": {
+          "watches": 1,
+          "liveKeys": 0,
+          "transport": "messages",
+          "records": 0,
+          "values": 0,
+          "members": 1,
+          "snapshotKeys": 0
+        }
+      }
+    ],
+    "recordsPerSec": 461,
+    "subscriptions": 41
+  }
+}
