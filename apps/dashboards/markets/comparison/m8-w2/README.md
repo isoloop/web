@@ -2,7 +2,7 @@
 
 Markets under `placement=one` (every isolate in one pool) and `placement=teams` (on `/mixed`, a pool per team), with three builds that differ only in the `@isoloop/*` packages. Each column is a local build of isoloop/isoloop, packed into the same web `main` (`114a7bc`):
 
-- **A, before W2, with the fix:** isoloop `6c985e0`, W2 task 7 (isoloop/isoloop#619, deep-freezing watched values in dev) itself, the parent of isoloop/isoloop#620, where the rest of W2 starts. The burst-rule fix (isoloop/isoloop#719) is applied by hand. The diff is in [`burst-fix-on-6c985e0.diff.txt`](burst-fix-on-6c985e0.diff.txt).
+- **A, before W2, with the fix:** isoloop `6c985e0`, which is W2 task 7 (isoloop/isoloop#619, deep-freezing watched values in dev) and the parent of isoloop/isoloop#620, where the rest of W2 starts. The burst-rule fix (isoloop/isoloop#719) is applied by hand. The diff is in [`burst-fix-on-6c985e0.diff.txt`](burst-fix-on-6c985e0.diff.txt).
 - **B, before W2, without the fix:** isoloop `6c985e0` as it is.
 - **C, after W2:** isoloop `6850c30`, `main` with the fix and W2's runtime hub (isoloop/isoloop#629).
 
@@ -26,7 +26,7 @@ C − A is W2's effect, and A − B is the fix's own. The W1 figures in [`../m8-
   - under `teams` on Chromium, first data came 26 ms sooner (−86 to −13);
   - under `one` on Firefox, it came 113 ms later in the median round (−29 to +130).
 
-  Under `placement=one` on Firefox, recovery after a block falls into two groups in every build, about 3,100 ms or about 3,800 to 4,000 ms: slow in 1 of 5 rounds for A, 2 for B and 3 for C. Five rounds can't separate the builds; a 30-round recheck of A and C follows in task 13b.
+  Under `placement=one` on Firefox, recovery after a block falls into two groups in every build, about 3,100 ms or about 3,800 to 4,000 ms: slow in 1 of 5 rounds for A, 2 for B and 3 for C. Five rounds can't separate the builds; a 30-round recheck of A and C is in [isoloop/web#470](https://github.com/isoloop/web/pull/470).
 - **With the fix, bursts no longer get held.** Without the fix (B), the price tables' watches settled at about 15 views a second in most rounds, the held burst the fix removes. On Chromium and Firefox, in 1 or 2 of the 5 rounds per placement, B's bursts ran partly or fully free (36 to 106 views a second), which is why some A − B ranges come close to zero. With the fix (A), the watches get about 105 views a second on Chromium and 80 to 87 on Firefox.
 - **The fix's extra renders cost CPU on Chromium.** The price tables now redraw about once per frame of their worker: the DOM changes the page applies go from about 32 to about 104 a second. That costs main-thread and renderer CPU:
 
