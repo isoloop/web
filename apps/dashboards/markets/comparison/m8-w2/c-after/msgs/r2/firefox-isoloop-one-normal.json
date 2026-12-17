@@ -1,0 +1,97 @@
+{
+  "engine": "firefox",
+  "build": "isoloop",
+  "placement": "one",
+  "size": "normal",
+  "secs": 11.034,
+  "threads": 3,
+  "unreadThreads": 0,
+  "messagesPerSec": 1135.9,
+  "messagesPerSecByType": {
+    "boot": 0,
+    "publish": 23.9,
+    "attach": 0,
+    "subscribe": 0,
+    "hub": 0,
+    "init": 0,
+    "other": 114.9,
+    "result": 24.9,
+    "event": 0,
+    "commits": 123.5,
+    "beat": 17.8,
+    "ready": 0,
+    "patch": 92.6,
+    "publishes": 74,
+    "call": 0.9,
+    "join": 0,
+    "watch": 0,
+    "results": 74,
+    "deliver": 544.1,
+    "view": 44.3,
+    "metrics": 0.9
+  },
+  "bus0": {
+    "watched": [
+      {
+        "topic": "prices.v1",
+        "recordsPerSec": 159.6806387225549,
+        "watch": {
+          "watches": 1,
+          "liveKeys": 80,
+          "transport": "messages",
+          "records": 1593,
+          "values": 1593,
+          "members": 2,
+          "snapshotKeys": 22
+        }
+      },
+      {
+        "topic": "alert-rules.v1",
+        "recordsPerSec": 0,
+        "watch": {
+          "watches": 1,
+          "liveKeys": 0,
+          "transport": "messages",
+          "records": 0,
+          "values": 0,
+          "members": 1,
+          "snapshotKeys": 0
+        }
+      }
+    ],
+    "recordsPerSec": 458,
+    "subscriptions": 41
+  },
+  "bus1": {
+    "watched": [
+      {
+        "topic": "prices.v1",
+        "recordsPerSec": 161,
+        "watch": {
+          "watches": 1,
+          "liveKeys": 80,
+          "transport": "messages",
+          "records": 3514,
+          "values": 3514,
+          "members": 2,
+          "snapshotKeys": 22
+        }
+      },
+      {
+        "topic": "alert-rules.v1",
+        "recordsPerSec": 0,
+        "watch": {
+          "watches": 1,
+          "liveKeys": 0,
+          "transport": "messages",
+          "records": 0,
+          "values": 0,
+          "members": 1,
+          "snapshotKeys": 0
+        }
+      }
+    ],
+    "recordsPerSec": 462,
+    "subscriptions": 41
+  }
+}

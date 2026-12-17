@@ -1,0 +1,99 @@
+{
+  "engine": "chromium",
+  "build": "mixed",
+  "placement": "teams",
+  "size": "normal",
+  "stopped": false,
+  "url": "/mixed/?size=normal&speed=1&seed=7&placement=teams",
+  "workers": 8,
+  "firstDataMs": 460,
+  "allWidgetsMs": 4360,
+  "widgets": 16,
+  "frames": 600,
+  "fps": 60,
+  "frameP95Ms": 16.8,
+  "framesLate": 0,
+  "longTasks": 0,
+  "typingMedianMs": 41,
+  "typing": [42, 41, 16, 23, 43],
+  "mainThreadCpuPct": 21.9,
+  "rendererCpuPct": 106.1,
+  "gpuCpuPct": 34.5,
+  "rendererPssMb": 281,
+  "rendererPssGcMb": 231,
+  "memAtMs": 20385,
+  "holdMs": null,
+  "rendererPssHoldMb": null,
+  "rendererPssHoldGcMb": null,
+  "recoveryMs": 3105,
+  "fault": "price",
+  "jsFiles": 44,
+  "jsKb": 741,
+  "jsGzKb": 236,
+  "categories": [
+    {
+      "category": "raw · canvas",
+      "slots": 1,
+      "workMsPerSec": 27.119999504089357,
+      "applyMsPerSec": 0,
+      "updatesPerSec": 49
+    },
+    {
+      "category": "raw · dom",
+      "slots": 1,
+      "workMsPerSec": 5.1199993133544925,
+      "applyMsPerSec": 1.2237009136090211,
+      "updatesPerSec": 8
+    },
+    {
+      "category": "filtered · canvas",
+      "slots": 1,
+      "workMsPerSec": 33.060000610351565,
+      "applyMsPerSec": 0,
+      "updatesPerSec": 49
+    },
+    {
+      "category": "filtered · dom",
+      "slots": 2,
+      "workMsPerSec": 9.780000305175781,
+      "applyMsPerSec": 0.21468420917253833,
+      "updatesPerSec": 8
+    },
+    {
+      "category": "aggregated · canvas",
+      "slots": 5,
+      "workMsPerSec": 0.5600000381469726,
+      "applyMsPerSec": 0,
+      "updatesPerSec": 5
+    },
+    {
+      "category": "aggregated · dom",
+      "slots": 1,
+      "workMsPerSec": 0.09999980926513671,
+      "applyMsPerSec": 0.12881073024253467,
+      "updatesPerSec": 1
+    },
+    {
+      "category": "combined · canvas",
+      "slots": 2,
+      "workMsPerSec": 1.7199998855590821,
+      "applyMsPerSec": 0.04293684183450767,
+      "updatesPerSec": 2
+    },
+    {
+      "category": "combined · dom",
+      "slots": 3,
+      "workMsPerSec": 12.500000762939454,
+      "applyMsPerSec": 5.8608976440298655,
+      "updatesPerSec": 102
+    },
+    {
+      "category": "engines",
+      "slots": 3,
+      "workMsPerSec": 1.4199996948242188,
+      "applyMsPerSec": 0,
+      "updatesPerSec": 0
+    }
+  ],
+  "bundle": "239 KB"
+}
