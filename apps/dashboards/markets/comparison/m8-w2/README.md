@@ -2,7 +2,7 @@
 
 Markets under `placement=one` (every isolate in one pool) and `placement=teams` (on `/mixed`, a pool per team), with three builds that differ only in the `@isoloop/*` packages. Each column is a local build of isoloop/isoloop, packed into the same web `main` (`114a7bc`):
 
-- **A, before W2, with the fix:** isoloop `6c985e0` (the commit before W2's first code PR, isoloop/isoloop#620), with the burst-rule fix (isoloop/isoloop#719) applied by hand. The diff is in [`burst-fix-on-6c985e0.diff.txt`](burst-fix-on-6c985e0.diff.txt).
+- **A, before W2, with the fix:** isoloop `6c985e0`, which is W2 task 7 (isoloop/isoloop#619, deep-freezing watched values in dev) and the parent of isoloop/isoloop#620, where the rest of W2 starts. The burst-rule fix (isoloop/isoloop#719) is applied by hand. The diff is in [`burst-fix-on-6c985e0.diff.txt`](burst-fix-on-6c985e0.diff.txt).
 - **B, before W2, without the fix:** isoloop `6c985e0` as it is.
 - **C, after W2:** isoloop `6850c30`, `main` with the fix and W2's runtime hub (isoloop/isoloop#629).
 
@@ -33,14 +33,14 @@ C − A is W2's effect, and A − B is the fix's own. The W1 figures in [`../m8-
   | one | 12.4 % → 22.2 % | +9.8 pp (+8.9 to +10.4) | 89.6 % → 102.9 % | +14.1 pp (+12.9 to +15.4) |
   | teams | 12.7 % → 21.9 % | +9.5 pp (+2.4 to +10.3) | 92.9 % → 106.4 % | +14.7 pp (+1.2 to +19.2) |
 
-  Typing, late frames and frame time stay within the spread. After W2, the main-thread figures are those of A (22.1 % and 21.6 %). Fewer values cross, but the page still applies each table's renders.
-- **WebKit barely moves with the fix.** Its watches got 10 to 14 views a second with or without the fix (6 after W2), and its total messages stay within the spread. These runs don't explain why.
+  Typing, late frames and frame time stay within the spread. After W2, main-thread CPU stays at A's level (22.1 % and 21.6 %). Fewer values cross, but the page still applies each table's renders.
+- **WebKit barely moves with the fix.** Its watches got 9 to 14 views a second with or without the fix (6 after W2), and its total messages stay within the spread. These runs don't explain why.
 
 ## Setup
 
 - **Machine:** bench machine 1 (x64 laptop CPU, 4 cores used, one thread each, fixed at 2.0 GHz; see [`apps/bench/machines.md`](../../../../bench/machines.md)). Bench mode on, the container pinned to `--cpuset-cpus=2,4,6,8`, image `plant-bench` (Playwright 1.65.0, Node 26.13.0), 2026-12-16 23:02 to 2026-12-17 00:15 UTC.
 - **Builds:** each column installs its packages from tarballs packed from that isoloop/isoloop commit, through `overrides` in `pnpm-workspace.yaml`. Nothing was published. The app code is the same in all three.
-- **What differs between A and C:** 82 commits on isoloop/isoloop `main`. Besides W2 tasks 3 to 11, they include bus and runtime fixes from the same weeks: replies across a bus restart, and `kernel.respond`. Markets uses neither. In C, a pool's worker freezes each value once when it applies a view. In A and B, values are frozen only with the kernel's `dev`, which markets doesn't set.
+- **What differs between A and C:** 82 commits on isoloop/isoloop `main`. Besides W2 tasks 2 to 6 and 8 to 11 (task 2 moved the watch code without changing what it does; task 7 is already in A), they include bus and runtime fixes from the same weeks: replies across a bus restart, and `kernel.respond`. Markets uses neither. In C, a pool's worker freezes each value once when it applies a view. In A and B, task 7 freezes values only with the kernel's `dev`, which markets doesn't set, so A and B don't freeze.
 - **Rounds:** 5 rounds. Each round runs every build once, and the order of the builds rotates from round to round. Each build runs both measurements:
   - **Figures:** `compare:pairs --extra isoloop:one --extra mixed:teams --sizes normal --rounds 1 --hold 0 --engines chromium,firefox`. Raw results are in `*/pairs/`.
   - **Messages:** the W1 message probe ([`probe.spec.ts.txt`](probe.spec.ts.txt), with [`probe.config.ts.txt`](probe.config.ts.txt)), on Chromium, Firefox and WebKit. It counts every `postMessage` on the page and its workers, by bus message type, over a 10 s window, 6 s after all 16 widgets have data. It also reads the bus rows from `kernel.inspect()`. It differs from W1's in two ways:
@@ -96,10 +96,10 @@ Medians over the 5 rounds. A difference is the median of the per-round differenc
 
 | Engine, placement | A | B | C | C − A |
 | --- | --- | --- | --- | --- |
-| Chromium, one | 319 | 320 | 160 | −160 (−160 to −159) |
-| Chromium, teams | 319 | 320 | 159 | −160 (−160 to −159) |
+| Chromium, one | 319 | 320 | 159 | −160 (−160 to −159) |
+| Chromium, teams | 319 | 320 | 159 | −159 (−160 to −159) |
 | Firefox, one | 348 | 348 | 174 | −174 (−175 to −173) |
-| Firefox, teams | 346 | 346 | 173 | −173 (−174 to −161) |
+| Firefox, teams | 346 | 346 | 173 | −172 (−174 to −161) |
 | WebKit, one | 319 | 318 | 159 | −158 (−165 to −157) |
 | WebKit, teams | 314 | 317 | 159 | −157 (−158 to −154) |
 

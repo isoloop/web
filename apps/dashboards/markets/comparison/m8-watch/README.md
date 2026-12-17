@@ -2,7 +2,7 @@
 
 Markets' two price tables and its alert rules read through `useWatch` (B, `use-watch/`) instead of a subscription (A, `subscriptions/`). Everything else in the build is the same, with `@isoloop/*@0.2.0-next.1` on both sides.
 
-> **2026-12-17:** these figures were measured before the burst-rule fix (isoloop/isoloop#719), which can change them. Without the fix, a burst could be held to about one view per commit interval. In `0.3` preview builds under `placement=one` and `teams`, the fix raises `view` and `commits` by about 65 to 90 a second each, and Chromium's main-thread CPU by about 10 pp and renderer CPU by about 14 pp, against the same build without it ([`../m8-w2/`](../m8-w2/README.md)). Watchers against subscriptions wasn't measured again with the fix, so the saving and the CPU lean below can't be assumed to hold after it.
+> **Update, 2026-12-17:** these figures were measured before the burst-rule fix (isoloop/isoloop#719), which can change them. Without the fix, a burst could be held to about one view per commit interval. The fix was measured on its own on bench machine 1, 2026-12-17: two local builds of `0.3.0-next.1` (`6c985e0`), one with the fix, under `placement=one` and `teams` ([`../m8-w2/`](../m8-w2/README.md)). On Chromium and Firefox, the fix raises `view` and `commits` by about 65 to 90 a second each, and all messages by about 205 to 285 a second. On WebKit, `view` rises by at most 6 a second and all messages stay within the spread. On Chromium, main-thread CPU rises by about 10 pp and renderer CPU by about 14 to 15 pp. `own` wasn't part of that run, and watchers against subscriptions wasn't measured again with the fix. The drop in messages and the CPU lean below can't be assumed to hold after it.
 
 ## Findings
 
