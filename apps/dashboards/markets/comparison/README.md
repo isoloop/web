@@ -197,3 +197,4 @@ DevTools by hand.
 ## Later recordings
 
 - [`m8-watch/`](m8-watch/README.md): the price tables and alert rules on `useWatch` against subscriptions (M8 Watchers W1, task 11), 2026-11-30.
+- [`m8-w2/`](m8-w2/README.md): pool members on one watch per worker, and the burst-rule fix, before and after (M8 Watchers W2, task 13), 2026-12-17.
