@@ -151,9 +151,10 @@ test('resumes from the checkpoint after the engine crashes mid-parse', async ({ 
   expect(await parsedAgain(page)).toBeGreaterThan(0);
 });
 
-// A crash during a block can leave the restarted engine saying the file is
-// open in another tab (isoloop/web#462).
-test.fixme('resumes from the checkpoint after the engine crashes while blocked mid-parse', async ({
+// A crash during a block, with an open of the output file in flight, can
+// leave Chromium holding that file for a while after the engine restarts:
+// the restarted engine's first open waits for it (isoloop/web#462).
+test('resumes from the checkpoint after the engine crashes while blocked mid-parse', async ({
   page,
 }) => {
   test.setTimeout(240_000);
@@ -254,7 +255,11 @@ for (const engine of ['isolate', 'main'] as const) {
     const other = await holdOutputInAnotherTab(page, id);
     await setNextId(page, id);
     expect(await dropText(page, '{"a":1}\n{"a":2}\n')).toBe(id);
-    await expect(editor.locator('output')).toHaveAttribute('data-blocked', 'open_elsewhere');
+    // The engine's first open of the file waits about 5 s for a hold to end
+    // before it says so: a crashed engine's worker may still hold it.
+    await expect(editor.locator('output')).toHaveAttribute('data-blocked', 'open_elsewhere', {
+      timeout: 15_000,
+    });
     await expect(editor.getByRole('alert')).toContainText('open in another tab');
     await other.close();
   });

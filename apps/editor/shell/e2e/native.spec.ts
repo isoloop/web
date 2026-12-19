@@ -266,7 +266,10 @@ test('native: says so when another tab holds the file the engine writes', async 
   await setNextId(page, id);
   await pick(page, 'held.ndjson', '{"a":1}\n{"a":2}\n');
   await expect(page.locator('[data-current]')).toHaveAttribute('data-current', id);
-  await expect(editor.locator('output')).toHaveAttribute('data-blocked', 'open_elsewhere');
+  // The first open of the file waits about 5 s for a hold to end before it says so.
+  await expect(editor.locator('output')).toHaveAttribute('data-blocked', 'open_elsewhere', {
+    timeout: 15_000,
+  });
   await expect(editor.getByRole('alert')).toContainText('open in another tab');
   await other.close();
 });
