@@ -8,6 +8,7 @@ import '../page.css';
 import { mainThreadRemotes } from '../main-thread.ts';
 import { entriesFromEnv } from '../remotes.ts';
 import { workerEngine } from './engine.ts';
+import { THREADS } from '../threads.ts';
 import { startNative } from './page.tsx';
 import '../../../../../shared/booted.ts';
 
@@ -15,7 +16,10 @@ const remotes = mainThreadRemotes(entriesFromEnv());
 
 /** Vite bundles a worker only from `new Worker(new URL(...))` written out in full. */
 const startEngineWorker = (): Worker =>
-  new Worker(new URL('../engine.worker.ts', import.meta.url), { type: 'module', name: 'engine' });
+  new Worker(new URL('../engine.worker.ts', import.meta.url), {
+    type: 'module',
+    name: THREADS['native-workers'].workers.engine,
+  });
 
 await startNative({
   build: 'native-workers',

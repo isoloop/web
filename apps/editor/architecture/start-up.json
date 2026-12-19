@@ -1,0 +1,307 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Large-file editor · start-up, from page load to the engine's first progress record",
+    "output": "apps/editor/architecture/start-up.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "https://github.com/isoloop/web",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "301796d537bc5bce4814d229841b157ee7c2a101"
+    }
+  },
+  "participants": [
+    {
+      "id": "page",
+      "type": "frontend",
+      "label": "Page",
+      "sublabel": "the React shell",
+      "sources": [
+        {
+          "path": "apps/editor/shell/src/main.tsx",
+          "line": 45,
+          "end_line": 45,
+          "label": "the kernel, before anything else",
+          "anchor": "const kernel = createEditorKernel(entries);"
+        },
+        {
+          "path": "apps/editor/shell/src/main.tsx",
+          "line": 47,
+          "end_line": 57,
+          "label": "watchers registered before the parts start",
+          "anchor": "startDevtools(kernel);"
+        },
+        {
+          "path": "apps/editor/shell/src/main.tsx",
+          "line": 163,
+          "end_line": 165,
+          "label": "the parts start once the surface is in the page",
+          "anchor": "const onSurface = useCallback("
+        }
+      ]
+    },
+    {
+      "id": "kernel",
+      "type": "security",
+      "label": "Kernel",
+      "sublabel": "supervisor, mf scheme",
+      "sources": [
+        {
+          "path": "apps/editor/shell/src/kernel.ts",
+          "line": 11,
+          "end_line": 22,
+          "label": "contracts, workers and the mf scheme",
+          "anchor": "export function createEditorKernel(entries: Readonly<Record<RemoteName, string>>): Kernel {"
+        },
+        {
+          "path": "apps/editor/shell/src/parts.ts",
+          "line": 38,
+          "end_line": 55,
+          "label": "each part's manifest: mf: src, grants, pool",
+          "anchor": "export function manifestOf("
+        },
+        {
+          "path": "apps/editor/shell/src/parts.ts",
+          "line": 107,
+          "end_line": 127,
+          "label": "engine first, then editor; each spawned",
+          "anchor": "for (const part of PARTS) {"
+        }
+      ]
+    },
+    {
+      "id": "bus",
+      "type": "cloud",
+      "label": "Bus worker",
+      "sublabel": "the editor's topics"
+    },
+    {
+      "id": "engine",
+      "type": "backend",
+      "label": "Engine",
+      "sublabel": "pool engine · 1 thread",
+      "sources": [
+        {
+          "path": "apps/editor/engine/src/remote/Engine.isolate.ts",
+          "line": 8,
+          "end_line": 17,
+          "label": "./Engine.isolate: startEngine on ctx.bus",
+          "anchor": "export default defineIsolate({"
+        },
+        {
+          "path": "apps/editor/engine/src/remote/start.ts",
+          "line": 356,
+          "end_line": 408,
+          "label": "subscribes to its topics, responds to requests",
+          "anchor": "const offs = ["
+        },
+        {
+          "path": "apps/editor/engine/src/remote/start.ts",
+          "line": 410,
+          "end_line": 413,
+          "label": "then the start record on parse.progress",
+          "anchor": "void bus.publish(parseProgress, EMPTY_PROGRESS);",
+          "anchor_offset": 3
+        }
+      ]
+    },
+    {
+      "id": "editor",
+      "type": "backend",
+      "label": "Editor",
+      "sublabel": "pool editor · 1 thread",
+      "sources": [
+        {
+          "path": "apps/editor/editor/src/remote/Editor.isolate.tsx",
+          "line": 37,
+          "end_line": 42,
+          "label": "progress watched; stats by ?read=",
+          "anchor": "const useProgress = () => useWatch(parseProgress, { key: null });"
+        }
+      ]
+    }
+  ],
+  "segments": [
+    {
+      "from": 150,
+      "to": 330,
+      "label": "The page loads"
+    },
+    {
+      "from": 346,
+      "to": 620,
+      "label": "The parts start"
+    },
+    {
+      "from": 636,
+      "to": 930,
+      "label": "The engine's first record"
+    }
+  ],
+  "messages": [
+    {
+      "id": "m-kernel",
+      "from": "page",
+      "to": "kernel",
+      "y": 172,
+      "label": "createEditorKernel: contracts, workers, sources { mf }",
+      "note": "mfSource resolves each remote's remoteEntry.js"
+    },
+    {
+      "id": "m-bus",
+      "from": "kernel",
+      "to": "bus",
+      "y": 228,
+      "label": "start the bus worker with the editor's topics"
+    },
+    {
+      "id": "m-watch",
+      "from": "page",
+      "to": "kernel",
+      "y": 270,
+      "label": "durability, engine ready, parts, crash cause, inspect",
+      "note": "before any part starts, so no first record or event is missed; then OPFS's root"
+    },
+    {
+      "id": "m-spawn-engine",
+      "from": "page",
+      "to": "kernel",
+      "y": 368,
+      "label": "spawn({ id: 'engine', src: 'mf:engine/Engine.isolate' })",
+      "note": "in pool engine, once React has the surface; the engine first, then the editor"
+    },
+    {
+      "id": "m-init-engine",
+      "from": "kernel",
+      "to": "engine",
+      "y": 436,
+      "label": "init; the mf scheme loads ./Engine.isolate",
+      "variant": "emphasis",
+      "note": "how a worker loads an mf: src: isoloop/isoloop docs/diagrams/mf-load"
+    },
+    {
+      "id": "m-spawn-editor",
+      "from": "page",
+      "to": "kernel",
+      "y": 506,
+      "label": "spawn({ id: 'editor', src: 'mf:editor/Editor.isolate' })",
+      "note": "in pool editor, with the surface and config { read }"
+    },
+    {
+      "id": "m-init-editor",
+      "from": "kernel",
+      "to": "editor",
+      "y": 566,
+      "label": "init; ./Editor.isolate renders into the surface",
+      "variant": "emphasis"
+    },
+    {
+      "id": "m-sub",
+      "from": "engine",
+      "to": "bus",
+      "y": 658,
+      "label": "watch parse.checkpoint; subscribe from earliest; respond on file.keep, results.page",
+      "note": "subscribes to query, file.opened and parse.checkpoint before its first publish"
+    },
+    {
+      "id": "m-editor-sub",
+      "from": "editor",
+      "to": "bus",
+      "y": 728,
+      "label": "watch parse.progress; parse.stats by ?read=; parse.errors from earliest"
+    },
+    {
+      "id": "m-progress",
+      "from": "engine",
+      "to": "bus",
+      "y": 784,
+      "label": "publish parse.progress: the start record, all zero",
+      "variant": "emphasis",
+      "note": "the first progress record, before any file is open"
+    },
+    {
+      "id": "m-to-page",
+      "from": "bus",
+      "to": "page",
+      "y": 846,
+      "label": "deliver: the engine is ready; the status bar shows 0 lines",
+      "variant": "return",
+      "note": "Keep for later waits for this record"
+    },
+    {
+      "id": "m-to-editor",
+      "from": "bus",
+      "to": "editor",
+      "y": 906,
+      "label": "a view of parse.progress",
+      "variant": "return"
+    }
+  ],
+  "activations": [
+    {
+      "participant": "page",
+      "from": 166,
+      "to": 854,
+      "type": "frontend"
+    },
+    {
+      "participant": "kernel",
+      "from": 166,
+      "to": 574,
+      "type": "security"
+    },
+    {
+      "participant": "bus",
+      "from": 222,
+      "to": 914,
+      "type": "cloud"
+    },
+    {
+      "participant": "engine",
+      "from": 430,
+      "to": 792,
+      "type": "backend"
+    },
+    {
+      "participant": "editor",
+      "from": 560,
+      "to": 914,
+      "type": "backend"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "With ?engine=main",
+      "items": [
+        "The page holds a responder for results.page before anything starts, so the editor's first page request waits for the engine.",
+        "It loads ./Engine with Module Federation's runtime on the main thread, and the engine starts on the kernel with the writer worker for its output.",
+        "The engine sends the same start record, through the kernel."
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "With ?editor=main",
+      "items": [
+        "./Editor loads on the main thread and mounts into the surface, reading the topics through the kernel."
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "The mf: scheme",
+      "items": [
+        "How a worker loads an mf: src, its loader entry and the remote's entry, is drawn once, in isoloop/isoloop's docs/diagrams/mf-load."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "A part that doesn't start",
+      "items": [
+        "The kernel restarts it three times, then marks it failed, and the status bar shows the last crash's message."
+      ]
+    }
+  ]
+}
