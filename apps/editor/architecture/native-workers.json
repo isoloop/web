@@ -41,10 +41,10 @@
       "sources": [
         {
           "path": "apps/editor/shell/src/native/main-workers.ts",
-          "line": 15,
-          "end_line": 15,
-          "label": "the editor on the main thread",
-          "anchor": "const remotes = mainThreadRemotes(entriesFromEnv());"
+          "line": 1,
+          "end_line": 6,
+          "label": "the build's entry",
+          "anchor": "// The native + worker build's entry (decision 8): the editor on the main"
         },
         {
           "path": "apps/editor/shell/src/native/page.tsx",
