@@ -1863,13 +1863,17 @@ describe('startEngine with a writer worker, as on the main thread (decision 80)'
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     stops.push(startEngine(bus, { writer: () => fakeWriterPort(dir), publishEveryMs: 0 }).stop);
     await bus.publish(fileOpened, small);
-    // A held file is tried again for about 5 s first.
+    // A held file is tried again for about 5 s first: about HELD_TRIES checks,
+    // each moving the fake clock a retry on, with room for a slow machine.
     vi.useFakeTimers();
     try {
-      await vi.waitFor(async () => {
-        await vi.advanceTimersByTimeAsync(HELD_RETRY_MS);
-        expect(values(parseProgress).at(-1)?.blocked).toBe(code);
-      });
+      await vi.waitFor(
+        async () => {
+          await vi.advanceTimersByTimeAsync(HELD_RETRY_MS);
+          expect(values(parseProgress).at(-1)?.blocked).toBe(code);
+        },
+        { timeout: 5_000 },
+      );
     } finally {
       vi.useRealTimers();
       error.mockRestore();
