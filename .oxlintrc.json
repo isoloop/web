@@ -117,12 +117,15 @@
       }
     }
   ],
-  // Archify output, rendered and committed (apps/dashboards/plant/architecture/README.md).
+  // Archify output, rendered and committed (apps/dashboards/plant/architecture/README.md,
+  // apps/editor/architecture/README.md).
   "ignorePatterns": [
     // The pinned isoloop/isoloop checkout behind the site's diagrams, and the assembled site.
     "apps/site/.library/**",
     "site/**",
     "apps/dashboards/plant/architecture/*.js",
-    "apps/dashboards/plant/architecture/*.mjs"
+    "apps/dashboards/plant/architecture/*.mjs",
+    "apps/editor/architecture/*.js",
+    "apps/editor/architecture/*.mjs"
   ]
 }

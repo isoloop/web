@@ -1,0 +1,221 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Large-file editor · Native build",
+    "output": "apps/editor/architecture/native.html",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "legend": {
+      "mode": "auto",
+      "entries": {
+        "frontend": {
+          "label": "Page code on the main thread"
+        },
+        "cloud": {
+          "label": "Page store"
+        },
+        "external": {
+          "label": "Plain worker, no Isoloop"
+        },
+        "database": {
+          "label": "OPFS (editor/)"
+        }
+      }
+    },
+    "repository": {
+      "url": "https://github.com/isoloop/web",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "57564465a68605277be1e506ee8b0bbdcb4c2932"
+    }
+  },
+  "components": [
+    {
+      "id": "shell",
+      "type": "frontend",
+      "label": "Shell",
+      "sublabel": "files · strip · status bar",
+      "pos": [40, 40],
+      "size": [150, 66],
+      "sources": [
+        {
+          "path": "apps/editor/shell/src/native/main.ts",
+          "line": 14,
+          "end_line": 26,
+          "label": "the remotes on the main thread",
+          "anchor": "const remotes = mainThreadRemotes(entriesFromEnv());"
+        },
+        {
+          "path": "apps/editor/shell/src/native/page.tsx",
+          "line": 33,
+          "end_line": 37,
+          "label": "the native page",
+          "anchor": "export async function startNative({ build, mainThread, engine: start }: NativeOptions) {"
+        }
+      ]
+    },
+    {
+      "id": "store",
+      "type": "cloud",
+      "label": "Parse store",
+      "sublabel": "progress · stats · errors",
+      "pos": [300, 40],
+      "size": [150, 66],
+      "sources": [
+        {
+          "path": "apps/editor/shell/src/native/store.ts",
+          "line": 52,
+          "end_line": 52,
+          "label": "what the topics would carry",
+          "anchor": "export function createParseStore(onFailed: (message: string) => void): ParseStore {"
+        }
+      ]
+    },
+    {
+      "id": "editor",
+      "type": "frontend",
+      "label": "Editor",
+      "sublabel": "./Editor · Preact",
+      "pos": [560, 40],
+      "size": [150, 66],
+      "sources": [
+        {
+          "path": "apps/editor/shell/src/native/page.tsx",
+          "line": 57,
+          "end_line": 63,
+          "label": "reads the store, asks the engine",
+          "anchor": "const source: EditorSource = {"
+        }
+      ]
+    },
+    {
+      "id": "engine",
+      "type": "frontend",
+      "label": "Engine",
+      "sublabel": "./Engine · parse loop",
+      "pos": [300, 240],
+      "size": [150, 66],
+      "sources": [
+        {
+          "path": "apps/editor/shell/src/native/engine.ts",
+          "line": 71,
+          "end_line": 75,
+          "label": "driveDefaultEngine on the main thread",
+          "anchor": "export function mainThreadEngine("
+        }
+      ]
+    },
+    {
+      "id": "writer",
+      "type": "external",
+      "label": "Writer",
+      "sublabel": "./Engine's serveWriter",
+      "pos": [300, 440],
+      "size": [150, 66],
+      "sources": [
+        {
+          "path": "apps/editor/shell/src/native/main.ts",
+          "line": 20,
+          "end_line": 25,
+          "label": "the writer starts with the engine",
+          "anchor": "engine: (store) =>"
+        },
+        {
+          "path": "apps/editor/shell/src/writer.worker.ts",
+          "line": 5,
+          "end_line": 9,
+          "label": "loads ./Engine with Module Federation",
+          "anchor": "import { bootWriter } from './worker-boot.ts';"
+        }
+      ]
+    },
+    {
+      "id": "opfs",
+      "type": "database",
+      "label": "OPFS editor/",
+      "sublabel": "output",
+      "pos": [620, 440],
+      "size": [150, 66],
+      "sources": [
+        {
+          "path": "apps/editor/engine/src/remote/writer.ts",
+          "line": 68,
+          "end_line": 70,
+          "label": "sync access handles in the worker",
+          "anchor": "export function serveWriter("
+        }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Main thread · page, editor, engine",
+      "wraps": ["shell", "store", "editor", "engine"],
+      "pad": 12
+    },
+    {
+      "kind": "region",
+      "label": "Worker engine-writer · 1 thread",
+      "wraps": ["writer"],
+      "pad": 12
+    }
+  ],
+  "connections": [
+    {
+      "id": "c-open",
+      "from": "shell",
+      "to": "engine",
+      "label": "file"
+    },
+    {
+      "id": "c-state",
+      "from": "engine",
+      "to": "store",
+      "label": "each slice's state",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c-read",
+      "from": "store",
+      "to": "editor",
+      "label": "reads"
+    },
+    {
+      "id": "c-ask",
+      "from": "editor",
+      "to": "engine",
+      "label": "plan · pages"
+    },
+    {
+      "id": "c-out",
+      "from": "engine",
+      "to": "writer",
+      "label": "output lines · postMessage"
+    },
+    {
+      "id": "c-opfs",
+      "from": "writer",
+      "to": "opfs",
+      "label": "writes · reads pages"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "How to read it",
+      "items": [
+        "A box is a thread. There's no kernel and no bus: the page keeps what the topics would carry in a plain store.",
+        "The main thread has no sync access handle, so the engine's output goes through the writer worker, which starts with the engine."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "When something blocks",
+      "items": [
+        "The engine and the editor share the main thread with the page, so a block in either one stops the page too."
+      ]
+    }
+  ]
+}
