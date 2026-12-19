@@ -50,6 +50,7 @@ function fakeDirectory({ room = Infinity }: { room?: number } = {}) {
   const held = new Map<string, number>();
   let open = 0;
   let opened = 0;
+  let tries = 0;
   const dir: OutputDirectory = {
     async getFileHandle(name, { create }) {
       if (!files.has(name)) {
@@ -58,6 +59,7 @@ function fakeDirectory({ room = Infinity }: { room?: number } = {}) {
       }
       return {
         async createSyncAccessHandle(): Promise<SyncHandle> {
+          tries += 1;
           if ((held.get(name) ?? 0) > 0)
             throw new DOMException('taken', 'NoModificationAllowedError');
           held.set(name, 1);
@@ -104,6 +106,10 @@ function fakeDirectory({ room = Infinity }: { room?: number } = {}) {
     },
     get opened() {
       return opened;
+    },
+    /** Every `createSyncAccessHandle` call, refused ones included. */
+    get tries() {
+      return tries;
     },
   };
 }
@@ -158,16 +164,43 @@ describe('output in OPFS', () => {
     expect(fake.open).toBe(0);
   });
 
-  it('fails a write while another holds the file, as a second tab would', async () => {
+  it('fails a write while another holds the file at once, with one try, as a second tab would', async () => {
     const fake = fakeDirectory();
     const store = await createOpfsOutput(fake.dir, 'out.ndjson');
     const other = await (
       await fake.dir.getFileHandle('out.ndjson', { create: false })
     ).createSyncAccessHandle();
-    await expect(store.append(['a'])).rejects.toThrow(/taken/);
+    // Only the first open waits for a hold: with the clock stopped, a wait would never end.
+    vi.useFakeTimers();
+    try {
+      const before = fake.tries;
+      await expect(store.append(['a'])).rejects.toThrow(/taken/);
+      expect(fake.tries - before).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
     other.close();
     await store.append(['a']);
     expect(store.total).toBe(1);
+  });
+
+  it('fails a page while another holds the file at once, with one try', async () => {
+    const fake = fakeDirectory();
+    const store = await createOpfsOutput(fake.dir, 'out.ndjson');
+    await store.append(['a']);
+    const other = await (
+      await fake.dir.getFileHandle('out.ndjson', { create: false })
+    ).createSyncAccessHandle();
+    vi.useFakeTimers();
+    try {
+      const before = fake.tries;
+      await expect(store.page(0, 10)).rejects.toThrow(/taken/);
+      expect(fake.tries - before).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+    other.close();
+    expect(await store.page(0, 10)).toEqual({ lines: ['a'], cut: [] });
   });
 
   it('opens a file a crashed engine still holds once the hold ends (isoloop/web#462)', async () => {

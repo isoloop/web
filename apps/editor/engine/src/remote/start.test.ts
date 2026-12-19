@@ -29,7 +29,13 @@ import type { Expected } from '../contract/fixtures/expected.ts';
 import expectedJson from '../contract/fixtures/expected.json';
 import { FIXTURES, generate, sha256 } from '../contract/fixtures/generate.ts';
 import { PLANS } from '../contract/fixtures/plans.ts';
-import { createMemoryOutput, HELD_RETRY_MS, type SyncHandle } from '../ts/output.ts';
+import {
+  createMemoryOutput,
+  createOpfsOutput,
+  HELD_RETRY_MS,
+  HELD_TRIES,
+  type SyncHandle,
+} from '../ts/output.ts';
 import { createTsEngine } from '../ts/ts-engine.ts';
 import { firstErrors, startEngine, type KeepDirectory } from './start.ts';
 import { fakeDirectory, fakeWriterPort, type FakeDirectory } from './writer.fake.ts';
@@ -816,6 +822,55 @@ describe('startEngine', () => {
       await new Promise((resolve) => setTimeout(resolve, 100));
       expect(values(parseProgress).length).toBe(count);
       error.mockRestore();
+    });
+
+    it('opens a file that comes while the last one waits for its held output, and says nothing of the last', async () => {
+      // The first open of an output file tries again for about 5 s while it's
+      // held (isoloop/web#462); the next file opens after that wait ends.
+      const dir = fakeDirectory();
+      let tries = 0;
+      dir.refuse = () => {
+        tries += 1;
+        return taken();
+      };
+      const { bus, values } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      stops.push(
+        startEngine(bus, {
+          createEngine: () =>
+            createTsEngine({
+              openOutput: (id) =>
+                id === 'held'
+                  ? createOpfsOutput(dir, 'held.ndjson')
+                  : Promise.resolve(createMemoryOutput()),
+            }),
+        }).stop,
+      );
+      const text = '{"a":1}\n{"a":2}\n';
+      const file = (id: string) => ({
+        id,
+        name: `${id}.ndjson`,
+        size: text.length,
+        file: new Blob([text]),
+      });
+      await bus.publish(fileOpened, file('held'));
+      await vi.waitFor(() => expect(tries).toBeGreaterThan(0));
+      await bus.publish(fileOpened, file('next'));
+      vi.useFakeTimers();
+      try {
+        await vi.waitFor(async () => {
+          await vi.advanceTimersByTimeAsync(HELD_RETRY_MS);
+          expect(values(parseProgress).at(-1)).toMatchObject({ id: 'next', lines: 2 });
+        });
+        // The held file's refusal, once its wait ends, is moot: no code goes out for it.
+        await vi.advanceTimersByTimeAsync(HELD_TRIES * HELD_RETRY_MS);
+      } finally {
+        vi.useRealTimers();
+        error.mockRestore();
+      }
+      expect(tries).toBe(HELD_TRIES);
+      expect(values(parseProgress).filter((p) => p.blocked !== undefined)).toEqual([]);
+      expect(values(parseProgress).at(-1)).toMatchObject({ id: 'next', lines: 2 });
     });
 
     it('drops the code when a file opens again', async () => {
