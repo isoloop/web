@@ -11,7 +11,7 @@ What runs on which thread in each build of the large-file editor, and how the Is
 
 How a worker loads an `mf:` source is drawn once, in the library's [`mf-load`](https://github.com/isoloop/isoloop/blob/main/docs/diagrams/mf-load.json) diagram, and the start-up sequence doesn't repeat it.
 
-Each diagram is an [Archify](https://github.com/tt-a1i/archify) candidate (`<name>.json`) and its rendered page (`<name>.html`). Both are committed, so building and deploying the site doesn't need Archify. The pages were rendered at `301796d`, and their cited sources link to the code there. The JSON's citations follow main (below), so their lines can differ from what a page links to until it's rendered again.
+Each diagram is an [Archify](https://github.com/tt-a1i/archify) candidate (`<name>.json`) and its rendered page (`<name>.html`). Both are committed, so building and deploying the site doesn't need Archify. The pages were rendered at `5756446`, and their cited sources link to the code there. The JSON's citations follow main (below), so their lines can differ from what a page links to until it's rendered again.
 
 ## Keeping them true
 

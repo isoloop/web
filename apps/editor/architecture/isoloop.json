@@ -30,7 +30,7 @@
       "url": "https://github.com/isoloop/web",
       "provider": "github",
       "link_mode": "web",
-      "revision": "301796d537bc5bce4814d229841b157ee7c2a101"
+      "revision": "57564465a68605277be1e506ee8b0bbdcb4c2932"
     }
   },
   "components": [
@@ -255,15 +255,15 @@
         },
         {
           "path": "apps/editor/engine/src/remote/start.ts",
-          "line": 189,
-          "end_line": 196,
+          "line": 168,
+          "end_line": 175,
           "label": "what goes out after each slice",
           "anchor": "onState: async ({ errors, progress, stats, checkpoint, done }) => {"
         },
         {
           "path": "apps/editor/engine/src/remote/start.ts",
-          "line": 356,
-          "end_line": 408,
+          "line": 335,
+          "end_line": 387,
           "label": "what it reads and answers",
           "anchor": "const offs = ["
         }
@@ -408,7 +408,7 @@
       "title": "How to read it",
       "items": [
         "A box is a thread: the main thread, a pool's worker, an own worker or the bus worker. The cards inside are isolates, or topics in the bus worker.",
-        "The engine also reads query; that arrow isn't drawn. It reads all three of its topics, query, file.opened and parse.checkpoint, from earliest, so a restarted engine resumes where it was.",
+        "The engine also reads query; that arrow isn't drawn. It reads all three of these topics, query, file.opened and parse.checkpoint, from earliest, so a restarted engine resumes where it was.",
         "The generator runs only while it writes a file; the other threads run from page load."
       ]
     },

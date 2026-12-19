@@ -10,7 +10,7 @@
       "url": "https://github.com/isoloop/web",
       "provider": "github",
       "link_mode": "web",
-      "revision": "301796d537bc5bce4814d229841b157ee7c2a101"
+      "revision": "57564465a68605277be1e506ee8b0bbdcb4c2932"
     }
   },
   "participants": [
@@ -93,15 +93,15 @@
         },
         {
           "path": "apps/editor/engine/src/remote/start.ts",
-          "line": 356,
-          "end_line": 408,
+          "line": 335,
+          "end_line": 387,
           "label": "subscribes to its topics, responds to requests",
           "anchor": "const offs = ["
         },
         {
           "path": "apps/editor/engine/src/remote/start.ts",
-          "line": 410,
-          "end_line": 413,
+          "line": 389,
+          "end_line": 392,
           "label": "then the start record on parse.progress",
           "anchor": "void bus.publish(parseProgress, EMPTY_PROGRESS);",
           "anchor_offset": 3
