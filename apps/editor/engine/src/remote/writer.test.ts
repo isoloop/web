@@ -37,9 +37,18 @@ describe('the writer worker (decision 80)', () => {
   it('gives back another tab’s hold as the DOMException it was (decision 30)', async () => {
     const dir = fakeDirectory();
     dir.refuse = () => new DOMException('taken', 'NoModificationAllowedError');
-    const error = await writerClient(fakeWriterPort(dir))
-      .openOutput('f1')
-      .catch((e: unknown) => e);
+    // The first open tries a held file again for about 5 s.
+    vi.useFakeTimers();
+    let error: unknown;
+    try {
+      const opening = writerClient(fakeWriterPort(dir))
+        .openOutput('f1')
+        .catch((e: unknown) => e);
+      await vi.runAllTimersAsync();
+      error = await opening;
+    } finally {
+      vi.useRealTimers();
+    }
     expect(error).toBeInstanceOf(DOMException);
     expect(error).toMatchObject({ name: 'NoModificationAllowedError', message: 'taken' });
   });
@@ -168,9 +177,16 @@ describe('the writer worker (decision 80)', () => {
     const dir = fakeDirectory();
     dir.refuse = () => new DOMException('taken', 'NoModificationAllowedError');
     const client = writerClient(fakeWriterPort(dir));
-    await expect(client.openOutput('refused')).rejects.toMatchObject({
-      name: 'NoModificationAllowedError',
-    });
+    vi.useFakeTimers();
+    try {
+      const opening = expect(client.openOutput('refused')).rejects.toMatchObject({
+        name: 'NoModificationAllowedError',
+      });
+      await vi.runAllTimersAsync();
+      await opening;
+    } finally {
+      vi.useRealTimers();
+    }
     expect(client.unclosed).toEqual([]);
   });
 

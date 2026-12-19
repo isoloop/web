@@ -29,7 +29,7 @@ import type { Expected } from '../contract/fixtures/expected.ts';
 import expectedJson from '../contract/fixtures/expected.json';
 import { FIXTURES, generate, sha256 } from '../contract/fixtures/generate.ts';
 import { PLANS } from '../contract/fixtures/plans.ts';
-import { createMemoryOutput, type SyncHandle } from '../ts/output.ts';
+import { createMemoryOutput, HELD_RETRY_MS, type SyncHandle } from '../ts/output.ts';
 import { createTsEngine } from '../ts/ts-engine.ts';
 import { firstErrors, startEngine, type KeepDirectory } from './start.ts';
 import { fakeDirectory, fakeWriterPort, type FakeDirectory } from './writer.fake.ts';
@@ -1796,8 +1796,17 @@ describe('startEngine with a writer worker, as on the main thread (decision 80)'
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     stops.push(startEngine(bus, { writer: () => fakeWriterPort(dir), publishEveryMs: 0 }).stop);
     await bus.publish(fileOpened, small);
-    await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe(code));
-    error.mockRestore();
+    // A held file is tried again for about 5 s first.
+    vi.useFakeTimers();
+    try {
+      await vi.waitFor(async () => {
+        await vi.advanceTimersByTimeAsync(HELD_RETRY_MS);
+        expect(values(parseProgress).at(-1)?.blocked).toBe(code);
+      });
+    } finally {
+      vi.useRealTimers();
+      error.mockRestore();
+    }
   });
 
   it('publishes failed when the worker can’t load the engine remote’s serveWriter', async () => {

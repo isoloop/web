@@ -4,8 +4,11 @@ import { PAGE_MAX_CHARS } from '../contract/engine.ts';
 import {
   createMemoryOutput,
   createOpfsOutput,
+  HELD_RETRY_MS,
+  HELD_TRIES,
   utf8Length,
   type OutputDirectory,
+  type OutputStore,
   type SyncHandle,
 } from './output.ts';
 import { createTsEngine } from './ts-engine.ts';
@@ -165,6 +168,68 @@ describe('output in OPFS', () => {
     other.close();
     await store.append(['a']);
     expect(store.total).toBe(1);
+  });
+
+  it('opens a file a crashed engine still holds once the hold ends (isoloop/web#462)', async () => {
+    const fake = fakeDirectory();
+    fake.files.set('out.ndjson', new TextEncoder().encode('left over\n'));
+    const dead = await (
+      await fake.dir.getFileHandle('out.ndjson', { create: false })
+    ).createSyncAccessHandle();
+    vi.useFakeTimers();
+    try {
+      let store: OutputStore | undefined;
+      const opening = createOpfsOutput(fake.dir, 'out.ndjson').then((made) => {
+        store = made;
+      });
+      // Chromium let go about 1.7 s after the restarted engine's first try.
+      await vi.advanceTimersByTimeAsync(1_700);
+      expect(store).toBeUndefined();
+      dead.close();
+      await vi.advanceTimersByTimeAsync(HELD_RETRY_MS);
+      await opening;
+      expect(store).toBeDefined();
+      expect(fake.files.get('out.ndjson')?.length).toBe(0);
+      expect(fake.open).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives up after about 5 s while another still holds the file, as a second tab would', async () => {
+    const fake = fakeDirectory();
+    const other = await (
+      await fake.dir.getFileHandle('out.ndjson', { create: true })
+    ).createSyncAccessHandle();
+    vi.useFakeTimers();
+    try {
+      let settled = false;
+      const opening = createOpfsOutput(fake.dir, 'out.ndjson').finally(() => {
+        settled = true;
+      });
+      const refused = expect(opening).rejects.toMatchObject({
+        name: 'NoModificationAllowedError',
+      });
+      await vi.advanceTimersByTimeAsync((HELD_TRIES - 1) * HELD_RETRY_MS - 1);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await refused;
+    } finally {
+      vi.useRealTimers();
+      other.close();
+    }
+  });
+
+  it('tries a held file again only while waiting for a hold, not on another error', async () => {
+    const dir: OutputDirectory = {
+      getFileHandle: async () => ({
+        createSyncAccessHandle: () => Promise.reject(new DOMException('disk gone', 'UnknownError')),
+      }),
+      removeEntry: async () => {},
+    };
+    await expect(createOpfsOutput(dir, 'out.ndjson')).rejects.toMatchObject({
+      name: 'UnknownError',
+    });
   });
 
   it('leaves the file in place, with no error, when another holds it at close', async () => {

@@ -42,9 +42,15 @@ import {
 import type { EditorBus } from 'editor-contracts/bus';
 import type { Checkpoint, Engine } from '../contract/engine.ts';
 import type { QueryPlan } from '../contract/plan.ts';
-import { type OutputDirectory, type OutputStore, type SyncHandle, writeAll } from '../ts/output.ts';
+import {
+  openHeld,
+  type OutputDirectory,
+  type OutputStore,
+  type SyncHandle,
+  writeAll,
+} from '../ts/output.ts';
 import { createTsEngine, PIECE_BYTES } from '../ts/ts-engine.ts';
-import { driveEngine, EMPTY_PROGRESS, isOpenElsewhere, type Opened } from './drive.ts';
+import { driveEngine, EMPTY_PROGRESS, type Opened } from './drive.ts';
 import { opfsOrMemoryOutput, syncDirectory, syncDirectoryAt } from './opfs.ts';
 import { writerOutput, type WriterPort } from './writer.ts';
 
@@ -82,33 +88,6 @@ export interface StartOptions {
   keepDirectory?: () => Promise<KeepDirectory | undefined>;
   /** The storage left, as `navigator.storage.estimate()` gives it. Default: that. */
   estimate?: () => Promise<{ quota?: number; usage?: number }>;
-}
-
-/** How long `file.keep` waits between tries for a file another handle still holds. */
-const HELD_RETRY_MS = 250;
-/** How many tries `file.keep` makes, so about 5 s in all. */
-const HELD_TRIES = 20;
-
-/**
- * A sync access handle on `file`, trying again for a few seconds while
- * another one holds it: an engine killed mid-copy lets go of its handle when
- * the browser tears its worker down, which can lag the restart.
- */
-async function openHeld(file: {
-  createSyncAccessHandle(): Promise<SyncHandle>;
-}): Promise<SyncHandle> {
-  for (let tries = 1; ; tries++) {
-    try {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- one try at a time
-      return await file.createSyncAccessHandle();
-    } catch (e) {
-      if (!isOpenElsewhere(e) || tries >= HELD_TRIES) throw e;
-    }
-    // oxlint-disable-next-line eslint/no-await-in-loop -- waits between tries
-    await new Promise((resolve) => {
-      setTimeout(resolve, HELD_RETRY_MS);
-    });
-  }
 }
 
 /** Where `file.keep` copies files: an output directory that can also rename a file. */

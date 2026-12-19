@@ -32,6 +32,7 @@ import type {
   ProgressBlocked,
 } from '../contract/engine.ts';
 import type { QueryPlan } from '../contract/plan.ts';
+import { isOpenElsewhere } from '../ts/output.ts';
 
 /** How often progress, stats and the checkpoint go out during a parse. */
 export const PUBLISH_EVERY_MS = 100;
@@ -66,15 +67,6 @@ export function firstErrors(step: Pick<ParseStep, 'errors' | 'stats'>): ParseErr
   const before = step.stats.errors - step.errors.length;
   return step.errors.slice(0, Math.max(0, ERRORS_PER_FILE - before));
 }
-
-/**
- * Whether opening a file failed because another tab holds it (decision 30):
- * `NoModificationAllowedError` on Chromium and Firefox, `InvalidStateError`
- * on WebKit.
- */
-export const isOpenElsewhere = (e: unknown): boolean =>
-  e instanceof DOMException &&
-  (e.name === 'NoModificationAllowedError' || e.name === 'InvalidStateError');
 
 /** The code a parse that stopped on `e` publishes (decision 78). */
 const blockedBy = (e: unknown): ProgressBlocked => {

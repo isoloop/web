@@ -109,6 +109,44 @@ export interface SyncFile {
   createSyncAccessHandle(): Promise<SyncHandle>;
 }
 
+/**
+ * Whether opening a sync access handle failed because another handle holds
+ * the file (decision 30): `NoModificationAllowedError` on Chromium and
+ * Firefox, `InvalidStateError` on WebKit.
+ */
+export const isOpenElsewhere = (e: unknown): boolean =>
+  e instanceof DOMException &&
+  (e.name === 'NoModificationAllowedError' || e.name === 'InvalidStateError');
+
+/** How long {@link openHeld} waits between tries for a file another handle still holds. */
+export const HELD_RETRY_MS = 250;
+/** How many tries {@link openHeld} makes, so about 5 s in all. */
+export const HELD_TRIES = 20;
+
+/**
+ * A sync access handle on `file`, trying again for about 5 s while another
+ * one holds it. A worker killed with a handle open, or with an open still in
+ * flight, lets go of the file only when the browser tears it down, which can
+ * come after the restarted worker's first open: on Chromium, a kill while
+ * an open was in flight (the engine's Block control, then Crash) kept the
+ * file held for about 1.7 s after that first open (isoloop/web#462).
+ * Firefox and WebKit let go before it.
+ */
+export async function openHeld(file: SyncFile): Promise<SyncHandle> {
+  for (let tries = 1; ; tries++) {
+    try {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one try at a time
+      return await file.createSyncAccessHandle();
+    } catch (e) {
+      if (!isOpenElsewhere(e) || tries >= HELD_TRIES) throw e;
+    }
+    // oxlint-disable-next-line eslint/no-await-in-loop -- waits between tries
+    await new Promise((resolve) => {
+      setTimeout(resolve, HELD_RETRY_MS);
+    });
+  }
+}
+
 /** The part of `FileSystemDirectoryHandle` the store uses. */
 export interface OutputDirectory {
   getFileHandle(name: string, options: { create: boolean }): Promise<SyncFile>;
@@ -118,7 +156,10 @@ export interface OutputDirectory {
 /**
  * Output in the OPFS file `name` of `dir`. The sync access handle is opened
  * for each append or page and closed after it, so another tab can open the
- * file between two (decision 30).
+ * file between two (decision 30). The first open waits for a hold to end
+ * ({@link openHeld}): a crashed engine's worker may still hold the file. A
+ * hold that outlasts the wait, or one on a later open, is another tab's,
+ * and the error goes to the caller.
  */
 export async function createOpfsOutput(dir: OutputDirectory, name: string): Promise<OutputStore> {
   const file = await dir.getFileHandle(name, { create: true });
@@ -137,7 +178,12 @@ export async function createOpfsOutput(dir: OutputDirectory, name: string): Prom
   };
 
   // A file left by an engine that crashed starts empty.
-  await withHandle((handle) => handle.truncate(0));
+  const first = await openHeld(file);
+  try {
+    first.truncate(0);
+  } finally {
+    first.close();
+  }
 
   return {
     get total() {
