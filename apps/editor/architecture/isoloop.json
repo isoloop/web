@@ -408,7 +408,7 @@
       "title": "How to read it",
       "items": [
         "A box is a thread: the main thread, a pool's worker, an own worker or the bus worker. The cards inside are isolates, or topics in the bus worker.",
-        "The engine also reads query; that arrow isn't drawn. It reads query, file.opened and parse.checkpoint from earliest, so a restarted engine resumes where it was.",
+        "The engine also reads query; that arrow isn't drawn. It reads all three of its topics, query, file.opened and parse.checkpoint, from earliest, so a restarted engine resumes where it was.",
         "The generator runs only while it writes a file; the other threads run from page load."
       ]
     },

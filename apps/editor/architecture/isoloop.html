@@ -638,7 +638,7 @@
         </div>
         <ul>
           <li>A box is a thread: the main thread, a pool&#39;s worker, an own worker or the bus worker. The cards inside are isolates, or topics in the bus worker.</li>
-          <li>The engine also reads query; that arrow isn&#39;t drawn. It reads query, file.opened and parse.checkpoint from earliest, so a restarted engine resumes where it was.</li>
+          <li>The engine also reads query; that arrow isn&#39;t drawn. It reads all three of its topics, query, file.opened and parse.checkpoint, from earliest, so a restarted engine resumes where it was.</li>
           <li>The generator runs only while it writes a file; the other threads run from page load.</li>
         </ul>
       </div>
