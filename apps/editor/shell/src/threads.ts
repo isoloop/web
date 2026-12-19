@@ -39,7 +39,7 @@ export const THREADS = {
   'native-workers': { pools: {}, own: [], workers: { engine: 'engine' }, bus: false },
 } as const satisfies Record<Build, BuildThreads>;
 
-/** The threads a build starts besides the main thread and the bus worker, when everything it can start is running. */
+/** The threads a build's default layout starts besides the main thread and the bus worker, with the generator writing. The devtools panel's worker isn't counted. */
 export const threadsOf = (build: Build): number => {
   const t: BuildThreads = THREADS[build];
   return Object.keys(t.pools).length + t.own.length + Object.keys(t.workers).length;

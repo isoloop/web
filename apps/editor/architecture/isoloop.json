@@ -94,7 +94,7 @@
       "type": "cloud",
       "label": "file.opened",
       "sublabel": "keeps the last 1",
-      "pos": [880, 250],
+      "pos": [670, 250],
       "size": [170, 66],
       "sources": [
         {
@@ -148,7 +148,7 @@
       "type": "cloud",
       "label": "parse.checkpoint",
       "sublabel": "compacted",
-      "pos": [670, 250],
+      "pos": [880, 250],
       "size": [170, 66],
       "sources": [
         {
@@ -186,7 +186,7 @@
       "type": "backend",
       "label": "Generator",
       "sublabel": "1 isolate",
-      "pos": [890, 470],
+      "pos": [1000, 470],
       "size": [150, 66],
       "sources": [
         {
@@ -243,7 +243,7 @@
       "type": "backend",
       "label": "Engine",
       "sublabel": "1 isolate",
-      "pos": [520, 470],
+      "pos": [680, 470],
       "size": [150, 66],
       "sources": [
         {
@@ -275,7 +275,7 @@
       "type": "database",
       "label": "OPFS editor/",
       "sublabel": "files · output",
-      "pos": [705, 670],
+      "pos": [840, 670],
       "size": [150, 66],
       "sources": [
         {
@@ -331,7 +331,7 @@
       "id": "c-open",
       "from": "shell",
       "to": "t-opened",
-      "label": "File handle or path",
+      "label": "file or path",
       "variant": "emphasis"
     },
     {
@@ -390,6 +390,12 @@
       "label": "answers"
     },
     {
+      "id": "c-opened-engine",
+      "from": "t-opened",
+      "to": "engine",
+      "label": "from earliest"
+    },
+    {
       "id": "c-engine-opfs",
       "from": "engine",
       "to": "opfs",
@@ -402,7 +408,7 @@
       "title": "How to read it",
       "items": [
         "A box is a thread: the main thread, a pool's worker, an own worker or the bus worker. The cards inside are isolates, or topics in the bus worker.",
-        "The engine also reads query and file.opened, not drawn, and reads them and parse.checkpoint from earliest, so a restarted engine resumes where it was.",
+        "The engine also reads query; that arrow isn't drawn. It reads query, file.opened and parse.checkpoint from earliest, so a restarted engine resumes where it was.",
         "The generator runs only while it writes a file; the other threads run from page load."
       ]
     },
@@ -411,8 +417,8 @@
       "title": "Moved by URL parameters",
       "items": [
         "?editor=main runs the editor on the main thread, reading the topics through the kernel; its pool isn't started.",
-        "?engine=main runs the engine on the main thread, writing its output through the Native build's writer worker and answering results.page through the kernel.",
-        "These layouts aren't drawn."
+        "?engine=main runs the engine on the main thread. It writes its output through the writer worker the Native build also uses, and answers results.page through the kernel.",
+        "These two layouts aren't drawn or counted."
       ]
     },
     {

@@ -1,10 +1,10 @@
 # Large-file editor diagrams
 
-What runs on which thread in each build of the large-file editor, and how the Isoloop build starts (M9, decisions 18, 20 and 99 of the [plan](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-large-file-editor.md)). The site doesn't publish them yet.
+What runs on which thread in each build of the large-file editor, and how the Isoloop build starts (M9, decisions 18, 20 and 99 of the [plan](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-large-file-editor.md)). The site doesn't publish them.
 
 | File | What it shows | Threads |
 | --- | --- | --- |
-| `isoloop` | The Isoloop build's default: the editor and the engine each in a pool of its own, the generator on its own worker while it writes, and the bus worker. Notes say what `?editor=main` and `?engine=main` move | 1 + 3 + bus |
+| `isoloop` | The Isoloop build's default: the editor and the engine each in a pool of its own, the generator on its own worker while it writes, and the bus worker. Notes say what `?editor=main` and `?engine=main` move | 1 + 2 + bus, and 1 more while the generator writes |
 | `native` | Everything on the main thread, and the writer worker the engine's output goes through | 1 + 1 |
 | `native-workers` | The editor on the main thread, and the engine in a worker of the page's own | 1 + 1 |
 | `start-up` | The Isoloop build from page load to the engine's first progress record, with notes on what `?engine=main` and `?editor=main` change | |

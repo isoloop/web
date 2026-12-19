@@ -277,7 +277,7 @@
       "dot": "amber",
       "title": "With ?engine=main",
       "items": [
-        "The page holds a responder for results.page before anything starts, so the editor's first page request waits for the engine.",
+        "The page holds a responder for results.page before the parts start, so the editor's first page request waits for the engine.",
         "It loads ./Engine with Module Federation's runtime on the main thread, and the engine starts on the kernel with the writer worker for its output.",
         "The engine sends the same start record, through the kernel."
       ]
