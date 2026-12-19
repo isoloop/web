@@ -858,10 +858,22 @@ describe('startEngine', () => {
       await bus.publish(fileOpened, file('next'));
       vi.useFakeTimers();
       try {
-        await vi.waitFor(async () => {
-          await vi.advanceTimersByTimeAsync(HELD_RETRY_MS);
-          expect(values(parseProgress).at(-1)).toMatchObject({ id: 'next', lines: 2 });
-        });
+        // Nothing of the next file goes out while the held file still waits:
+        // the next file's first record comes only after the held file's last try.
+        let triesAtFirstNext: number | undefined;
+        await vi.waitFor(
+          async () => {
+            await vi.advanceTimersByTimeAsync(HELD_RETRY_MS / 5);
+            if (
+              triesAtFirstNext === undefined &&
+              values(parseProgress).some((p) => p.id === 'next')
+            )
+              triesAtFirstNext = tries;
+            expect(values(parseProgress).at(-1)).toMatchObject({ id: 'next', lines: 2 });
+          },
+          { timeout: 5_000 },
+        );
+        expect(triesAtFirstNext).toBe(HELD_TRIES);
         // The held file's refusal, once its wait ends, is moot: no code goes out for it.
         await vi.advanceTimersByTimeAsync(HELD_TRIES * HELD_RETRY_MS);
       } finally {

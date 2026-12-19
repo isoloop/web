@@ -203,6 +203,26 @@ describe('output in OPFS', () => {
     expect(await store.page(0, 10)).toEqual({ lines: ['a'], cut: [] });
   });
 
+  it('fails a clear while another holds the file at once, with one try', async () => {
+    const fake = fakeDirectory();
+    const store = await createOpfsOutput(fake.dir, 'out.ndjson');
+    await store.append(['a']);
+    const other = await (
+      await fake.dir.getFileHandle('out.ndjson', { create: false })
+    ).createSyncAccessHandle();
+    vi.useFakeTimers();
+    try {
+      const before = fake.tries;
+      await expect(store.clear()).rejects.toThrow(/taken/);
+      expect(fake.tries - before).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+    other.close();
+    await store.clear();
+    expect(fake.files.get('out.ndjson')?.length).toBe(0);
+  });
+
   it('opens a file a crashed engine still holds once the hold ends (isoloop/web#462)', async () => {
     const fake = fakeDirectory();
     fake.files.set('out.ndjson', new TextEncoder().encode('left over\n'));
