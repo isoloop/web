@@ -176,6 +176,21 @@ body {
 .open-files > [data-message] {
   flex-basis: 100%;
 }
+/* A file name has no break points of its own, and a flex item won't shrink
+   below its longest word: the lines and the stored files' buttons wrap a long
+   name inside the region instead of widening the page. */
+.open-files > *,
+.open-files-row,
+.stored-files li {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.stored-files .ui-button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
+}
 .open-files-row {
   display: flex;
   flex-wrap: wrap;
