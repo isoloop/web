@@ -140,7 +140,7 @@ export interface ParseStats {
 export interface Checkpoint {
   /** The file's `id`; a checkpoint resumes only the file it came from. */
   id: string;
-  /** Bytes done: always just after a line's `\n`, or the file's end. */
+  /** Bytes done: always just after a line's `\n`, or the file's end, or 0 before the first line is done. */
   offset: number;
   /** Lines done, blank ones included. */
   line: number;
