@@ -22,6 +22,7 @@ import {
   MAX_REPLY_BYTES,
   lineAtTop,
   openBigFile,
+  openEven,
   openHugeFirst,
   openTagged,
   port,
@@ -174,10 +175,10 @@ test('a row that ends within half a pixel under the top edge is still the top li
     'data-engine',
     'ready',
   );
-  await openTagged(page, 'edge', 100);
+  // Lines of one length, so what an offset shows doesn't depend on how the
+  // parse reported them: offset 749 is line 38 with 0.3 px of its row left.
+  await openEven(page, 100);
   await expect.poll(() => total(page)).toBe(100);
-  // One record for the whole file, so the range is its lines' own height, and
-  // offset 749 is line 38 with 0.3 px of its row left to show.
   await expect(viewer(page)).toHaveAttribute('data-height', '2000');
   await setTop(page, 749);
   await expect(viewer(page)).toHaveAttribute('data-top-line', '38');

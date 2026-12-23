@@ -184,6 +184,22 @@ export async function lineAtTop(page: Page): Promise<number> {
   });
 }
 
+/**
+ * Drops a small file of `lines` lines, every one 100 bytes, its newline
+ * included. Its scroll range is its lines' own height and an offset shows the
+ * same line however many progress records the parse sends it in.
+ */
+export async function openEven(page: Page, lines: number): Promise<void> {
+  const made = await page.evaluateHandle((want) => {
+    const text = Array.from({ length: want }, (_, i) => {
+      const head = `{"n":${i + 1},"p":"`;
+      return `${head}${'x'.repeat(100 - head.length - 3)}"}\n`;
+    });
+    return { file: new File(text, 'even.ndjson'), lines: want };
+  }, lines);
+  await dropMade(page, made);
+}
+
 /** How many pixels of line `line`'s row show below the viewport's top edge. */
 export async function shownBelowTop(page: Page, line: number): Promise<number> {
   return port(page).evaluate((el, n) => {
