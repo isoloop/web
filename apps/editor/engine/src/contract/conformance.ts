@@ -523,6 +523,22 @@ export function describeEngineConformance(
           expect(Math.max(...run.durations)).toBeLessThan(250);
         });
 
+        if (fixture.wide) {
+          // The 1 ms run above passes an engine whose slices run over in
+          // proportion to their length. One parse gives too few default
+          // slices for a median, so five are pooled.
+          it('keeps to the default slice on its many keys', async () => {
+            const durations: number[] = [];
+            for (let parse = 0; parse < 5; parse += 1) {
+              const engine = create();
+              await engine.open(file());
+              durations.push(...(await runToDone(engine)).durations);
+              await engine.close();
+            }
+            expect(median(durations)).toBeLessThanOrEqual(MAX_SLICE_MS + 5);
+          });
+        }
+
         it('reports the input bytes its output is made from, again from the start for a new plan', async () => {
           // For each line: where it ends in the file, and how many lines up
           // to it match `errors`, so a step's output total can be checked
