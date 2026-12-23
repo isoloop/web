@@ -55,6 +55,21 @@ export const fail = (start: number, end: number, message: string): never => {
   throw new QueryFailure({ start, end, message });
 };
 
+/**
+ * The UTF-16 units of the character that starts `text`, 0 for none: the whole
+ * grapheme, or the code point where there's no `Intl.Segmenter` (Firefox before
+ * 125). TypeScript's lib says it's always there, so it's read as optional.
+ */
+function characterLength(text: string): number {
+  const { Segmenter } = Intl as { Segmenter?: typeof Intl.Segmenter };
+  if (Segmenter === undefined) {
+    const code = text.codePointAt(0);
+    return code === undefined ? 0 : code > 0xffff ? 2 : 1;
+  }
+  const [first] = new Segmenter().segment(text);
+  return first?.segment.length ?? 0;
+}
+
 const isSpace = (c: string | undefined): boolean =>
   c === ' ' || c === '\t' || c === '\n' || c === '\r';
 
@@ -110,8 +125,11 @@ export function parseQuery(text: string): QueryNode {
     while (!ends(text[i])) i += 1;
     return text.slice(from, i);
   };
-  /** A zero-width mark at the end of the text, else the character at `i`. */
-  const here = (message: string): never => fail(i, i >= text.length ? i : i + 1, message);
+  /**
+   * A zero-width mark at the end of the text, else the character at `i`: all of
+   * it, as an emoji takes two or more UTF-16 units.
+   */
+  const here = (message: string): never => fail(i, i + characterLength(text.slice(i)), message);
 
   function parseFilter(): FilterNode {
     const start = i;

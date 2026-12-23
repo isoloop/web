@@ -209,6 +209,29 @@ describe('error positions', () => {
     expect(marked('a=x"y"')).toBe('"');
   });
 
+  it('underlines the whole of a character that is more than one UTF-16 unit', () => {
+    // An emoji, one with a skin tone, a flag and a joined family.
+    for (const character of ['😀', '👍🏽', '🇷🇴', '👩‍👩‍👧']) {
+      expect(marked(`a="x"${character}`)).toBe(character);
+      expect(marked(`a="x"${character}z b=1`)).toBe(character);
+    }
+  });
+
+  it('still shows its errors where the browser has no Intl.Segmenter', () => {
+    const { Segmenter } = Intl;
+    Reflect.deleteProperty(Intl, 'Segmenter');
+    try {
+      expect(error('a=')).toMatchObject({ start: 2, end: 2 });
+      expect(error('| fields a,')).toMatchObject({ start: 11, end: 11 });
+      expect(marked('a= b=1')).toBe(' ');
+      // A whole code point, never half of a surrogate pair.
+      expect(marked('a="x"😀')).toBe('😀');
+      expect(marked('a="x"👍🏽')).toBe('👍');
+    } finally {
+      Object.assign(Intl, { Segmenter });
+    }
+  });
+
   it('refuses an empty count by (decision 51)', () => {
     expect(error('| count by')).toMatchObject({ start: 10, end: 10 });
     expect(error('| count by |')).toMatchObject({ message: 'expected a field name' });
