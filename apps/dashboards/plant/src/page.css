@@ -19,7 +19,8 @@ body {
   font-size: 18px;
 }
 /* The header's controls: the kernel switch, then each setting as a small
-   segmented control with a label; the current item is filled. React and
+   segmented control with a label; the current item is filled, at 3:1 or more
+   against what is beside it. React and
    Preact on one page (mixed) is shown in orange. */
 .page .seg {
   display: inline-flex;
@@ -50,7 +51,7 @@ body {
   background: #22262b;
 }
 .page .seg-items > [aria-current] {
-  background: #3a4a63;
+  background: #4b72b0;
   color: #fff;
 }
 /* A fixed width that fits either side's builds, so switching sides doesn't
@@ -70,8 +71,8 @@ body {
   color: #f0a35e;
 }
 .page .seg-items > [data-mixed][aria-current] {
-  background: #4a3524;
-  color: #ffd2a8;
+  background: #a3622a;
+  color: #fff;
 }
 .page .kernel {
   margin-left: auto;

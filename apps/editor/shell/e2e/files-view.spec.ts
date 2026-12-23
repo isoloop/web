@@ -2,7 +2,8 @@
 // editor: Open shows first, the switch shows one view at a time, a file
 // dropped while Generate shows opens and leaves the view as it was, and the
 // line naming the open file shows under both. In the Isoloop build,
-// generating a file doesn't switch the view either.
+// generating a file doesn't switch the view either. "Open a file" works from
+// the keyboard.
 import type { Locator, Page } from '@playwright/test';
 import { dropText, filesRegion, showView } from './drop.ts';
 import { expect, test } from './fixtures.ts';
@@ -31,7 +32,7 @@ for (const { name, path, generates } of PAGES) {
   test(`${name}: shows Open first, and one view at a time`, async ({ page }) => {
     await openPage(page, path);
     const files = filesRegion(page);
-    const pick = files.getByText('Open a file');
+    const pick = files.getByRole('button', { name: 'Open a file' });
     const generateView = generates
       ? files.getByRole('button', { name: 'Generate logs' })
       : files.locator('[data-no-generator]');
@@ -45,7 +46,7 @@ for (const { name, path, generates } of PAGES) {
     await showView(page, 'Generate');
     await expect(viewButton(page, 'Generate')).toHaveAttribute('aria-pressed', 'true');
     // With the pointer still on it, the pressed button shows as selected, not hovered.
-    await expect(viewButton(page, 'Generate')).toHaveCSS('background-color', 'rgb(58, 74, 99)');
+    await expect(viewButton(page, 'Generate')).toHaveCSS('background-color', 'rgb(75, 114, 176)');
     await expect(viewButton(page, 'Open')).toHaveAttribute('aria-pressed', 'false');
     await expect(generateView).toBeVisible();
     await expect(pick).toHaveCount(0);
@@ -73,6 +74,38 @@ for (const { name, path, generates } of PAGES) {
   });
 }
 
+/** Tabs from the switch to "Open a file", presses `key`, and picks a file named `name`. */
+async function pickWithKey(page: Page, key: 'Enter' | 'Space', name: string): Promise<void> {
+  const files = filesRegion(page);
+  await viewButton(page, 'Generate').focus();
+  await page.keyboard.press('Tab');
+  await expect(files.getByRole('button', { name: 'Open a file' })).toBeFocused();
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser', { timeout: 5_000 }),
+    page.keyboard.press(key),
+  ]);
+  await chooser.setFiles({
+    name,
+    mimeType: 'application/x-ndjson',
+    buffer: Buffer.from('{"n":1}\n{"n":2}\n'),
+  });
+  await expect(files.locator('[data-current]')).toContainText(`Open: ${name}`);
+  await expect(files.locator('[data-busy]')).toHaveCount(0);
+}
+
+for (const { name, path } of PAGES) {
+  test(`${name}: Tab reaches "Open a file", and Enter and Space open the file picker`, async ({
+    page,
+  }) => {
+    // Playwright catches file pickers while something listens for them, and a
+    // key press can open one before a listener added beside it takes effect.
+    page.on('filechooser', () => {});
+    await openPage(page, path);
+    await pickWithKey(page, 'Enter', 'enter.ndjson');
+    await pickWithKey(page, 'Space', 'space.ndjson');
+  });
+}
+
 test('generating a file leaves the Generate view showing', async ({ page }) => {
   await openPage(page, './');
   await showView(page, 'Generate');
@@ -92,4 +125,12 @@ test('Tab goes from the switch to the shown view’s controls', async ({ page })
   await page.keyboard.press('Enter');
   await page.keyboard.press('Tab');
   await expect(filesRegion(page).getByLabel('Size')).toBeFocused();
+});
+
+test('the selected segment’s focus ring is white, to show on its fill', async ({ page }) => {
+  await openPage(page, './');
+  await viewButton(page, 'Generate').focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(viewButton(page, 'Open')).toBeFocused();
+  await expect(viewButton(page, 'Open')).toHaveCSS('outline-color', 'rgb(255, 255, 255)');
 });
