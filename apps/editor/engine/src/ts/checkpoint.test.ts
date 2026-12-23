@@ -28,9 +28,10 @@ async function steps(engine: Engine, until?: (step: ParseStep) => boolean): Prom
 }
 
 /** The file's start, a line's end or the file's end, with the lines before it. */
-function expectPosition({ offset, line }: Checkpoint): void {
+function expectPosition({ offset, line, stats }: Checkpoint): void {
   expect(offset === 0 || offset === bytes.length || bytes[offset - 1] === 0x0a).toBe(true);
   expect(line).toBe(linesBefore(offset));
+  expect(stats.records + stats.errors + stats.blank).toBe(line);
 }
 
 describe('the checkpoint', () => {
