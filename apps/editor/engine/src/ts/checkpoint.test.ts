@@ -39,7 +39,12 @@ describe('the checkpoint', () => {
     await engine.open(file);
     const all = await steps(engine);
     expect(all.length).toBeGreaterThan(10);
-    for (const { checkpoint } of all) expectPosition(checkpoint);
+    let last = 0;
+    for (const { checkpoint } of all) {
+      expectPosition(checkpoint);
+      expect(checkpoint.offset).toBeGreaterThanOrEqual(last);
+      last = checkpoint.offset;
+    }
   });
 
   it('is at the file’s start when a slice ends before the first line', async () => {
