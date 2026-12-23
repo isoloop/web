@@ -118,6 +118,15 @@ export const isOpenElsewhere = (e: unknown): boolean =>
   e instanceof DOMException &&
   (e.name === 'NoModificationAllowedError' || e.name === 'InvalidStateError');
 
+/**
+ * What a store's calls fail with once what keeps its output is gone for good,
+ * as when the writer worker died: trying again can't help, and only opening
+ * a file again starts over.
+ */
+export class OutputLostError extends Error {
+  override readonly name = 'OutputLostError';
+}
+
 /** How long {@link openHeld} waits between tries for a file another handle still holds. */
 export const HELD_RETRY_MS = 250;
 /** How many tries {@link openHeld} makes, so about 5 s in all. */
