@@ -37,6 +37,10 @@ for (const { name, path, generates } of PAGES) {
       ? files.getByRole('button', { name: 'Generate logs' })
       : files.locator('[data-no-generator]');
 
+    // The build switch's current item has the selected fill: 3.7:1 against the header.
+    await expect(
+      page.getByRole('navigation', { name: 'Builds' }).locator('[aria-current="page"]'),
+    ).toHaveCSS('background-color', 'rgb(75, 114, 176)');
     await expect(viewButton(page, 'Open')).toHaveAttribute('aria-pressed', 'true');
     await expect(viewButton(page, 'Generate')).toHaveAttribute('aria-pressed', 'false');
     await expect(pick).toBeVisible();
@@ -132,5 +136,7 @@ test('the selected segment’s focus ring is white, to show on its fill', async 
   await viewButton(page, 'Generate').focus();
   await page.keyboard.press('Shift+Tab');
   await expect(viewButton(page, 'Open')).toBeFocused();
+  await expect(viewButton(page, 'Open')).toHaveCSS('outline-style', 'solid');
+  await expect(viewButton(page, 'Open')).toHaveCSS('outline-width', '2px');
   await expect(viewButton(page, 'Open')).toHaveCSS('outline-color', 'rgb(255, 255, 255)');
 });
