@@ -513,11 +513,11 @@ export function describeEngineConformance(
             offset: want?.bytes,
             line: want?.lines,
           });
-          // Decision 26: no slice much past 10 ms. One read of at most 1 MB
-          // or one line may run over, and CI machines are noisy, so the
-          // median is held close and the longest only loosely.
+          // Decision 26: no slice much past the length asked for, 10 ms at most.
+          // One read of at most 1 MB or one line may run over, and CI machines
+          // are noisy, so the median is held to 5 ms over and the longest only loosely.
           expect(run.steps).toBeGreaterThan(1);
-          expect(median(run.durations)).toBeLessThanOrEqual(MAX_SLICE_MS + 5);
+          expect(median(run.durations)).toBeLessThanOrEqual(sliceMs + 5);
           expect(Math.max(...run.durations)).toBeLessThan(250);
         });
 
