@@ -37,15 +37,15 @@ const ShownLine = ({ shown }: { shown: number | undefined }) =>
 export function Summary({ stats, shown }: { stats: Stats | undefined; shown?: number }) {
   if (!stats)
     return (
-      <section class="panel" data-panel="summary">
+      <div class="panel" data-panel="summary">
         <h3>{SUMMARY_TEXT.title}</h3>
         <p>{SUMMARY_TEXT.none}</p>
         <ShownLine shown={shown} />
-      </section>
+      </div>
     );
   const anyOther = MAPS.some((map) => stats.other[map] > 0);
   return (
-    <section
+    <div
       class="panel"
       data-panel="summary"
       data-records={stats.records}
@@ -92,6 +92,6 @@ export function Summary({ stats, shown }: { stats: Stats | undefined; shown?: nu
       })}
       {anyOther && <p class="panel-note">{SUMMARY_TEXT.otherNote}</p>}
       <ShownLine shown={shown} />
-    </section>
+    </div>
   );
 }
