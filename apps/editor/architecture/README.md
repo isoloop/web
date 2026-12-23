@@ -40,5 +40,5 @@ Archify isn't part of this repo's toolchain. To re-render after editing a JSON:
    ```
 
    `<type>` is the JSON's `diagram_type`. If no Chrome is found, set `ARCHIFY_CHROME` to a Chromium executable, for example Playwright's.
-3. Run `node apps/editor/architecture/externalize.mjs`. It moves each page's inline scripts and styles into the shared `viewer-<hash>.js` and `.css` files, so the pages run under `script-src 'self'` and `style-src 'self'`, marks each page `noindex`, and deletes viewer files no page uses any more.
+3. Run `node apps/editor/architecture/externalize.mjs`. It moves each page's executable inline scripts and its `<style>` blocks into the shared `viewer-<hash>.js` and `.css` files, marks each page `noindex`, and deletes viewer files no page uses any more. The pages then run under `script-src 'self'`, but not under `style-src 'self'`: they keep their `style=` attributes, and the viewer's script adds a `<style>` element of its own.
 4. Delete the `*.delivery.json`, `*.finalize*.json` and `*.browser-check.json` files Archify writes next to each page. They aren't committed.
