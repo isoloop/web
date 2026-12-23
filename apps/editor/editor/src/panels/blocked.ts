@@ -1,5 +1,5 @@
-// What the editor says when the engine's parse stopped (decision 78), from
-// the code on `parse.progress`.
+// What the editor says when the engine's parse stopped (decision 78), or when
+// the output is lost after the parse, from the code on `parse.progress`.
 import type { Progress } from 'editor-contracts';
 
 /** What the page says for each code a stopped parse publishes on `parse.progress` (decision 78). */

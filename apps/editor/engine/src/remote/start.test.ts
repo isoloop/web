@@ -1998,6 +1998,24 @@ describe('startEngine with a writer worker, as on the main thread (decision 80)'
       expect(blocked()).toHaveLength(1);
     });
 
+    it.each([
+      ['plain', { filter: [] }, lines],
+      ['aggregate', { aggregate: { n: { fn: 'count' as const } } }, ['{"n":3}']],
+    ])(
+      'says `failed` when a new plan comes first (%s), and the next open runs it',
+      async (_what, plan, rebuilt) => {
+        const { bus, ports, request, open, blocked } = await parsedThrough(fakeDirectory());
+        ports[0].end();
+        await bus.publish(query, { ...plan, planId: 'p2' });
+        // No output page is asked for: the plan's own slice meets the loss.
+        await vi.waitFor(() => expect(blocked()).toHaveLength(1));
+        expect(blocked()[0]).toMatchObject({ id: 'w1', blocked: 'failed' });
+        await open('w2');
+        expect(await request(outputPage)).toMatchObject({ lines: rebuilt });
+        expect(blocked()).toHaveLength(1);
+      },
+    );
+
     it('answers a page the worker had when it died with no event', async () => {
       const dir = fakeDirectory();
       const { ports, request, blocked } = await parsedThrough(dir);
