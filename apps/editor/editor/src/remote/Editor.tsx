@@ -84,7 +84,7 @@ export function Editor({
   useEffect(() => note.update(short, progress?.id, shown), [note, short, progress?.id, shown]);
   const blocked = blockedText(progress);
   return (
-    <section class="editor" data-part="editor" data-where={where} data-read={read}>
+    <div class="editor" data-part="editor" data-where={where} data-read={read}>
       <h2>Editor</h2>
       <p>
         Running {where === 'main' ? 'on the main thread' : 'in an isolate'}. Engine:{' '}
@@ -100,6 +100,6 @@ export function Editor({
         <Summary stats={stats} {...(read && { shown: statsShown })} />
         <ErrorList errors={shown} total={stats?.errors} missed={missed} />
       </div>
-    </section>
+    </div>
   );
 }

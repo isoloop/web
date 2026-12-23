@@ -24,7 +24,7 @@ function widthOf(text: string, cut: boolean | undefined): number {
 }
 
 export type ViewerListProps = {
-  /** `data-viewer` on the section: which list it is. */
+  /** `data-viewer` on the list's element: which list it is. */
   of: 'input' | 'output';
   title: string;
   /** The scrolling element's accessible name. */
@@ -44,7 +44,7 @@ export type ViewerListProps = {
   pages: Pages;
   /** The list's state matches `listKey`, so its pages may be asked for. */
   ready: boolean;
-  /** More `data-*` attributes for the section, for the E2E. */
+  /** More `data-*` attributes for the list's element, for the E2E. */
   data?: Record<`data-${string}`, string | number | undefined>;
   /** Shown under the head, as a status message. */
   notice?: ComponentChildren;
@@ -93,7 +93,7 @@ export function ViewerList(props: ViewerListProps) {
   }
   const { reads } = pages;
   return (
-    <section
+    <div
       class="viewer"
       data-viewer={of}
       data-total={total}
@@ -135,6 +135,6 @@ export function ViewerList(props: ViewerListProps) {
           </div>
         </div>
       </div>
-    </section>
+    </div>
   );
 }
