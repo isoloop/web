@@ -32,7 +32,7 @@ export type ErrorListProps = {
 
 export function ErrorList({ errors, total, missed }: ErrorListProps) {
   return (
-    <section
+    <div
       class="panel"
       data-panel="errors"
       data-shown={errors.length}
@@ -54,6 +54,6 @@ export function ErrorList({ errors, total, missed }: ErrorListProps) {
       {!missed && total !== undefined && total > errors.length && errors.length >= SHOWN_ERRORS && (
         <p class="panel-note">{ERROR_TEXT.first(total)}</p>
       )}
-    </section>
+    </div>
   );
 }
