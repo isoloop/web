@@ -72,3 +72,111 @@ export const heldOf = (page: Page) =>
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by crashOnHeld
     () => Reflect.get(globalThis, 'held') as { asked: number; killed: number },
   );
+
+/** The BroadcastChannel {@link pendingShim} and the page talk on. */
+export const PENDING_CHANNEL = 'editor-e2e-pending-output';
+
+/**
+ * Prepended to the engine remote's entry, test only, as HELD_SHIM is: it
+ * kills the engine while an open of its output file is still in flight
+ * (isoloop/web#462), where HELD_SHIM kills it holding the handle. On the
+ * third open of an output file the shim asks the page first, and on its word
+ * calls `createSyncAccessHandle` in a task that keeps the thread busy from
+ * then on. The browser's answer can't be taken in then, so the open is in
+ * flight for as long as the thread is busy, however fast or slow the machine
+ * is, and the page presses Crash meanwhile.
+ *
+ * What keeps the thread busy:
+ * - `loop`: a loop in the shim;
+ * - `block`: the engine's own Block control, which the page presses. Its
+ *   loop (`busy` in editor-contracts) reads `performance.now()` first, and
+ *   the engine, waiting for the open, reads it nowhere else, so the shim
+ *   starts the open at that call.
+ */
+export const pendingShim = (busy: 'loop' | 'block'): string => `(() => {
+  const proto = globalThis.FileSystemFileHandle && globalThis.FileSystemFileHandle.prototype;
+  if (!proto || !proto.createSyncAccessHandle || globalThis.pendingShim) return;
+  globalThis.pendingShim = true;
+  const create = proto.createSyncAccessHandle;
+  const channel = new BroadcastChannel(${JSON.stringify(PENDING_CHANNEL)});
+  const now = performance.now.bind(performance);
+  // The open that waits for the block, while there is one.
+  let onBlock;
+  performance.now = () => {
+    const start = onBlock;
+    onBlock = undefined;
+    if (start) start();
+    return now();
+  };
+  let opens = 0;
+  proto.createSyncAccessHandle = async function (...args) {
+    if (!/^[^.]+\\.ndjson$/.test(this.name) || (opens += 1) !== 3) return create.apply(this, args);
+    return new Promise((resolve) => {
+      const start = () => {
+        const opening = create.apply(this, args);
+        channel.postMessage('pending');
+        // Never said when the kill finds the open in flight.
+        const settled = () => channel.postMessage('settled');
+        opening.then(settled, settled);
+        resolve(opening);
+      };
+      channel.onmessage = (e) => {
+        if (e.data === 'go') {
+          onBlock = undefined;
+          resolve(create.apply(this, args));
+        } else if (e.data === 'open') {
+          start();
+          // Ended by the kill; the limit is for a kill that never comes.
+          const until = now() + 10_000;
+          while (now() < until);
+        }
+      };
+      if (${busy === 'block'}) onBlock = start;
+      channel.postMessage('ask');
+    });
+  };
+})();
+`;
+
+/**
+ * An init script for {@link pendingShim}: the first time the shim asks, it
+ * has the open started and the thread kept busy, by the shim's loop or by
+ * the engine's Block control, and presses Crash once the open is in flight.
+ * After that the engine goes on.
+ */
+export function crashOnPending({
+  channel,
+  busy,
+}: {
+  channel: string;
+  busy: 'loop' | 'block';
+}): void {
+  const pending = { asked: 0, killed: 0, settled: 0 };
+  Reflect.set(globalThis, 'pending', pending);
+  const talk = new BroadcastChannel(channel);
+  const press = (name: 'block' | 'crash'): void => {
+    const button = document.querySelector(`[data-controls="engine"] button[name="${name}"]`);
+    if (button instanceof HTMLButtonElement && !button.disabled) button.click();
+    else setTimeout(() => press(name), 20);
+  };
+  talk.addEventListener('message', (e: MessageEvent) => {
+    if (e.data === 'ask') {
+      pending.asked += 1;
+      if (pending.killed > 0) talk.postMessage('go');
+      else if (busy === 'loop') talk.postMessage('open');
+      else press('block');
+    }
+    if (e.data === 'settled') pending.settled += 1;
+    if (e.data === 'pending') {
+      pending.killed += 1;
+      press('crash');
+    }
+  });
+}
+
+/** What {@link crashOnPending} counted; `settled` counts opens that ended before the kill. */
+export const pendingOf = (page: Page) =>
+  page.evaluate(
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- set by crashOnPending
+    () => Reflect.get(globalThis, 'pending') as { asked: number; killed: number; settled: number },
+  );
