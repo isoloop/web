@@ -208,7 +208,11 @@ test('resumes after a crash with an open of its output file in flight', async ({
   await expect(page.getByRole('status').locator('[data-restarts]')).toHaveText(
     'Engine restarts: 1',
   );
-  // One kill, before the open settled, and the restarted engine went on past the same open.
+  // It resumed from its checkpoint, not from the file's start.
+  expect(await parsedAgain(page)).toBeGreaterThan(0);
+  // One kill, before the open settled. The restarted engine's third call was
+  // let through: in Chromium that's a retry of its first open, refused until
+  // the browser lets go of the file.
   expect(await pendingOf(page)).toEqual({ asked: 2, killed: 1, settled: 0 });
 });
 

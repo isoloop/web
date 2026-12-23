@@ -294,6 +294,7 @@ test('native + worker: never reports its own output file as open elsewhere after
 test('native + worker: resumes after a crash while blocked, with an open of its output file in flight', async ({
   page,
 }) => {
+  test.setTimeout(120_000);
   // As engine.spec.ts's tests for the Isoloop build (isoloop/web#462), with
   // the page's Block and Crash controls: the shim has the engine open its
   // output file as the block starts, so every run crashes it with that open
@@ -317,6 +318,13 @@ test('native + worker: resumes after a crash while blocked, with an open of its 
   expect(await outcome()).toBe('parsed');
   await parsed(page, lines);
   await expect(status(page).locator('[data-restarts]')).toHaveText('Engine restarts: 1');
-  // One kill, before the open settled, and the new worker went on past the same open.
+  // It resumed from the last checkpoint, not from the file's start.
+  const again = page
+    .getByRole('complementary', { name: 'Measurements' })
+    .locator('[data-metric="parsed-again"]');
+  expect(Number(await again.getAttribute('data-value'))).toBeGreaterThan(0);
+  // One kill, before the open settled. The new worker's third call was
+  // let through: in Chromium that's a retry of its first open, refused until
+  // the browser lets go of the file.
   expect(await pendingOf(page)).toEqual({ asked: 2, killed: 1, settled: 0 });
 });

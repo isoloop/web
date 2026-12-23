@@ -1,7 +1,9 @@
 // The engine killed while it holds a sync access handle on its output file
 // (isoloop/web#424, item 5), in the Isoloop build (engine.spec.ts) and in
 // native + worker (crash.spec.ts): a shim in the engine remote's entry holds
-// the handle, and the page presses the engine's Crash control meanwhile.
+// the handle, and the page presses the engine's Crash control meanwhile. A
+// second shim, `pendingShim`, has it killed earlier: while the browser hasn't
+// answered the call that opens the file (isoloop/web#462).
 import type { Page } from '@playwright/test';
 
 /** The BroadcastChannel the held-handle shim and the page talk on. */
