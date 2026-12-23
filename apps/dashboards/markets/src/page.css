@@ -20,8 +20,8 @@ body {
 }
 /* The header's controls: the kernel switch, then each setting as a small
    segmented control with a label; the current item is filled, at 3:1 or more
-   against what is beside it. React and
-   Preact on one page (mixed) is shown in orange. */
+   against the header. React and Preact on one page (mixed) is shown in
+   orange. */
 .page .seg {
   display: inline-flex;
   align-items: center;
