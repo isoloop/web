@@ -34,7 +34,7 @@ describeEngineConformance('my engine', createMyEngine, {
 });
 ```
 
-It checks a hand-written file with every expected result written out ([`small.ts`](src/contract/fixtures/small.ts)), edge cases (an empty file, no final newline, a character split across a 1 MB read, pages over the size cap, bad arguments, the stats cap), and three generated files, 1 MB, 10 MB and a 1 MB "wide" one whose stats maps pass the cap before the crash: stats, errors, the input, thirteen plans' output, a plan set before the file and one changed mid-parse, page reads during the parse, slices near the length asked for (10 ms at most), a restart from a checkpoint, and two crashes in a row. `withMemoryCap` gives it an engine with a small memory cap, to check output and groups past it.
+It checks a hand-written file with every expected result written out ([`small.ts`](src/contract/fixtures/small.ts)), edge cases (an empty file, no final newline, a character split across a 1 MB read, pages over the size cap, bad arguments, the stats cap), and three generated files, 1 MB, 10 MB and a 1 MB "wide" one whose stats maps pass the cap before the crash: stats, errors, the input, thirteen plans' output, a plan set before the file and one changed mid-parse, page reads during the parse, slices near the length asked for (10 ms by default, and at most), a restart from a checkpoint, and two crashes in a row. `withMemoryCap` gives it an engine with a small memory cap, to check output and groups past it.
 
 ## The fixtures
 
