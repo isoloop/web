@@ -60,12 +60,13 @@ interface Run {
 async function runToDone(
   engine: Engine,
   between?: (step: ParseStep, index: number) => Promise<void> | void,
+  options?: { sliceMs?: number },
 ): Promise<Run> {
   const errors: ParseError[] = [];
   const durations: number[] = [];
   for (let steps = 1; steps < 1_000_000; steps += 1) {
     const started = performance.now();
-    const step = await engine.parse();
+    const step = await engine.parse(options);
     durations.push(performance.now() - started);
     errors.push(...step.errors);
     await between?.(step, steps);
@@ -487,10 +488,18 @@ export function describeEngineConformance(
           const engine = create();
           await engine.open(file());
           let lastLines = 0;
-          const run = await runToDone(engine, (step) => {
-            expect(step.progress.lines).toBeGreaterThanOrEqual(lastLines);
-            lastLines = step.progress.lines;
-          });
+          // A 1 MB file takes only a few slices of the default length, too
+          // few for a median: one stall on the runner could move it. So it
+          // is parsed in 1 ms slices, the shortest the contract allows.
+          const sliceMs = fixture.bytes <= 1_000_000 ? 1 : MAX_SLICE_MS;
+          const run = await runToDone(
+            engine,
+            (step) => {
+              expect(step.progress.lines).toBeGreaterThanOrEqual(lastLines);
+              lastLines = step.progress.lines;
+            },
+            { sliceMs },
+          );
           expect(run.last.stats).toEqual(want?.stats);
           expectWithinCap(run.last.stats);
           expect(run.errors).toEqual(want?.errors);
