@@ -110,8 +110,14 @@ export function parseQuery(text: string): QueryNode {
     while (!ends(text[i])) i += 1;
     return text.slice(from, i);
   };
-  /** A zero-width mark at the end of the text, else the character at `i`. */
-  const here = (message: string): never => fail(i, i >= text.length ? i : i + 1, message);
+  /**
+   * A zero-width mark at the end of the text, else the character at `i`: all of
+   * it, as an emoji takes two or more UTF-16 units.
+   */
+  const here = (message: string): never => {
+    const [character] = new Intl.Segmenter().segment(text.slice(i));
+    return fail(i, i + (character?.segment.length ?? 0), message);
+  };
 
   function parseFilter(): FilterNode {
     const start = i;
