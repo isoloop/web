@@ -23,8 +23,9 @@ const isLoaderData = (v: unknown): v is LoaderData =>
 
 const pageLoader: MfLoader = {
   load(rest, data) {
-    // src/kernel.ts sends it, in the same build.
-    if (!isLoaderData(data)) throw new TypeError('mf loader: no page id in its data');
+    // src/kernel.ts sends the page's id around the scheme's data, in the same build.
+    // Without one the messages go to the console only, and the loader checks the data itself.
+    if (!isLoaderData(data)) return loader.load(rest, data);
     channel ??= new BroadcastChannel(mfChannel(data.page));
     return loader.load(rest, data.mf);
   },
