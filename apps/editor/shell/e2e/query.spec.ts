@@ -133,4 +133,43 @@ for (const editor of ['isolate', 'main'] as const) {
       expect(after.output).toBeCloseTo(before.output, 0);
     }
   });
+
+  test(`editor=${editor}: a marked space stays in the error where its line wraps`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 800, height: 720 });
+    await ready(page, editor);
+    const error = box(page).locator('.query-error');
+    // The missing value's mark is the space after `=`: its drawn width, how far it
+    // reaches past the error's right edge, and the line it is on.
+    const markedSpace = async (name: string) => {
+      const text = `${name}= y`;
+      await field(page).fill(text);
+      await expect(error.locator('.query-text')).toHaveText(text);
+      return error.evaluate((el) => {
+        const rects = [...el.querySelector('.query-mark')!.getClientRects()];
+        const { right, top } = el.getBoundingClientRect();
+        return {
+          width: rects.reduce((sum, r) => sum + r.width, 0),
+          past: Math.max(...rects.map((r) => r.right - right)),
+          line: Math.round((rects.at(-1)!.top - top) / 20),
+        };
+      });
+    };
+    const { width } = await markedSpace('x');
+    expect(width).toBeGreaterThan(4);
+    // Longer and longer names, past the one that fills the first line: where that
+    // happens depends on the engine and its fonts.
+    const lines = new Set<number>();
+    for (let length = 60; length <= 120; length += 1) {
+      // oxlint-disable-next-line no-await-in-loop
+      const mark = await markedSpace('x'.repeat(length));
+      expect(mark.width, `${length} characters`).toBeCloseTo(width, 0);
+      expect(mark.past, `${length} characters`).toBeLessThanOrEqual(0.5);
+      lines.add(mark.line);
+    }
+    // The sweep did cross the wrap.
+    expect(lines.size).toBeGreaterThan(1);
+  });
 }

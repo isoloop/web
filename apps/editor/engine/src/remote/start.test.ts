@@ -1806,14 +1806,42 @@ describe('file.keep (decision 84)', () => {
   });
 });
 
-describe('startEngine with a writer worker, as on the main thread (decision 80)', () => {
-  const small = {
-    id: 'w1',
-    name: 'small.ndjson',
-    size: 24,
-    file: new Blob(['{"a":1}\n{"a":2}\n{"a":3}\n']),
-  };
+const small = {
+  id: 'w1',
+  name: 'small.ndjson',
+  size: 24,
+  file: new Blob(['{"a":1}\n{"a":2}\n{"a":3}\n']),
+};
 
+/** Opens `small` through the first of two writers and waits for the whole parse. */
+async function parsedThrough(dir: FakeDirectory | undefined) {
+  const ports = [fakeWriterPort(dir), fakeWriterPort(dir)] as const;
+  let started = 0;
+  const memory = memoryBus();
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  stops.push(() => error.mockRestore());
+  stops.push(
+    startEngine(memory.bus, {
+      writer: () => {
+        const port = ports[started] ?? expect.fail('a third writer');
+        started += 1;
+        return port;
+      },
+    }).stop,
+  );
+  /** Opens it as `id`, and waits until it's parsed. */
+  const open = async (id: string): Promise<void> => {
+    await memory.bus.publish(fileOpened, { ...small, id });
+    await vi.waitFor(() =>
+      expect(memory.values(parseCheckpoint).at(-1)).toMatchObject({ id, offset: 24 }),
+    );
+  };
+  await open('w1');
+  const blocked = () => memory.values(parseProgress).filter((p) => p.blocked !== undefined);
+  return { ...memory, ports, open, blocked };
+}
+
+describe('startEngine with a writer worker, as on the main thread (decision 80)', () => {
   it('writes its output through the worker and pages it back from there', async () => {
     const dir = fakeDirectory();
     const port = fakeWriterPort(dir);
@@ -1944,6 +1972,87 @@ describe('startEngine with a writer worker, as on the main thread (decision 80)'
     await vi.waitFor(() => expect(values(parseCheckpoint).at(-1)?.offset).toBe(24));
     expect([...dir.files.keys()]).toEqual(['w1.ndjson']);
     error.mockRestore();
+  });
+
+  describe('when the worker dies after the parse (isoloop/web#450)', () => {
+    const outputPage = { of: 'output', from: 0, count: 3 } as const;
+    const inputPage = { of: 'input', from: 0, count: 3 } as const;
+    const lines = ['{"a":1}', '{"a":2}', '{"a":3}'];
+
+    it.each([
+      ['with an error', (port: ReturnType<typeof fakeWriterPort>) => port.fail('out of memory')],
+      ['with no event', (port: ReturnType<typeof fakeWriterPort>) => port.end()],
+    ])('says `failed` once an output page is asked for, %s', async (_how, die) => {
+      const { ports, request, open, blocked } = await parsedThrough(fakeDirectory());
+      die(ports[0]);
+      expect(await request(outputPage)).toMatchObject({ lines: [], total: 0 });
+      await vi.waitFor(() => expect(blocked()).toHaveLength(1));
+      expect(blocked()[0]).toMatchObject({ id: 'w1', bytes: 24, lines: 3, blocked: 'failed' });
+      // Asked again it says no more, and the input still pages.
+      await request(outputPage);
+      expect(await request(inputPage)).toMatchObject({ lines });
+      expect(blocked()).toHaveLength(1);
+      // Opening the file again starts over, through a new writer.
+      await open('w2');
+      expect(await request(outputPage)).toMatchObject({ lines, total: 3 });
+      expect(blocked()).toHaveLength(1);
+    });
+
+    it.each([
+      ['plain', { filter: [] }, lines],
+      ['aggregate', { aggregate: { n: { fn: 'count' as const } } }, ['{"n":3}']],
+    ])(
+      'says `failed` when a new plan comes first (%s), and the next open runs it',
+      async (_what, plan, rebuilt) => {
+        const { bus, ports, request, open, blocked } = await parsedThrough(fakeDirectory());
+        ports[0].end();
+        await bus.publish(query, { ...plan, planId: 'p2' });
+        // No output page is asked for: the plan's own slice meets the loss.
+        await vi.waitFor(() => expect(blocked()).toHaveLength(1));
+        expect(blocked()[0]).toMatchObject({ id: 'w1', blocked: 'failed' });
+        await open('w2');
+        expect(await request(outputPage)).toMatchObject({ lines: rebuilt });
+        expect(blocked()).toHaveLength(1);
+      },
+    );
+
+    it('answers a page the worker had when it died with no event', async () => {
+      const dir = fakeDirectory();
+      const { ports, request, blocked } = await parsedThrough(dir);
+      const page = request(outputPage);
+      await Promise.resolve();
+      ports[0].end();
+      expect(await page).toMatchObject({ lines: [], total: 0 });
+      await vi.waitFor(() => expect(blocked()).toHaveLength(1));
+    });
+
+    it('stops nothing when a page fails and the worker lives, as under another tab’s hold', async () => {
+      const dir = fakeDirectory();
+      const { request, blocked } = await parsedThrough(dir);
+      dir.refuse = () => new DOMException('taken', 'NoModificationAllowedError');
+      expect(await request(outputPage)).toMatchObject({ lines: [], total: 0 });
+      dir.refuse = undefined;
+      expect(await request(outputPage)).toMatchObject({ lines, total: 3 });
+      expect(blocked()).toEqual([]);
+    });
+
+    it('says nothing under an aggregate, whose groups the engine keeps', async () => {
+      const { bus, ports, request, values, blocked } = await parsedThrough(fakeDirectory());
+      await bus.publish(query, { aggregate: { n: { fn: 'count' } }, planId: 'p1' });
+      await vi.waitFor(() =>
+        expect(values(parseProgress).at(-1)).toMatchObject({ planId: 'p1', outputBytes: 24 }),
+      );
+      ports[0].end();
+      expect(await request(outputPage)).toMatchObject({ lines: ['{"n":3}'], total: 1 });
+      expect(blocked()).toEqual([]);
+    });
+
+    it('says nothing while the output is in memory, which outlives the worker', async () => {
+      const { ports, request, blocked } = await parsedThrough(undefined);
+      ports[0].end();
+      expect(await request(outputPage)).toMatchObject({ lines, total: 3 });
+      expect(blocked()).toEqual([]);
+    });
   });
 
   it('keeps the output in memory where the worker has no OPFS (decision 28)', async () => {

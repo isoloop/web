@@ -60,12 +60,13 @@ interface Run {
 async function runToDone(
   engine: Engine,
   between?: (step: ParseStep, index: number) => Promise<void> | void,
+  options?: { sliceMs?: number },
 ): Promise<Run> {
   const errors: ParseError[] = [];
   const durations: number[] = [];
   for (let steps = 1; steps < 1_000_000; steps += 1) {
     const started = performance.now();
-    const step = await engine.parse();
+    const step = await engine.parse(options);
     durations.push(performance.now() - started);
     errors.push(...step.errors);
     await between?.(step, steps);
@@ -487,10 +488,20 @@ export function describeEngineConformance(
           const engine = create();
           await engine.open(file());
           let lastLines = 0;
-          const run = await runToDone(engine, (step) => {
-            expect(step.progress.lines).toBeGreaterThanOrEqual(lastLines);
-            lastLines = step.progress.lines;
-          });
+          // A 1 MB file takes only a few slices of the default length, too
+          // few for a median: one stall on the runner could move it. So it
+          // is parsed in 1 ms slices, the shortest the contract allows. The
+          // 10 MB file is parsed with no options, as the app calls `parse`,
+          // so the default length is timed too.
+          const asked = fixture.bytes <= 1_000_000 ? { sliceMs: 1 } : undefined;
+          const run = await runToDone(
+            engine,
+            (step) => {
+              expect(step.progress.lines).toBeGreaterThanOrEqual(lastLines);
+              lastLines = step.progress.lines;
+            },
+            asked,
+          );
           expect(run.last.stats).toEqual(want?.stats);
           expectWithinCap(run.last.stats);
           expect(run.errors).toEqual(want?.errors);
@@ -504,13 +515,29 @@ export function describeEngineConformance(
             offset: want?.bytes,
             line: want?.lines,
           });
-          // Decision 26: no slice much past 10 ms. One read of at most 1 MB
-          // or one line may run over, and CI machines are noisy, so the
-          // median is held close and the longest only loosely.
+          // Decision 26: no slice much past the length asked for, 10 ms at most.
+          // One read of at most 1 MB or one line may run over, and CI machines
+          // are noisy, so the median is held to 5 ms over and the longest only loosely.
           expect(run.steps).toBeGreaterThan(1);
-          expect(median(run.durations)).toBeLessThanOrEqual(MAX_SLICE_MS + 5);
+          expect(median(run.durations)).toBeLessThanOrEqual((asked?.sliceMs ?? MAX_SLICE_MS) + 5);
           expect(Math.max(...run.durations)).toBeLessThan(250);
         });
+
+        if (fixture.wide) {
+          // The 1 ms run above passes an engine whose slices run over in
+          // proportion to their length. One parse gives too few default
+          // slices for a median, so five are pooled.
+          it('keeps to the default slice on its many keys', async () => {
+            const durations: number[] = [];
+            for (let parse = 0; parse < 5; parse += 1) {
+              const engine = create();
+              await engine.open(file());
+              durations.push(...(await runToDone(engine)).durations);
+              await engine.close();
+            }
+            expect(median(durations)).toBeLessThanOrEqual(MAX_SLICE_MS + 5);
+          });
+        }
 
         it('reports the input bytes its output is made from, again from the start for a new plan', async () => {
           // For each line: where it ends in the file, and how many lines up

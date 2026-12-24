@@ -26,7 +26,8 @@ export const QUERY_CSS = `
 }
 .query input[aria-invalid='true'] { outline: 1px solid var(--ui-bad, #b00020); }
 .query-error { margin-block: var(--ui-space-1, 4px) 0; line-height: 20px; font-size: var(--ui-text-s, 0.875rem); overflow-wrap: anywhere; }
-.query-text { white-space: pre-wrap; }
+/* break-spaces: a space at a wrap takes its own room, so a marked one doesn't hang past the line. */
+.query-text { white-space: break-spaces; }
 .query-mark { text-decoration: underline wavy var(--ui-bad, #b00020); }
 .query-mark[data-at-end] { display: inline-block; border-bottom: 2px solid var(--ui-bad, #b00020); text-decoration: none; }
 `;

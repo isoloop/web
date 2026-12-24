@@ -104,7 +104,7 @@ body {
   background: #22262b;
 }
 .editor-app .seg-items > [aria-current] {
-  background: #3a4a63;
+  background: #4b72b0;
   color: #fff;
 }
 .editor-app .seg-items > :focus-visible {
@@ -221,8 +221,7 @@ body {
 .open-files input:not([type='file']) {
   border-color: #6b7076;
 }
-.editor-app .ui-button:hover:enabled,
-.editor-app label.ui-button:hover {
+.editor-app .ui-button:hover:enabled {
   background: #3a3f45;
 }
 .editor-app .ui-button:disabled {
@@ -290,6 +289,10 @@ body {
   }
 }
 .editor-app .seg-items > [aria-pressed='true'] {
-  background: #3a4a63;
+  background: #4b72b0;
   color: #fff;
+}
+.editor-app .seg-items > [aria-pressed='true']:focus-visible {
+  /* The blue ring measures 2.3:1 on the selected fill. */
+  outline-color: #fff;
 }
