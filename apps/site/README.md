@@ -3,7 +3,7 @@
 isoloop.dev's own pages ([ADR 0002](../../docs/adr/0002-site-build.md)): the landing page, the features, how it works, the examples hub, the benchmarks, the changelog, and the docs (`/docs/` and `/docs/<slug>/`, one page per library guide). The examples themselves are built on their own and put next to these pages by [`scripts/assemble-site.sh`](../../scripts/assemble-site.sh).
 
 - **Pages are Preact components**, rendered to static HTML at build time through `ui/render` ([ADR 0003](../../docs/adr/0003-design-system.md)). No framework code reaches the browser; the only script on a page is ui's theme script, plus a page's own enhancement modules (the live demos, the rail, the docs' Copy button and contents).
-- **Every page carries** `<meta http-equiv="Content-Security-Policy" content="default-src 'self'">`, and every request is same-origin. The meta is left out in dev, where Vite injects inline styles.
+- **Every page carries** `<meta http-equiv="Content-Security-Policy" content="default-src 'self'">`, and every request is same-origin. The diagram pages also allow `blob:` images, which the viewer's export needs (`DIAGRAM_CSP` in `build/diagrams.ts`). The meta is left out in dev, where Vite injects inline styles.
 
 | Path | What it is |
 | --- | --- |
@@ -70,7 +70,7 @@ The pin must be a published version (ADR 0006): the commit a `chore: version` PR
 
 An app's own diagrams can go through the same rewrite (ADR 0002, as amended): `build/diagrams.ts` describes each set, and the `diagrams` option in `vite.config.ts` lists the sets the site emits. The large-file editor's set is described there and not emitted yet.
 
-Archify's pages need three rewrites to run under `default-src 'self'` (`build/diagrams.ts`):
+Archify's pages need three rewrites to run under the diagram pages' policy (`build/diagrams.ts`):
 - **Style attributes** (`style="--step:N"`, one `fill`) become classes, with the declarations in a generated `dg-inline-<hash>.css`.
 - **`data:` URLs** in the viewer's CSS (fonts, icons) become files next to the pages.
 - **The viewer's `<style>` element** for its flow keyframes becomes a constructable stylesheet.

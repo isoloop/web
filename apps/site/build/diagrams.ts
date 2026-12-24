@@ -1,8 +1,7 @@
 // The diagrams the site publishes: the library's on "how it works" (ADR 0002,
 // decision 6), the pinned Archify pages, copied to /how-it-works/diagrams/ and
-// rewritten so they run under the site's policy, `default-src 'self'`
-// (decision 8), with the theme script from packages/ui (decision 8, ADR 0003
-// decision 4). An app's own diagrams can go through the same build (ADR 0002's
+// rewritten so they run under DIAGRAM_CSP (decision 8, as amended), with the
+// theme script from packages/ui (decision 8, ADR 0003 decision 4). An app's own diagrams can go through the same build (ADR 0002's
 // amendment of 2026-12-24), each as a DiagramSet; the plugin's `diagrams`
 // option lists the ones the site emits.
 //
@@ -42,6 +41,13 @@ export interface Diagram {
   /** Width over height of the drawing (its SVG's viewBox), when the page has one. */
   ratio?: number;
 }
+
+/**
+ * The diagram pages' policy (ADR 0002, decision 8, as amended 2026-12-24): the
+ * site's own, plus `blob:` images. The viewer draws an exported picture from one
+ * it creates in the page; loading it sends no request.
+ */
+export const DIAGRAM_CSP = "default-src 'self'; img-src 'self' blob:";
 
 /** Rendered Archify pages in one folder, and where the site serves them. */
 export interface DiagramSet {

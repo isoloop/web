@@ -1,7 +1,7 @@
 /** @jsxImportSource preact */
 import { describe, expect, it } from 'vitest';
 import { fileURLToPath } from 'node:url';
-import { DIAGRAM_ORDER } from './diagrams.ts';
+import { DIAGRAM_CSP, DIAGRAM_ORDER, editorDiagrams } from './diagrams.ts';
 import { loadAlternatives } from './alternatives.ts';
 import { loadBenchmarks } from './benchmarks.ts';
 import { loadFeatures } from './features.ts';
@@ -373,6 +373,39 @@ describe('the pages', () => {
     for (const p of Object.values(PAGES)) {
       expect(renderDocument(p, data, {}).toLowerCase()).not.toMatch(/faster than native/);
     }
+  });
+});
+
+/** The policies a page's meta tags carry. */
+const policies = (html: string): string[] =>
+  [...html.matchAll(/<meta http-equiv="Content-Security-Policy" content="([^"]*)"\/?>/g)].map(
+    ([, policy]) => policy ?? '',
+  );
+
+describe('the policies', () => {
+  it('give the diagram pages blob: images, for the viewer’s export', () => {
+    const dir = fileURLToPath(new URL('../../editor/architecture', import.meta.url));
+    const none = { ...data, examples: [] };
+    const set = editorDiagrams(dir);
+    const p = site({ pages: {}, data: none, diagrams: [set], pagesModule: '' });
+    const emitted: { fileName: string; source: string | Uint8Array }[] = [];
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the plugin's own hook, called as Vite would
+    (p.generateBundle as (this: unknown) => void).call({
+      emitFile: (f: (typeof emitted)[number]) => emitted.push(f),
+    });
+    const pages = emitted.filter((f) => f.fileName.endsWith('.html'));
+    expect(pages.map((f) => f.fileName).toSorted()).toEqual(
+      set.names.map((name) => `${set.path}${name}.html`).toSorted(),
+    );
+    for (const f of pages) expect(policies(String(f.source)), f.fileName).toEqual([DIAGRAM_CSP]);
+    expect(DIAGRAM_CSP).toBe("default-src 'self'; img-src 'self' blob:");
+  });
+
+  it('keep every other page on default-src self', () => {
+    for (const [name, page] of Object.entries(PAGES))
+      expect(policies(renderDocument(page, data, { csp: CSP })), name).toEqual([
+        "default-src 'self'",
+      ]);
   });
 });
 

@@ -10,6 +10,7 @@ import {
   extractDataUrls,
   inlineLeftovers,
   patchViewerScript,
+  DIAGRAM_CSP,
   DIAGRAM_ORDER,
   readDiagrams,
   viewBoxRatio,
@@ -175,7 +176,7 @@ describe('viewBoxRatio', () => {
 
 describe('the editor’s diagrams', () => {
   const dir = fileURLToPath(new URL('../../editor/architecture', import.meta.url));
-  const opts = { csp: "default-src 'self'", themeSrc: '/assets/ui-theme-1.js' };
+  const opts = { csp: DIAGRAM_CSP, themeSrc: '/assets/ui-theme-1.js' };
   const build = (from: string): Map<string, string> =>
     new Map(
       buildDiagramFiles(editorDiagrams(from), opts).map((f) => [
@@ -208,7 +209,7 @@ describe('the editor’s diagrams', () => {
     for (const name of PAGES) {
       const html = files.get(`examples/editor/architecture/${name}.html`) ?? '';
       expect(html, name).toMatch(
-        /<head>\s*<meta http-equiv="Content-Security-Policy" content="default-src 'self'">/,
+        /<head>\s*<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob:">/,
       );
       expect(html.match(/<meta\b[^>]*\bname="robots"[^>]*>/g), name).toEqual([
         '<meta name="robots" content="noindex, indexifembedded">',
