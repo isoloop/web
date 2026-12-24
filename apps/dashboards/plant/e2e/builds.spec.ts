@@ -30,6 +30,11 @@ for (const build of inScope(BUILDS)) {
     await expect(
       page.getByRole('navigation', { name: 'Vibration rate' }).locator('[aria-current]'),
     ).toHaveText('2 kHz');
+    // The selected segment's fill: 3.7:1 against the header.
+    await expect(kernel.locator('[aria-current="page"]')).toHaveCSS(
+      'background-color',
+      'rgb(75, 114, 176)',
+    );
     // Placement is an Isoloop setting: on the native builds it stays in place, disabled.
     const placements = page.getByRole('navigation', { name: 'Placement' });
     await expect(placements.getByRole('link')).toHaveCount(build === 'isoloop' ? 5 : 0);
