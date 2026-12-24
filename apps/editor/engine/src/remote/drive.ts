@@ -16,6 +16,8 @@
 // - a parse that stops on an error says why and stays stopped until the next
 //   file (decision 78): a plan that comes meanwhile, or while the slice that
 //   fails still runs, waits for it;
+// - output pages have no lines until a slice has gone through for the file
+//   under its plan, so a stop before that never leaves a count of 0 to show;
 // - the crash control, where nothing supervises the engine, is such an error
 //   (decision 93), and `block` busy-loops the thread the engine runs on
 //   (decision 12).
@@ -195,6 +197,14 @@ export function driveEngine(options: DriverOptions): Driver {
    */
   let halted = false;
   /**
+   * A slice of the open file has gone through under the plan the engine
+   * runs, so its output is one that was made. Before that a count with no
+   * `groupBy` already has its one line, of 0, and a parse that stops there,
+   * as on a lost writer, would leave it for the page (isoloop/web#503). Only
+   * set in the queue, with the call it's about.
+   */
+  let made = false;
+  /**
    * The newest plan that came while the parse was stopped. It isn't applied
    * then, since applying it empties the output and no parse would rebuild
    * it, so pages would show an empty or wrong result. The next open applies
@@ -316,11 +326,12 @@ export function driveEngine(options: DriverOptions): Driver {
         again = false;
         const step = await run(
           haltingOn(mine, async (): Promise<Stamped> => {
-            const made = await engine.parse();
+            const parsed = await engine.parse();
             // The output's line count, read in the same call as the step, so
             // the pair matches: a page past the end carries the total alone.
             const { total } = await engine.page({ of: 'output', from: PAST_END, count: 1 });
-            return { ...made, outputLines: total, planId };
+            made = true;
+            return { ...parsed, outputLines: total, planId };
           }),
         );
         // A crash queued behind this slice may have run already: its code is
@@ -381,6 +392,7 @@ export function driveEngine(options: DriverOptions): Driver {
         }
         heldPlan = undefined;
         engine.query(plan);
+        made = false;
         // The plan's id is taken only once the engine runs it (decision 88).
         planId = id;
       })
@@ -427,6 +439,7 @@ export function driveEngine(options: DriverOptions): Driver {
         // Another open or a stop may have come while the file was read.
         if (mine !== generation || stopped) return;
         openSize = blob.size;
+        made = false;
         shown = withId(shown);
         await engine.open({ id: file.id, name: file.name, blob }, from);
       })
@@ -455,6 +468,8 @@ export function driveEngine(options: DriverOptions): Driver {
       if (!ready) return Promise.resolve(emptyPage(request));
       const mine = generation;
       return run(async () => {
+        // The engine isn't asked: until the plan's first slice it has no output to give.
+        if (request.of === 'output' && !made) return emptyPage(request);
         try {
           return await engine.page(request);
         } catch (e) {
