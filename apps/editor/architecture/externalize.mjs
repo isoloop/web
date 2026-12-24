@@ -1,9 +1,12 @@
 // Moves the inline <script> and <style> blocks of each rendered diagram into
-// shared files next to it, so the pages run under `script-src 'self'` and
-// `style-src 'self'`, as the site's pages do, and the four pages share one
-// copy of the viewer. JSON data blocks (`type="application/json"`) stay
-// inline: a CSP doesn't apply to them. Archify renders the same viewer code
-// and styles into every page, so the files are named by content hash.
+// shared files next to it, so no executable script is inline and the four
+// pages share one copy of the viewer. JSON data blocks
+// (`type="application/json"`) stay inline: a CSP doesn't apply to them. The
+// pages still carry `style="…"` attributes, and the viewer adds a <style>
+// element, so as committed they don't run under `style-src 'self'`. The
+// site's diagram build (apps/site/build/diagrams.ts) rewrites those when it
+// publishes the pages. Archify renders the same viewer code and styles into
+// every page, so the files are named by content hash.
 //
 // A <style> inside an <svg> (archify puts one in its architecture diagrams)
 // can't become a <link> in place: in SVG, <link> isn't a void element, so the

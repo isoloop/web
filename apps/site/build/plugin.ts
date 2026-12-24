@@ -6,7 +6,8 @@
 //   whole document (head tags, header and footer markers for ui/vite, the page)
 //   before Vite processes it, so CSS bundling and hashing work as usual.
 // - The hub's screenshots: copied to /examples/img/ (build/examples.ts).
-// - The diagrams: the pinned library pages, rewritten for the policy, under
+// - The diagrams: each set in the `diagrams` option, rewritten for the policy,
+//   under its own path. The library's pinned pages are at
 //   /how-it-works/diagrams/ (build/diagrams.ts).
 // - The docs: one page per pinned guide at /docs/<slug>/ (build/docs/pages.ts).
 //   They have no index.html stubs on disk: `docInputs` names one per guide,
@@ -19,7 +20,7 @@ import { Head, type HeadProps } from 'ui/components';
 import { render } from 'ui/render';
 import { uiAssets } from 'ui/vite';
 import type { Plugin, ViteDevServer } from 'vite';
-import { buildDiagramFiles, DIAGRAMS_PATH, type EmittedFile } from './diagrams.ts';
+import { buildDiagramFiles, type DiagramSet, type EmittedFile } from './diagrams.ts';
 import { imagesOf } from './examples.ts';
 import type { Page, SiteData } from '../src/pages/index.ts';
 import { isPreview } from 'ui/preview';
@@ -113,8 +114,8 @@ function pagesOf(mod: Record<string, unknown>): Record<string, Page> {
 export interface SiteOptions {
   pages: Record<string, Page>;
   data: SiteData;
-  /** The pinned diagrams' folder (build/library.ts). */
-  diagramsDir: string;
+  /** The diagrams to emit (build/diagrams.ts). */
+  diagrams: readonly DiagramSet[];
   /** In dev: the module that exports PAGES, loaded fresh on each request. */
   pagesModule: string;
   /** The docs pages (build/docs/pages.ts), in manifest order. */
@@ -123,10 +124,12 @@ export interface SiteOptions {
   llms?: readonly LlmsFile[];
 }
 
-function diagramFiles(dir: string): EmittedFile[] {
+function diagramFiles(sets: readonly DiagramSet[]): EmittedFile[] {
   const theme = uiAssets({ header: true }).theme;
   if (!theme) throw new Error('ui/vite emits no theme script');
-  return buildDiagramFiles(dir, { csp: CSP, themeSrc: `/${theme.fileName}` });
+  return sets.flatMap((set) =>
+    buildDiagramFiles(set, { csp: CSP, themeSrc: `/${theme.fileName}` }),
+  );
 }
 
 const TYPES: Record<string, string> = {
@@ -178,9 +181,9 @@ export function site(opts: SiteOptions): Plugin {
           return;
         }
         let file: { source: string | Uint8Array; type: string } | undefined;
-        if (path.startsWith(`/${DIAGRAMS_PATH}`)) {
-          devDiagrams ??= new Map(diagramFiles(opts.diagramsDir).map((f) => [f.fileName, f]));
-          const hit = devDiagrams.get(path.slice(DIAGRAMS_PATH.length + 1));
+        if (opts.diagrams.some((set) => path.startsWith(`/${set.path}`))) {
+          devDiagrams ??= new Map(diagramFiles(opts.diagrams).map((f) => [f.fileName, f]));
+          const hit = devDiagrams.get(path.slice(1));
           if (hit)
             file = { source: hit.source, type: TYPES[hit.fileName.split('.').pop() ?? ''] ?? '' };
         } else if (llms.has(path)) {
@@ -257,8 +260,8 @@ export function site(opts: SiteOptions): Plugin {
       for (const f of opts.llms ?? []) {
         this.emitFile({ type: 'asset', fileName: f.fileName, source: f.source });
       }
-      for (const f of diagramFiles(opts.diagramsDir)) {
-        this.emitFile({ type: 'asset', fileName: DIAGRAMS_PATH + f.fileName, source: f.source });
+      for (const f of diagramFiles(opts.diagrams)) {
+        this.emitFile({ type: 'asset', fileName: f.fileName, source: f.source });
       }
     },
   };
