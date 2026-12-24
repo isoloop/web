@@ -74,6 +74,16 @@ describe('editor diagrams', () => {
     }
   });
 
+  // The viewer reads it before every export, and gives no file without it (externalize.mjs).
+  it('keeps the fonts block, with its font styles, in every page', () => {
+    for (const name of NAMES) {
+      const html = readFileSync(new URL(`${name}.html`, dir), 'utf8');
+      const fonts = /<script type="text\/css" id="archify-fonts">([\s\S]*?)<\/script>/.exec(html);
+      expect(fonts, `${name}.html has no fonts block`).not.toBeNull();
+      expect(fonts?.[1], name).toMatch(/@font-face\s*\{[^}]*url\(["']?data:font\/woff2;base64,/);
+    }
+  });
+
   // Citations follow main: each one's anchor is the text of a line it cites.
   // `node apps/editor/shell/scripts/anchors.ts --fix` finds a moved one again.
   it("keeps every citation's anchor on its line", () => {
