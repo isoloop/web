@@ -207,6 +207,25 @@ describe('the writer worker (decision 80)', () => {
     }
   });
 
+  it('tries a removal again when WebKit says the file is held (InvalidStateError)', async () => {
+    const dir = fakeDirectory();
+    await (await writerClient(fakeWriterPort(dir)).openOutput('late')).append(['x']);
+    // Held for the first try only.
+    dir.holdsRemove = () => {
+      dir.holdsRemove = undefined;
+      return new DOMException('still held', 'InvalidStateError');
+    };
+    vi.useFakeTimers();
+    try {
+      await writerClient(fakeWriterPort(dir)).removeOutput('late');
+      await vi.runAllTimersAsync();
+      expect(dir.holdsRemove).toBeUndefined();
+      expect([...dir.files.keys()]).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('forgets an open the worker refused, which left no file of this tab’s', async () => {
     const dir = fakeDirectory();
     dir.refuse = () => new DOMException('taken', 'NoModificationAllowedError');
