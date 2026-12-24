@@ -1908,6 +1908,47 @@ describe('startEngine with a writer worker, as on the main thread (decision 80)'
     }
   });
 
+  it('has no other call for the worker while an open waits for a held file (isoloop/web#479)', async () => {
+    // The worker runs one call at a time, so a call sent during that wait of
+    // about 5 s would sit it out. The engine closes a file's output before it
+    // opens the next, and sends nothing while the open is on its way.
+    const dir = fakeDirectory();
+    const port = fakeWriterPort(dir);
+    const post = vi.spyOn(port, 'postMessage');
+    const sent = () => post.mock.calls.map(([call]) => call.call);
+    const { bus, values, request } = memoryBus();
+    stops.push(startEngine(bus, { writer: () => port }).stop);
+    await bus.publish(fileOpened, small);
+    await vi.waitFor(() => expect(values(parseCheckpoint).at(-1)?.offset).toBe(24));
+
+    let tries = 0;
+    dir.refuse = () => {
+      tries += 1;
+      return new DOMException('taken', 'NoModificationAllowedError');
+    };
+    await bus.publish(fileOpened, { ...small, id: 'held' });
+    await vi.waitFor(() => expect(tries).toBeGreaterThan(0));
+    expect(sent().slice(-2)).toEqual(['close', 'open']);
+
+    // Everything the page can ask for meanwhile.
+    const before = sent().length;
+    const empty = { lines: [], total: 0 };
+    expect(await request({ of: 'output', from: 0, count: 3 })).toMatchObject(empty);
+    expect(await request({ of: 'input', from: 0, count: 3 })).toMatchObject(empty);
+    await bus.publish(query, { filter: [], planId: 'p1' });
+    await bus.publish(fileOpened, { ...small, id: 'next' });
+    const seen = tries;
+    await vi.waitFor(() => expect(tries).toBeGreaterThan(seen));
+    expect(sent()).toHaveLength(before);
+
+    dir.refuse = undefined;
+    await vi.waitFor(() =>
+      expect(values(parseCheckpoint).at(-1)).toMatchObject({ id: 'next', offset: 24 }),
+    );
+    // The held file's output is closed before the next one opens, too.
+    expect(sent().slice(before, before + 2)).toEqual(['close', 'open']);
+  });
+
   it('publishes failed when the worker can’t load the engine remote’s serveWriter', async () => {
     const port = fakeWriterPort(fakeDirectory());
     const { bus, values } = memoryBus();
