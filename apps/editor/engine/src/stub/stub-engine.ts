@@ -33,8 +33,11 @@ import { keysInOrder } from '../contract/source.ts';
 
 const PIECE_BYTES = 1 << 20;
 const NEWLINE = 0x0a;
-/** Lines or records handled between looks at the clock. */
-const BATCH = 64;
+/**
+ * Lines or records handled between looks at the clock. Few, so a 1 ms slice
+ * ends near 1 ms on a slow machine too.
+ */
+const BATCH = 16;
 
 type JsonObject = Record<string, unknown>;
 
