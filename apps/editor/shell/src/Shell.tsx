@@ -10,7 +10,8 @@ import type { StatsReader } from 'editor-contracts/values';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Degraded, Durability } from './durability.ts';
 import { Strip } from './metrics/Strip.tsx';
-import { MF_CHANNEL } from './mf-channel.ts';
+import { mfChannel } from './mf-channel.ts';
+import { PAGE_ID } from './page-id.ts';
 import { PARTS, type RemoteName } from './remotes.ts';
 
 /** Where a part runs: on the main thread, as an isolate, or in a worker of the page's own (native + worker). */
@@ -244,11 +245,11 @@ export function progressText(
   return `${lines}, ${Math.min(100, Math.floor((progress.bytes / size) * 100))}% parsed`;
 }
 
-/** The `mf:` messages the workers' loader posted (src/mf-loader.ts). */
+/** The `mf:` messages the loader posted in this page's workers (src/mf-loader.ts). */
 function useMfMessages(): string[] {
   const [messages, setMessages] = useState<string[]>([]);
   useEffect(() => {
-    const channel = new BroadcastChannel(MF_CHANNEL);
+    const channel = new BroadcastChannel(mfChannel(PAGE_ID));
     channel.addEventListener('message', (e: MessageEvent<unknown>) =>
       setMessages((m) => [...m, String(e.data)]),
     );

@@ -9,7 +9,7 @@
 // remount never registers it a second time; the main-thread engine, loaded
 // after the remount, starts once and answers through it. A detach and a new
 // attach are covered by the unit tests of `holdResponder` and `fromKernel`.
-import { MF_CHANNEL } from '../src/mf-channel.ts';
+import { mfChannel } from '../src/mf-channel.ts';
 import { PORTS } from '../src/remotes.ts';
 import { expect, test } from './fixtures.ts';
 
@@ -39,23 +39,20 @@ for (const modes of MODES) {
     page,
     messages,
   }) => {
-    // The status bar opens one `mf:` channel per run of its effect, so two
-    // show that StrictMode ran the effects twice. A production build, or a
-    // shell without StrictMode, opens one.
-    await page.addInitScript((name) => {
+    // The status bar opens the page's `mf:` channel once per run of its
+    // effect, so two of one name show that StrictMode ran the effects twice.
+    // A production build, or a shell without StrictMode, opens one.
+    await page.addInitScript((prefix) => {
       const Channel = BroadcastChannel;
+      const mfChannels: string[] = [];
+      Reflect.set(globalThis, 'mfChannels', mfChannels);
       globalThis.BroadcastChannel = class extends Channel {
         constructor(channel: string) {
           super(channel);
-          if (channel === name)
-            Reflect.set(
-              globalThis,
-              'mfChannels',
-              Number(Reflect.get(globalThis, 'mfChannels') ?? 0) + 1,
-            );
+          if (channel.startsWith(prefix)) mfChannels.push(channel);
         }
       };
-    }, MF_CHANNEL);
+    }, mfChannel(''));
 
     const status = page.getByRole('status');
     const editor = page.locator('[data-surface="editor"] [data-part="editor"]');
@@ -68,7 +65,9 @@ for (const modes of MODES) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- one load after another
       await expect(editor.locator('output')).toHaveAttribute('data-engine', 'ready');
       // oxlint-disable-next-line eslint/no-await-in-loop -- one load after another
-      expect(await page.evaluate(() => Reflect.get(globalThis, 'mfChannels') as unknown)).toBe(2);
+      const channels = await page.evaluate((): unknown => Reflect.get(globalThis, 'mfChannels'));
+      expect(channels).toEqual([expect.any(String), expect.any(String)]);
+      expect(new Set(Array.isArray(channels) ? channels : []).size).toBe(1);
 
       // oxlint-disable-next-line eslint/no-await-in-loop -- one load after another
       await page.locator('input[type=file]').setInputFiles({

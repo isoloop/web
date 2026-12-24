@@ -7,7 +7,7 @@
 import type { KeepReply } from 'editor-contracts';
 import { MEMORY_MAX_BYTES } from 'editor-contracts/values';
 import { bytesOf, generatedName, SIZES_MIB } from 'editor-generator';
-import { useCallback, useEffect, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import type { Current, Files } from './files.ts';
 import type { Locks } from './locks.ts';
 import {
@@ -132,6 +132,7 @@ export function OpenFiles({
   const [seed, setSeed] = useState(1);
   const [dragging, setDragging] = useState(false);
   const [view, setView] = useState<FilesView>('open');
+  const picker = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(async () => {
     if (root) setStored(await listStored(root));
@@ -206,19 +207,26 @@ export function OpenFiles({
       {view === 'open' && (
         <>
           <div className="open-files-row">
-            <label className="ui-button">
+            {/* A button, so the keyboard reaches it: the input it opens is hidden. */}
+            <button
+              type="button"
+              className="ui-button"
+              disabled={busy !== undefined}
+              onClick={() => picker.current?.click()}
+            >
               Open a file
-              <input
-                type="file"
-                accept=".ndjson,.jsonl,.json,.log,.txt,application/x-ndjson,application/json,text/plain"
-                disabled={busy !== undefined}
-                onChange={(e) => {
-                  open(e.currentTarget.files?.[0]);
-                  e.currentTarget.value = '';
-                }}
-                hidden
-              />
-            </label>
+            </button>
+            <input
+              ref={picker}
+              type="file"
+              accept=".ndjson,.jsonl,.json,.log,.txt,application/x-ndjson,application/json,text/plain"
+              disabled={busy !== undefined}
+              onChange={(e) => {
+                open(e.currentTarget.files?.[0]);
+                e.currentTarget.value = '';
+              }}
+              hidden
+            />
             <span>or drop one here. It’s read where it is and never leaves the device.</span>
           </div>
           {root && (
