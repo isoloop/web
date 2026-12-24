@@ -12,6 +12,8 @@
 import {
   createMemoryOutput,
   createOpfsOutput,
+  isOpenElsewhere,
+  OutputLostError,
   type OutputDirectory,
   type OutputStore,
 } from '../ts/output.ts';
@@ -35,8 +37,12 @@ export type WriterCall = { n: number } & (
  */
 export type SentError = { name: string; message: string; dom: boolean };
 
-/** The worker's answer to call `n`, or a failure that ends every call. */
+/**
+ * The worker's answer to call `n`, a failure that ends every call, or, once
+ * as it starts, the name of the lock it holds for as long as it lives.
+ */
 export type WriterAnswer =
+  | { alive: string }
   | { n: number; value: unknown }
   | { n: number; error: SentError }
   | { failed: SentError };
@@ -56,7 +62,30 @@ const rebuild = ({ name, message, dom }: SentError): Error => {
 export interface ServeOptions {
   /** Where the output files go. Default: OPFS's `editor/output/`, or undefined without sync access handles. */
   directory?: () => Promise<OutputDirectory | undefined>;
+  /**
+   * Takes the lock `name` for as long as the worker lives, and calls `held`
+   * once it has it. Default: {@link holdLock}.
+   */
+  hold?: (name: string, held: () => void) => void;
 }
+
+/**
+ * Takes the Web Lock `name` and never lets it go: the browser does, when the
+ * worker ends, however it ends. Without Web Locks it does nothing, and only
+ * the worker's `error` event says it's gone.
+ */
+function holdLock(name: string, held: () => void): void {
+  webLocks()
+    ?.request(name, () => {
+      held();
+      return new Promise<never>(() => {});
+    })
+    .catch((e: unknown) => console.warn('The output writer took no lock:', e));
+}
+
+/** `navigator.locks`, which an insecure page doesn't have. */
+const webLocks = (): LockManager | undefined =>
+  'locks' in navigator ? navigator.locks : undefined;
 
 /**
  * The worker's side: answers {@link WriterCall}s through `post`. Calls run one
@@ -73,6 +102,9 @@ export function serveWriter(
   const stores = new Map<number, OutputStore>();
   let next = 0;
   let queue: Promise<unknown> = Promise.resolve();
+  // A name no other worker has, in this tab or another.
+  const alive = `editor-writer:${Date.now()}-${Math.random()}`;
+  (options.hold ?? holdLock)(alive, () => post({ alive }));
 
   const store = (n: number): OutputStore => {
     const found = stores.get(n);
@@ -132,10 +164,6 @@ const HELD_RETRY_MS = 250;
 /** How many tries a removal makes, so about 2 s in all. */
 const HELD_TRIES = 8;
 
-const isHeld = (e: unknown): boolean =>
-  e instanceof DOMException &&
-  (e.name === 'NoModificationAllowedError' || e.name === 'InvalidStateError');
-
 /**
  * Removes an output file a failed writer left. A worker that died lets go of
  * its handle when the browser tears it down, which can lag, so it tries again
@@ -149,7 +177,7 @@ async function removeOutput(dir: OutputDirectory, name: string): Promise<void> {
       await dir.removeEntry(name);
       return;
     } catch (e) {
-      if (!isHeld(e)) return;
+      if (!isOpenElsewhere(e)) return;
       if (tries >= HELD_TRIES) {
         console.warn(`The output file ${name} was not removed:`, e);
         return;
@@ -196,6 +224,13 @@ export interface WriterClient {
  * extra hop for each write and each output page (decision 80). The worker's
  * errors come back as they were thrown there, so the engine reports a lock
  * or a full quota as in its isolate.
+ *
+ * A worker that dies fails every call from then on with
+ * {@link OutputLostError}. Its `error` event tells of a script error, but a
+ * worker can also end without one, and then its calls would never settle and
+ * the engine would wait for good (isoloop/web#450). So the worker holds a
+ * lock while it lives, and this side waits for the same lock: getting it
+ * means the worker is gone.
  */
 export function writerClient(port: WriterPort): WriterClient {
   let next = 0;
@@ -205,17 +240,40 @@ export function writerClient(port: WriterPort): WriterClient {
   /** Ids opened in the worker and not closed there. */
   const open = new Set<string>();
 
-  const failAll = (error: Error): void => {
+  /** Ends the wait for the worker's lock. */
+  const ended = new AbortController();
+  const endPort = (): void => {
+    ended.abort();
+    port.terminate();
+  };
+
+  const failAll = (why: string): void => {
+    // The first reason stays: a worker's error may be followed by its end.
+    if (failed) return;
+    const error = new OutputLostError(why);
     failed = error;
     for (const w of waiting.values()) w.reject(error);
     waiting.clear();
     // Ending was waiting for these calls: none is left.
-    if (ending) port.terminate();
+    if (ending) endPort();
+  };
+
+  /** Fails every call once the worker's lock is free: the worker is gone. */
+  const watch = (lock: string): void => {
+    webLocks()
+      ?.request(lock, { signal: ended.signal }, () => failAll('the output writer ended'))
+      .catch((e: unknown) => {
+        if (!ended.signal.aborted) console.warn('The output writer’s lock was not watched:', e);
+      });
   };
 
   port.addEventListener('message', ({ data }) => {
     if ('failed' in data) {
-      failAll(rebuild(data.failed));
+      failAll(data.failed.message);
+      return;
+    }
+    if ('alive' in data) {
+      watch(data.alive);
       return;
     }
     const w = waiting.get(data.n);
@@ -223,10 +281,10 @@ export function writerClient(port: WriterPort): WriterClient {
     waiting.delete(data.n);
     if ('error' in data) w.reject(rebuild(data.error));
     else w.resolve(data.value);
-    if (ending && waiting.size === 0) port.terminate();
+    if (ending && waiting.size === 0) endPort();
   });
   port.addEventListener('error', (e) => {
-    failAll(new Error(`the output writer stopped: ${e.message ?? 'its script failed'}`));
+    failAll(`the output writer stopped: ${e.message ?? 'its script failed'}`);
   });
 
   type Body = WriterCall extends infer C ? (C extends WriterCall ? Omit<C, 'n'> : never) : never;
@@ -299,7 +357,7 @@ export function writerClient(port: WriterPort): WriterClient {
     terminate() {
       if (ending) return;
       ending = true;
-      if (waiting.size === 0) port.terminate();
+      if (waiting.size === 0) endPort();
     },
   };
 }

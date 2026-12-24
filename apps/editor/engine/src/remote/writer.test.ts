@@ -1,4 +1,5 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { OutputLostError } from '../ts/output.ts';
 import { fakeDirectory, fakeWriterPort } from './writer.fake.ts';
 import { writerClient, writerOutput, type WriterPort } from './writer.ts';
 
@@ -109,6 +110,39 @@ describe('the writer worker (decision 80)', () => {
     await expect(store.close()).resolves.toBeUndefined();
   });
 
+  it('fails every call once the worker ends with no error event', async () => {
+    const port = fakeWriterPort(fakeDirectory());
+    const client = writerClient(port);
+    const store = await client.openOutput('f1');
+    await store.append(['x']);
+    expect(client.failed).toBe(false);
+    port.end();
+    await expect(store.page(0, 1)).rejects.toThrow(OutputLostError);
+    expect(client.failed).toBe(true);
+    await expect(store.page(0, 1)).rejects.toThrow('the output writer ended');
+    expect(client.unclosed).toEqual(['f1']);
+  });
+
+  it('keeps the error a worker stopped on when it ends after it', async () => {
+    const port = fakeWriterPort(fakeDirectory());
+    const client = writerClient(port);
+    const store = await client.openOutput('f1');
+    port.fail('out of memory');
+    port.end();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await expect(store.page(0, 1)).rejects.toThrow('the output writer stopped: out of memory');
+  });
+
+  it('doesn’t count a worker it ended itself as failed', async () => {
+    const port = fakeWriterPort(fakeDirectory());
+    const client = writerClient(port);
+    await client.openOutput('f1');
+    client.terminate();
+    expect(port.terminated).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(client.failed).toBe(false);
+  });
+
   it('removes a failed writer’s output file through the next writer', async () => {
     const dir = fakeDirectory();
     const port = fakeWriterPort(dir);
@@ -167,6 +201,25 @@ describe('the writer worker (decision 80)', () => {
       await writerClient(fakeWriterPort(dir)).removeOutput('late');
       await vi.runAllTimersAsync();
       expect(dir.heldRemovals).toBe(0);
+      expect([...dir.files.keys()]).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('tries a removal again when WebKit says the file is held (InvalidStateError)', async () => {
+    const dir = fakeDirectory();
+    await (await writerClient(fakeWriterPort(dir)).openOutput('late')).append(['x']);
+    // Held for the first try only.
+    dir.holdsRemove = () => {
+      dir.holdsRemove = undefined;
+      return new DOMException('still held', 'InvalidStateError');
+    };
+    vi.useFakeTimers();
+    try {
+      await writerClient(fakeWriterPort(dir)).removeOutput('late');
+      await vi.runAllTimersAsync();
+      expect(dir.holdsRemove).toBeUndefined();
       expect([...dir.files.keys()]).toEqual([]);
     } finally {
       vi.useRealTimers();

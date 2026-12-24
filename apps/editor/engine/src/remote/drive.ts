@@ -32,7 +32,7 @@ import type {
   ProgressBlocked,
 } from '../contract/engine.ts';
 import type { QueryPlan } from '../contract/plan.ts';
-import { isOpenElsewhere } from '../ts/output.ts';
+import { isOpenElsewhere, OutputLostError } from '../ts/output.ts';
 
 /** How often progress, stats and the checkpoint go out during a parse. */
 export const PUBLISH_EVERY_MS = 100;
@@ -113,8 +113,9 @@ export interface DriverOptions {
    */
   onState: (state: DriverState) => void | Promise<void>;
   /**
-   * The parse stopped on an error (decision 78): the progress it had, with
-   * `blocked`. It stays stopped until the next `open`.
+   * The parse stopped on an error (decision 78), or its output was lost after
+   * it: the progress it had, with `blocked`. It stays stopped until the next
+   * `open`.
    */
   onBlocked: (progress: Progress) => void;
   /** The bytes of a file to open. Default: its `file`, or its `path` in OPFS. */
@@ -268,8 +269,8 @@ export function driveEngine(options: DriverOptions): Driver {
    * file, where the page offers what to do (decision 30); `no_space` when
    * storage is full; `failed` for any other error. Pages stay answered
    * after `no_space` and `failed`, from what the engine has (input pages
-   * only while the file can be read); after another tab's hold they're
-   * empty.
+   * only while the file can be read, output pages only while its writer
+   * lives); after another tab's hold they're empty.
    */
   const stoppedBy = (e: unknown, mine: number): void => {
     // A stop or a newer open since makes the error moot.
@@ -450,10 +451,23 @@ export function driveEngine(options: DriverOptions): Driver {
       }).catch((e: unknown) => stoppedBy(e, mine));
     },
 
-    page: (request) =>
-      ready
-        ? run(() => engine.page(request)).catch(() => emptyPage(request))
-        : Promise.resolve(emptyPage(request)),
+    page(request) {
+      if (!ready) return Promise.resolve(emptyPage(request));
+      const mine = generation;
+      return run(async () => {
+        try {
+          return await engine.page(request);
+        } catch (e) {
+          // The output is gone for good, as when the writer worker died after
+          // the parse: no slice is left to meet it, so the page says it
+          // (isoloop/web#450). A running parse meets it in its next slice. Any
+          // other failed page, such as another tab's hold while it reads the
+          // file, may come when it's asked again.
+          if (e instanceof OutputLostError && !halted && !parsing) stoppedBy(e, mine);
+          return emptyPage(request);
+        }
+      });
+    },
 
     stop() {
       stopped = true;

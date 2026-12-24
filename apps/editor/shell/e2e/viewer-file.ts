@@ -166,16 +166,47 @@ export async function scrollTo(page: Page, line: number): Promise<void> {
   await expect(row.locator('.viewer-text')).toContainText(`{"n":${line},`, { timeout: 15_000 });
 }
 
-/** The 1-based line whose row holds the viewport's top edge, by where the page draws it, or -1. */
+/**
+ * The 1-based line whose row holds the viewport's top edge, by where the page
+ * draws it, or -1. `data-top-line` is the line at the edge itself, so this
+ * reads there too: any further down, and a row that ends in between gives the
+ * next line. The thousandth of a pixel covers float error in the rects, and is
+ * finer than any engine's layout step.
+ */
 export async function lineAtTop(page: Page): Promise<number> {
   return port(page).evaluate((el) => {
-    const top = el.getBoundingClientRect().top + el.clientTop + 0.5;
+    const top = el.getBoundingClientRect().top + el.clientTop + 0.001;
     for (const row of el.querySelectorAll('.viewer-row[data-line]')) {
       const r = row.getBoundingClientRect();
       if (r.top <= top && top < r.bottom) return Number(row.getAttribute('data-line'));
     }
     return -1;
   });
+}
+
+/**
+ * Drops a small file of `lines` lines, every one 100 bytes, its newline
+ * included. Its scroll range is its lines' own height and an offset shows the
+ * same line however many progress records the parse sends it in.
+ */
+export async function openEven(page: Page, lines: number): Promise<void> {
+  const made = await page.evaluateHandle((want) => {
+    const text = Array.from({ length: want }, (_, i) => {
+      const head = `{"n":${i + 1},"p":"`;
+      return `${head}${'x'.repeat(100 - head.length - 3)}"}\n`;
+    });
+    return { file: new File(text, 'even.ndjson'), lines: want };
+  }, lines);
+  await dropMade(page, made);
+}
+
+/** How many pixels of line `line`'s row show below the viewport's top edge. */
+export async function shownBelowTop(page: Page, line: number): Promise<number> {
+  return port(page).evaluate((el, n) => {
+    const row = el.querySelector(`.viewer-row[data-line="${n}"]`);
+    if (!row) return -1;
+    return row.getBoundingClientRect().bottom - el.getBoundingClientRect().top - el.clientTop;
+  }, line);
 }
 
 /**
