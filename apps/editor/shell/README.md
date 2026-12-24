@@ -119,7 +119,7 @@ The editor remote shares `preact`, `preact/hooks` and `preact/jsx-runtime` as si
 
 ## The Content Security Policy
 
-Sent as a header on every dev and preview response ([`csp.ts`](csp.ts)), since a worker gets the policy of its own script's response, not the page's `<meta>`. It's `@isoloop/vite`'s default with the remotes' origins in `worker-src` and `script-src`. Neither remote makes requests of its own, so they're not in `connect-src`. GitHub Pages can't send headers, so on the live site the workers will run with no policy. The native builds don't use `@isoloop/vite`. Their pages get the same header in preview because one preview server, run with the Isoloop build's config, serves all three builds. A host that sends headers needs the same policy on `/native/` and `/native-workers/`.
+Sent as a header on every dev and preview response ([`csp.ts`](csp.ts)), since a worker gets the policy of its own script's response, not the page's `<meta>`. It's `@isoloop/vite`'s default with the remotes' origins in `worker-src` and `script-src`. Neither remote makes requests of its own, so they're not in `connect-src`. GitHub Pages can't send headers, and the built pages carry no policy tag, so on the live site the pages and their workers run with no policy. The native builds don't use `@isoloop/vite`. Their pages get the same header in preview because one preview server, run with the Isoloop build's config, serves all three builds. A host that sends headers needs the same policy on `/native/` and `/native-workers/`.
 
 ## Running it
 

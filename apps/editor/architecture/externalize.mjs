@@ -11,6 +11,9 @@
 // drawn. Those stylesheets go to the <head> instead, which also repairs pages
 // externalized before this rule.
 //
+// The fonts block (`id="archify-fonts"`) also stays in the page, as a data
+// block: the viewer reads it to build an export.
+//
 // It also marks each diagram noindex (ADR 0002, decision 9, as amended), as
 // the plant dashboard's are.
 //
@@ -25,6 +28,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ROBOTS = '<meta name="robots" content="noindex, indexifembedded">';
 const SCRIPT = /<script(\s[^>]*)?>([\s\S]*?)<\/script>/g;
 const STYLE = /<style(\s[^>]*)?>([\s\S]*?)<\/style>/g;
+const FONTS = /\bid="archify-fonts"/;
 const SVG = /<svg[\s>][\s\S]*?<\/svg>/g;
 const VIEWER_LINK = /<link rel="stylesheet" href="\.\/viewer-[0-9a-f]{10}\.css">/g;
 const hash = (body) => createHash('sha256').update(body).digest('hex').slice(0, 10);
@@ -58,11 +62,14 @@ function externalize(dir) {
       moved++;
       return `<script src="./${file}"></script>`;
     });
-    html = html.replace(STYLE, (_whole, _attrs, body) => {
+    html = html.replace(STYLE, (_whole, attrs = '', body) => {
       const file = `viewer-${hash(body)}.css`;
       writeFileSync(join(dir, file), body);
       moved++;
-      return `<link rel="stylesheet" href="./${file}">`;
+      const link = `<link rel="stylesheet" href="./${file}">`;
+      return FONTS.test(attrs)
+        ? `${link}\n  <script type="text/css" id="archify-fonts">${body}</script>`
+        : link;
     });
     html = hoistSvgLinks(html);
     if (!html.includes(ROBOTS)) html = html.replace('<head>', `<head>${ROBOTS}`);
