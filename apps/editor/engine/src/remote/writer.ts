@@ -12,6 +12,7 @@
 import {
   createMemoryOutput,
   createOpfsOutput,
+  isOpenElsewhere,
   OutputLostError,
   type OutputDirectory,
   type OutputStore,
@@ -163,10 +164,6 @@ const HELD_RETRY_MS = 250;
 /** How many tries a removal makes, so about 2 s in all. */
 const HELD_TRIES = 8;
 
-const isHeld = (e: unknown): boolean =>
-  e instanceof DOMException &&
-  (e.name === 'NoModificationAllowedError' || e.name === 'InvalidStateError');
-
 /**
  * Removes an output file a failed writer left. A worker that died lets go of
  * its handle when the browser tears it down, which can lag, so it tries again
@@ -180,7 +177,7 @@ async function removeOutput(dir: OutputDirectory, name: string): Promise<void> {
       await dir.removeEntry(name);
       return;
     } catch (e) {
-      if (!isHeld(e)) return;
+      if (!isOpenElsewhere(e)) return;
       if (tries >= HELD_TRIES) {
         console.warn(`The output file ${name} was not removed:`, e);
         return;
