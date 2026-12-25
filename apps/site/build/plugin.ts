@@ -31,7 +31,7 @@ import { docPage } from '../src/pages/doc.tsx';
 import { LOGO } from '../src/pages/structured-data.ts';
 import { PAGE_IMAGES, PAGE_MARK } from '../src/pages/intro.tsx';
 
-/** Every page's policy (ADR 0002, decision 8), but the diagrams' (DIAGRAM_CSP). */
+/** The policy of the pages this plugin renders (ADR 0002, decision 8). The diagram pages carry DIAGRAM_CSP. */
 export const CSP = "default-src 'self'";
 
 /** The link-preview card (docs/brand.md), served at the site's root for og:image. */

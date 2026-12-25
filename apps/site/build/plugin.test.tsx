@@ -401,7 +401,7 @@ describe('the policies', () => {
     expect(DIAGRAM_CSP).toBe("default-src 'self'; img-src 'self' blob:");
   });
 
-  it('keep every other page on default-src self', () => {
+  it('give each page in PAGES default-src self alone', () => {
     for (const [name, page] of Object.entries(PAGES))
       expect(policies(renderDocument(page, data, { csp: CSP })), name).toEqual([
         "default-src 'self'",
