@@ -849,9 +849,14 @@
   .ui-delta-narrow .ui-delta-table td {
     padding-right: 0.6rem;
   }
+  /* As wide as its text needs, and no narrower than two short words. */
   .ui-delta-narrow .ui-delta-table tbody th[scope='row'] {
-    min-width: 0;
-    width: 38%;
+    min-width: 5rem;
+  }
+  /* Smaller, so the Δ column gets the room. */
+  .ui-delta-narrow .ui-delta-table thead th {
+    font-size: var(--ui-text-xs);
+    font-stretch: 75%;
   }
   .ui-delta-narrow .ui-delta {
     white-space: normal;
@@ -1211,8 +1216,13 @@
 .ex-block .ui-delta-tables {
   margin-bottom: var(--ui-space-2);
 }
-/* The panel's header already shows the caption; the table keeps it for screen readers. */
-.ex-block .ui-delta-table > caption {
+/* The panel's header already shows the caption: the wide table keeps it for
+   screen readers, and the narrow form's copy goes. Each narrow table's own
+   caption, its pair's label, stays in view. */
+.ex-block .ui-delta-caption {
+  display: none;
+}
+.ex-block .ui-delta-wide .ui-delta-table > caption {
   position: absolute;
   width: 1px;
   height: 1px;
