@@ -401,7 +401,8 @@ function FeatureBenchmarks({ examples }: Pick<SiteData, 'examples'>): VNode {
       <ul class="bench-list">
         {blocks.map(({ example, block }) => (
           <li key={`${example}-${block.id}`}>
-            {example}: {block.heading}, {c.features.tag(block.tag)} (
+            {example}: {block.heading}, {block.tag && c.features.tag(block.tag)}
+            {block.build && c.features.build(block.build.web, block.build.library)} (
             <a href={block.results}>{c.features.results}</a>)
           </li>
         ))}

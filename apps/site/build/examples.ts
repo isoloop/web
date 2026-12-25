@@ -14,6 +14,7 @@ const https = z.url({ protocol: /^https$/, error: 'an https URL' });
 const tag = z
   .string()
   .regex(/^[a-z]+-v\d+\.\d+\.\d+(-[0-9a-z.]+)?$/, 'a release tag, e.g. plant-v0.1.0');
+const commit = z.string().regex(/^[0-9a-f]{7,40}$/, 'a commit, e.g. 114a7bc');
 const webp = z.string().regex(/^[a-z0-9-]+\.webp$/, 'a .webp file name next to example.json');
 const text = z.string().min(1);
 
@@ -39,8 +40,13 @@ export const blockSchema = z
     findings: z.array(text).min(1),
     /** Device, browser, rounds and date: what the figures were measured on. */
     caption: text,
-    /** The release the figures ship with. */
-    tag,
+    /** The release the figures were measured at; `build` instead when the run had none. */
+    tag: tag.optional(),
+    /**
+     * The commits an untagged run measured: this repo's, and isoloop/isoloop's
+     * when the run built the library itself.
+     */
+    build: z.strictObject({ web: commit, library: commit.optional() }).optional(),
     /** The table; a block of findings alone has neither (runs recorded by hand, in one round). */
     pairs: z
       .array(z.strictObject({ a: text, b: text, label: text }))
@@ -62,6 +68,12 @@ export const blockSchema = z
     results: https,
   })
   .superRefine((b, ctx) => {
+    if (!b.tag === !b.build) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'needs a release `tag` or the `build` it was measured at, never both',
+      });
+    }
     if (!b.pairs !== !b.groups) {
       ctx.addIssue({ code: 'custom', message: 'a table needs both pairs and groups' });
       return;

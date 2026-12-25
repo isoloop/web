@@ -39,6 +39,11 @@ const block = {
   results: 'https://github.com/isoloop/web',
 };
 
+/** The hub's examples when basic has this one block. */
+const withBlock = (b: Record<string, unknown>) =>
+  loadExamples(repo({ basic: { ...valid, measurements: { status: 'measured', blocks: [b] } } }));
+const { tag: _tag, ...untagged } = block;
+
 describe('loadExamples', () => {
   it('reads every app at any depth, skips the site and apps/bench/, and sorts by order', () => {
     const root = repo({
@@ -91,6 +96,31 @@ describe('loadExamples', () => {
     const m = { status: 'measured', blocks: [{ ...block, tag: 'latest' }] };
     expect(() => loadExamples(repo({ basic: { ...valid, measurements: m } }))).toThrow(
       /measurements.blocks.0.tag/,
+    );
+  });
+
+  it('takes the commits an untagged run measured, with or without the library’s', () => {
+    expect(withBlock({ ...untagged, build: { web: '114a7bc', library: '6d82659' } })).toHaveLength(
+      1,
+    );
+    expect(withBlock({ ...untagged, build: { web: '114a7bc' } })).toHaveLength(1);
+  });
+
+  it('refuses a block with both a tag and commits, or with neither', () => {
+    const either = /measurements.blocks.0: needs a release `tag` or the `build`/;
+    expect(() => withBlock({ ...block, build: { web: '114a7bc' } })).toThrow(either);
+    expect(() => withBlock(untagged)).toThrow(either);
+  });
+
+  it('refuses commits without the app’s, or that aren’t commits', () => {
+    expect(() => withBlock({ ...untagged, build: { library: '6d82659' } })).toThrow(
+      /measurements.blocks.0.build.web/,
+    );
+    expect(() => withBlock({ ...untagged, build: { web: 'main' } })).toThrow(
+      /measurements.blocks.0.build.web/,
+    );
+    expect(() => withBlock({ ...untagged, build: { web: '114a7bc', library: 'next' } })).toThrow(
+      /measurements.blocks.0.build.library/,
     );
   });
 

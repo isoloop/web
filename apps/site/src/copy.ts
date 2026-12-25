@@ -1022,6 +1022,9 @@ export const benchmarksPage = {
     lede: 'Single features and the other examples, each measured on its own run. Their findings are with each example on ',
     examples: 'the examples page',
     tag: (tag: string) => `measured at ${tag}`,
+    /** A run with no tag: the app's commit, and the library's when the run built it. */
+    build: (web: string, library?: string) =>
+      `measured at isoloop/web ${web}${library ? ` with isoloop/isoloop ${library}` : ''}`,
     results: 'results',
   },
   raw: {
