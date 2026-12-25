@@ -188,10 +188,10 @@ describe('crashProblem', () => {
 });
 
 /** The counting script's figures for a reader that got `values`. */
-const counted = (values: number) => ({
+const counted = (values: number, missed = 0) => ({
   total: 500,
   byType: {},
-  stats: { messages: 28, values, missed: 0 },
+  stats: { messages: 28, values, missed },
   threads: 4,
   of: 4,
 });
@@ -233,6 +233,11 @@ describe('the two readers', () => {
     expect(rejections('readers', page({ feed: watch }, { messages: short }))).toEqual([
       'messages counted in 3 threads of 4',
     ]);
+  });
+  it('leave the records missed in a gap out of the values, and keep the round', () => {
+    const gap = page({ feed: topic }, { messages: counted(35, 3) });
+    expect(figuresOf('readers', gap)).toMatchObject({ received: 35, missed: 3 });
+    expect(rejections('readers', gap)).toEqual([]);
   });
   it('must agree: the feed’s totals and the messages the script counted', () => {
     expect(rejections('readers', page({ feed: topic }, { messages: counted(37) }))).toEqual([

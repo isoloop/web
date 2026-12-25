@@ -119,7 +119,8 @@ function reading(m: Measured, s: Snapshot): Record<string, number | undefined> {
   const end = receivedBy(after);
   return {
     topicRecords: after && after.head - (before?.head ?? 0),
-    received: end === undefined ? undefined : end - start,
+    // A subscription's place jumps over the records it missed; a watch misses none.
+    received: end === undefined ? undefined : end - start - (m.messages?.stats.missed ?? 0),
     furthestBehind: s.feed.some((f) => f.lags.length > 0)
       ? Math.max(...s.feed.flatMap((f) => f.lags))
       : undefined,

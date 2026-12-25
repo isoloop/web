@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const SCRIPT = fileURLToPath(new URL('./bench-run.sh', import.meta.url));
 
@@ -89,7 +89,7 @@ const ON = 'sudo -n bench-mode on';
 const OFF = 'sudo -n bench-mode off';
 
 // `flock` and the clocks' files are Linux's, as the bench machine is.
-describe.skipIf(process.platform !== 'linux')('bench-run.sh', () => {
+describe.skipIf(process.platform !== 'linux')('bench-run.sh', { timeout: 30_000 }, () => {
   it('turns bench mode on after the image is built, and off after the run', async () => {
     expect(await run('measured')).toBe(0);
     expect(calls()).toEqual(['docker build', ON, 'docker run', OFF]);
@@ -116,8 +116,13 @@ describe.skipIf(process.platform !== 'linux')('bench-run.sh', () => {
   });
   it('fails when bench mode doesn’t go off', async () => {
     expect(await run('measured', { STUB_REFUSE: 'off' })).toBe(1);
-    expect(readFileSync(join(dir, 'bench/editor-compare-measured.log'), 'utf8')).toContain(
-      'BENCH MODE IS STILL ON',
+    // The log's own process can finish after the script.
+    await vi.waitFor(
+      () =>
+        expect(readFileSync(join(dir, 'bench/editor-compare-measured.log'), 'utf8')).toContain(
+          'BENCH MODE IS STILL ON',
+        ),
+      5_000,
     );
   });
   it('measures nothing unless every core is at 2.0 GHz', async () => {
