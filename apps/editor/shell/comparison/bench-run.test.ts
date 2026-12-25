@@ -101,6 +101,7 @@ async function run(
 
 const ON = 'sudo -n bench-mode on';
 const OFF = 'sudo -n bench-mode off';
+const creating = (): boolean => existsSync(join(dir, 'client'));
 const switching = (): boolean => calls().includes(ON);
 
 // `flock` and the clocks' files are Linux's, as the bench machine is.
@@ -135,9 +136,8 @@ describe.skipIf(process.platform !== 'linux')('bench-run.sh', { timeout: 30_000 
     }
   });
   it('doesn’t wait for the whole run when killed before there’s a container', async () => {
-    const when = () => existsSync(join(dir, 'client'));
     const from = Date.now();
-    await run('measured', { STUB_CREATE: '1' }, { signal: 'SIGTERM', when, alone: true });
+    await run('measured', { STUB_CREATE: '1' }, { signal: 'SIGTERM', when: creating, alone: true });
     expect(Date.now() - from).toBeLessThan(10_000);
     expect(calls().at(-1)).toBe(OFF);
   });
