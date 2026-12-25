@@ -1,0 +1,176 @@
+import { describe, expect, it } from 'vitest';
+import { compileQuery } from '../../editor/src/query/compile.ts';
+import { PORTS } from '../src/remotes.ts';
+import { readArgs, rotated } from './args.ts';
+import { notADisk } from './files.ts';
+import { bytesBySource, decodeVlq, packageOf, scriptOf, withoutHashes } from './loaded.ts';
+import { hwmKb } from './memory.ts';
+import { countsBetween } from './messages.ts';
+import { keyAt, keyDue, plainError, TYPED } from './passes.ts';
+import { summarize, type Result } from './summary.ts';
+
+/** The query box's text after each of the first `n` keys. */
+const texts = (n: number): string[] => {
+  let text = '';
+  return Array.from({ length: n }, (_, i) => {
+    const key = keyAt(i);
+    text = key === 'Backspace' ? text.slice(0, -1) : text + key;
+    return text;
+  });
+};
+
+describe('the typed text', () => {
+  it('is never a valid query, so nothing typed is published', () => {
+    for (const text of new Set(texts(200))) expect(compileQuery(text).ok, text).toBe(false);
+  });
+  it('goes back to one letter and comes again, never empty', () => {
+    const all = texts(200);
+    expect(all).toContain(TYPED);
+    expect(Math.min(...all.map((t) => t.length))).toBe(1);
+    expect(all.every((t) => TYPED.startsWith(t))).toBe(true);
+    expect(all.every((t, i) => t !== all[i + 1])).toBe(true);
+  });
+  it('lands all over a 60 Hz frame', () => {
+    const frame = 1_000 / 60;
+    const parts = new Set(
+      Array.from({ length: 40 }, (_, n) => Math.floor(((keyDue(n, 100) % frame) / frame) * 8)),
+    );
+    expect(parts.size).toBe(8);
+  });
+});
+
+describe('rotated', () => {
+  it('starts each round one build further along', () => {
+    expect([1, 2, 3, 4].map((r) => rotated(['a', 'b', 'c'], r).join(''))).toEqual([
+      'abc',
+      'bca',
+      'cab',
+      'abc',
+    ]);
+  });
+});
+
+describe('readArgs', () => {
+  it('takes sizes for every pass, and for one', () => {
+    const { sizes } = readArgs(['--sizes', '1,10', '--sizes', 'typing=60']);
+    expect(sizes.typing).toEqual([60]);
+    expect(sizes.scroll).toEqual([1, 10]);
+  });
+  it('wants the sizes of a pass that acts during a parse', () => {
+    expect(() => readArgs(['--passes', 'typing'])).toThrow('--sizes typing=');
+    expect(readArgs(['--passes', 'undisturbed']).sizes.undisturbed).toEqual([1, 10, 60, 200]);
+  });
+  it('refuses what it doesn’t know', () => {
+    expect(() => readArgs(['--passes', 'nap'])).toThrow('nap');
+    expect(() => readArgs(['--engines', 'webkit'])).toThrow('webkit');
+    expect(() => readArgs(['--sizes', 'x'])).toThrow('not a size');
+  });
+});
+
+describe('the code a page loads', () => {
+  it('knows a script by its origin', () => {
+    expect(scriptOf(`http://localhost:${PORTS.engine}/remoteEntry.js`)).toEqual({
+      from: 'engine',
+      path: '/remoteEntry.js',
+    });
+    expect(scriptOf(`http://localhost:${PORTS.shell}/page.css`)).toBeUndefined();
+    expect(scriptOf('http://localhost:1/x.js')).toBeUndefined();
+  });
+  it('decodes a source map’s numbers', () => {
+    expect(decodeVlq('AAgBC')).toEqual([0, 0, 16, 1]);
+    expect(decodeVlq('D')).toEqual([-1]);
+  });
+  it('gives each source its bytes, and the rest to none', () => {
+    // 2 characters of no source, 3 of a, 4 of b; then a line of b.
+    const map = { sources: ['a', 'b'], mappings: 'EAAA,GCAA;AAAA' };
+    expect(Object.fromEntries(bytesBySource('xxaaabbbb\nbé', map))).toEqual({ '': 2, a: 3, b: 7 });
+  });
+  it('names the package behind the topics a path is in', () => {
+    const at = '../node_modules/.pnpm/@isoloop+bus@1_x/node_modules/@isoloop/bus/dist/index.js';
+    expect(packageOf(at)).toBe('@isoloop/bus');
+    expect(packageOf('../node_modules/zod/v4/core/core.js')).toBe('zod');
+    expect(packageOf('../node_modules/preact/dist/preact.mjs')).toBeUndefined();
+    expect(packageOf('../src/remote/Editor.tsx')).toBeUndefined();
+  });
+  it('sets aside a bundler’s hashes and nothing else', () => {
+    expect(withoutHashes('/js/1.b19e543789.js')).toBe('/js/1.#.js');
+    expect(withoutHashes('const a=1')).toBe('const a=1');
+  });
+});
+
+describe('small readers', () => {
+  it('reads the kernel’s peak, and tells a disk from memory', () => {
+    expect(hwmKb('VmPeak:\t 9 kB\nVmHWM:\t  2048 kB\n')).toBe(2_048);
+    expect(hwmKb('')).toBeNull();
+    expect(notADisk(0x0102_1994)).toBe('tmpfs');
+    expect(notADisk(0xef53)).toBeUndefined();
+  });
+  it('subtracts message counts', () => {
+    expect(
+      countsBetween({ total: 3, byType: { a: 3 } }, { total: 9, byType: { a: 3, b: 6 } }),
+    ).toEqual({
+      total: 6,
+      byType: { b: 6 },
+    });
+  });
+  it('keeps local paths out of recorded errors', () => {
+    expect(plainError(new Error('no file at /home/me/some/place.js\nstack'))).toBe(
+      'no file at <path>',
+    );
+  });
+});
+
+const run = (
+  build: Result['build'],
+  round: number,
+  figures: Result['figures'],
+  stopped = false,
+): Result => ({
+  pass: 'undisturbed',
+  engine: 'chromium',
+  mib: 10,
+  build,
+  round,
+  figures,
+  stopped,
+});
+
+describe('summarize', () => {
+  it('gives medians, and differences within each round', () => {
+    const text = summarize(
+      [
+        run('native', 1, { parseMs: 100 }),
+        run('isoloop', 1, { parseMs: 120 }),
+        run('native', 2, { parseMs: 300 }),
+        run('isoloop', 2, { parseMs: 310 }),
+      ],
+      [],
+    );
+    expect(text).toContain('chromium, 10 MiB, 2 rounds');
+    expect(text).toContain('| 200 | – | 215 | +15 (+10 to +20) | – |');
+  });
+  it('says which pages stopped and which runs were left out', () => {
+    const text = summarize(
+      [
+        { ...run('native', 1, {}, true), stage: 'parse', error: 'no reply' },
+        run('isoloop', 1, { parseMs: 1 }),
+      ],
+      [
+        {
+          pass: 'typing',
+          engine: 'firefox',
+          build: 'isoloop',
+          mib: 60,
+          round: 2,
+          why: ['a plan was published'],
+        },
+      ],
+    );
+    expect(text).toContain('page stopped during parse (no reply)');
+    expect(text).toContain('- typing, firefox, 60 MiB, Isoloop, round 2: a plan was published');
+  });
+  it('says there were too few samples', () => {
+    const text = summarize([{ ...run('isoloop', 1, { echoSamples: 4 }), pass: 'typing' }], []);
+    expect(text).toContain('too few');
+  });
+});

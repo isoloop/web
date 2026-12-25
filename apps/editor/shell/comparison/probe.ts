@@ -1,0 +1,425 @@
+// What the comparison measures inside the page: one init script, the same in
+// all three builds. It reads the page's own `data-` attributes (decision 99)
+// from mutation observers, keeps everything in memory, and hands it over once,
+// at the end (`snapshot`): nothing outside the page polls it during a parse.
+//
+// Times are `performance.now()` ms on the page's clock. The parse clock starts
+// at the file input's `change` event, so it includes the hand-off of the file,
+// unlike the strip's "Parse time", which starts at the first progress record.
+//
+// Playwright sends `installProbe` to the page as text, so everything it uses
+// is inside it.
+
+/** What a pass asks of the probe. */
+export interface ArmOptions {
+  /** Record keys and the query text they change. */
+  typing?: boolean;
+  /** Scroll the input viewer, and jump to pages it hasn't read, until the parse ends. */
+  scroll?: ScrollOptions;
+  /** Press the engine's Crash once this share of the file is parsed (0 to 1). */
+  crashAt?: number;
+}
+
+export interface ScrollOptions {
+  /** Speed of the continuous scroll, CSS px a second. */
+  pxPerSec: number;
+  /** How long each stretch of continuous scrolling lasts, ms. */
+  scrollMs: number;
+  /** Jumps after each stretch, and the time between two of them, ms. */
+  jumps: number;
+  jumpMs: number;
+}
+
+/** One progress record as the page showed it. */
+export interface Seen {
+  at: number;
+  bytes: number;
+  /** The strip's "Parsed again". */
+  again: number;
+}
+
+export interface Jump {
+  /** When the jump was due: a late timer counts against the page. */
+  due: number;
+  /** When every row in view had its text; undefined when it never did. */
+  filled?: number;
+  /** Page replies that came in between; 0 means the rows were kept from before. */
+  replies: number;
+}
+
+/** A press on the page, and what the file controls said after. */
+export interface FileAction {
+  label: string;
+  start: number;
+  end?: number;
+  message?: string;
+}
+
+export interface Snapshot {
+  now: number;
+  /** The file input's `change`. */
+  opened?: number;
+  size?: number;
+  /** The first progress record that names the file. */
+  firstProgress?: number;
+  /** The first output row with its text. */
+  firstOutputRow?: number;
+  /** The page shows the whole file parsed. */
+  parsed?: number;
+  /** The strip's own "Parse time" at the end, ms. */
+  stripParseMs?: number;
+  progress: Seen[];
+  frames: number[];
+  /** Key presses in the query box, as the page heard them. */
+  keys: { stamp: number; heard: number; frame?: number; echo?: number }[];
+  /** Stretches of continuous scrolling, from and to. */
+  scrolls: [number, number][];
+  jumps: Jump[];
+  /** When Crash was pressed, and the bytes the page showed parsed then. */
+  crash?: { at: number; bytes: number };
+  /** Each time the status bar's count of engine restarts went up. */
+  restarts: number[];
+  actions: FileAction[];
+  statsShown?: number;
+  records?: number;
+  /** What makes the page's figures unfit to use, each once. */
+  problems: string[];
+}
+
+export interface ProbeApi {
+  arm(options: ArmOptions): void;
+  /** Settles when the parse ends or can't. */
+  ended: Promise<void>;
+  /** Settles when the file controls' next action does. */
+  action(label: string): Promise<void>;
+  now(): number;
+  snapshot(): Snapshot;
+}
+
+declare global {
+  interface Window {
+    compareProbe: ProbeApi;
+  }
+}
+
+/* oxlint-disable unicorn/consistent-function-scoping -- installProbe() is sent to the page whole */
+export function installProbe(): void {
+  const s: Snapshot = {
+    now: 0,
+    progress: [],
+    frames: [],
+    keys: [],
+    scrolls: [],
+    jumps: [],
+    restarts: [],
+    actions: [],
+    problems: [],
+  };
+  let end = (): void => {};
+  const ended = new Promise<void>((resolve) => {
+    end = resolve;
+  });
+  const problem = (text: string): void => {
+    if (!s.problems.includes(text)) s.problems.push(text);
+  };
+  const num = (el: Element | null | undefined, name: string): number | undefined => {
+    const v = el?.getAttribute(name);
+    return v === null || v === undefined || v === '' ? undefined : Number(v);
+  };
+
+  const frame = (): void => {
+    s.frames.push(performance.now());
+    requestAnimationFrame(frame);
+  };
+
+  window.addEventListener(
+    'change',
+    (e) => {
+      const t = e.composedPath()[0];
+      if (t instanceof HTMLInputElement && t.type === 'file') s.opened ??= performance.now();
+    },
+    true,
+  );
+
+  /** The editor's root: its open shadow root as an isolate, the surface itself on the main thread. */
+  const editorRoot = (): ParentNode => {
+    const surface = document.querySelector('[data-surface="editor"]');
+    if (!surface) throw new Error('no editor surface');
+    for (const el of [surface, ...surface.querySelectorAll('*')]) {
+      if (el.shadowRoot?.querySelector('[data-part="editor"]')) return el.shadowRoot;
+    }
+    return surface;
+  };
+  const need = (root: ParentNode, selector: string): Element => {
+    const el = root.querySelector(selector);
+    if (!el) throw new Error(`the page has no ${selector}`);
+    return el;
+  };
+
+  const watchStrip = (options: ArmOptions): void => {
+    const strip = need(document, 'aside.metrics-strip');
+    const parsed = need(strip, '[data-metric="parsed"]');
+    const again = need(strip, '[data-metric="parsed-again"]');
+    const crash = document.querySelector<HTMLButtonElement>(
+      '[data-controls="engine"] button[name="crash"]',
+    );
+    const read = (): void => {
+      if (s.opened === undefined || s.parsed !== undefined) return;
+      const bytes = num(parsed, 'data-value');
+      const size = num(parsed, 'data-size');
+      if (bytes === undefined || size === undefined) return;
+      const at = performance.now();
+      const seen = { at, bytes, again: num(again, 'data-value') ?? 0 };
+      const last = s.progress.at(-1);
+      if (last?.bytes === seen.bytes && last.again === seen.again) return;
+      s.firstProgress ??= at;
+      s.size = size;
+      s.progress.push(seen);
+      if (bytes >= size) {
+        s.parsed = at;
+        end();
+      } else if (
+        options.crashAt !== undefined &&
+        s.crash === undefined &&
+        bytes >= size * options.crashAt
+      ) {
+        s.crash = { at, bytes };
+        if (!crash || crash.disabled) problem('the crash control was off');
+        crash?.click();
+      }
+    };
+    new MutationObserver(read).observe(strip, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-value', 'data-size'],
+    });
+  };
+
+  const watchStatus = (root: ParentNode): void => {
+    const status = need(document, '.status-bar');
+    let restarts = num(status.querySelector('[data-restarts]'), 'data-restarts') ?? 0;
+    const read = (): void => {
+      const now = num(status.querySelector('[data-restarts]'), 'data-restarts') ?? 0;
+      if (now > restarts) s.restarts.push(performance.now());
+      restarts = now;
+      const degraded = status.querySelector('[data-degraded]')?.getAttribute('data-degraded');
+      if (degraded) problem(`the bus kept its topics in memory: ${degraded}`);
+      const failure = status.querySelector('[data-failure]');
+      if (failure) {
+        problem(`stopped: ${failure.textContent}`);
+        end();
+      }
+    };
+    read();
+    new MutationObserver(read).observe(status, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['data-restarts'],
+    });
+    const blocked = need(root, 'output[data-engine]');
+    new MutationObserver(() => {
+      const code = blocked.getAttribute('data-blocked');
+      if (!code) return;
+      problem(`the parse was blocked: ${code}`);
+      end();
+    }).observe(blocked, { attributes: true, attributeFilter: ['data-blocked'] });
+    const query = need(root, '[data-query]');
+    new MutationObserver(() => problem('a plan was published')).observe(query, {
+      attributes: true,
+      attributeFilter: ['data-plan'],
+    });
+  };
+
+  const watchOutput = (root: ParentNode): void => {
+    const viewer = need(root, '[data-viewer="output"]');
+    const observer = new MutationObserver(() => {
+      if (s.opened === undefined) return;
+      const row = viewer.querySelector('.viewer-row[data-line]:not([data-pending]) .viewer-text');
+      if (!row?.textContent) return;
+      s.firstOutputRow = performance.now();
+      observer.disconnect();
+    });
+    observer.observe(viewer, { subtree: true, childList: true, characterData: true });
+  };
+
+  const watchTyping = (root: ParentNode): void => {
+    const query = need(root, '[data-query]');
+    const input = need(query, 'input');
+    /** Keys whose text hasn't shown yet, with the box's text after each. */
+    let pending: { key: Snapshot['keys'][number]; text: string }[] = [];
+    let last: Snapshot['keys'][number] | undefined;
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.composedPath()[0] !== input) return;
+        last = { stamp: e.timeStamp, heard: performance.now() };
+        s.keys.push(last);
+      },
+      true,
+    );
+    window.addEventListener(
+      'input',
+      (e) => {
+        if (e.composedPath()[0] !== input || !(input instanceof HTMLInputElement) || !last) return;
+        const key = last;
+        pending.push({ key, text: input.value });
+        requestAnimationFrame(() => {
+          key.frame = performance.now();
+        });
+      },
+      true,
+    );
+    // The query's error repeats the text with the problem marked, so each key
+    // changes it, through the thread the editor runs on.
+    new MutationObserver(() => {
+      const el = query.querySelector('.query-text');
+      if (!el) return;
+      const text = el.textContent;
+      // A problem at the very end is marked with a space of its own.
+      const shown = el.querySelector('.query-mark[data-at-end]') ? text.slice(0, -1) : text;
+      const i = pending.findIndex((p) => p.text === shown);
+      if (i === -1) return;
+      // A redraw that skipped some keys' texts shows them all.
+      const done = pending.slice(0, i + 1);
+      pending = pending.slice(i + 1);
+      requestAnimationFrame(() => {
+        for (const { key } of done) key.echo = performance.now();
+      });
+    }).observe(query, { subtree: true, childList: true, characterData: true });
+  };
+
+  const scrollInput = (root: ParentNode, o: ScrollOptions): void => {
+    const viewer = need(root, '[data-viewer="input"]');
+    const port = (): Element => need(viewer, '.viewer-port');
+    const parsedPx = (): number => num(viewer, 'data-parsed-px') ?? 0;
+    const replies = (): number => num(viewer, 'data-page-replies') ?? 0;
+    const viewPx = 600;
+    // Fixed steps through the parsed part, so each build jumps to the same shares of it.
+    let step = 0;
+    const share = (): number => {
+      step += 1;
+      return (step * 0.618_033_988_75) % 1;
+    };
+    const over = (): boolean => s.parsed !== undefined || s.problems.length > 0;
+    // The place as the browser took it: Firefox rounds one past a million px to an eighth of a px.
+    const full = (): boolean =>
+      num(viewer, 'data-scroll-top') === port().scrollTop &&
+      viewer.querySelector('.viewer-row[data-line]') !== null &&
+      viewer.querySelector('.viewer-row[data-pending], .viewer-row[data-unparsed]') === null;
+
+    const jump = (left: number, due: number): void => {
+      if (over()) return;
+      const room = parsedPx() - viewPx;
+      if (left === 0 || room < viewPx) {
+        glide();
+        return;
+      }
+      const j: Jump = { due, replies: 0 };
+      const before = replies();
+      const top = Math.floor(share() * room);
+      const next = (): void => {
+        const at = Math.max(due + o.jumpMs, performance.now());
+        setTimeout(() => jump(left - 1, at), at - performance.now());
+      };
+      const observer = new MutationObserver(() => {
+        if (!full()) return;
+        observer.disconnect();
+        j.filled = performance.now();
+        j.replies = replies() - before;
+        next();
+      });
+      observer.observe(viewer, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ['data-scroll-top', 'data-pending', 'data-unparsed'],
+      });
+      s.jumps.push(j);
+      port().scrollTop = top;
+    };
+
+    /** Scrolls by the time that has passed, from a place the parse has gone past. */
+    const glide = (): void => {
+      const from = performance.now();
+      const length = (o.pxPerSec * o.scrollMs) / 1_000;
+      const base = Math.floor(share() * Math.max(0, parsedPx() - viewPx - length));
+      const move = (): void => {
+        const now = performance.now();
+        if (over() || now - from >= o.scrollMs) {
+          s.scrolls.push([from, now]);
+          if (!over()) setTimeout(() => jump(o.jumps, performance.now()), 0);
+          return;
+        }
+        port().scrollTop = base + Math.floor(((now - from) * o.pxPerSec) / 1_000);
+        requestAnimationFrame(move);
+      };
+      requestAnimationFrame(move);
+    };
+
+    const observer = new MutationObserver(() => {
+      if (s.opened === undefined || parsedPx() < 2 * viewPx) return;
+      observer.disconnect();
+      glide();
+    });
+    observer.observe(viewer, { attributes: true, attributeFilter: ['data-parsed-px'] });
+  };
+
+  window.compareProbe = {
+    ended,
+    arm(options) {
+      const root = editorRoot();
+      watchStrip(options);
+      watchStatus(root);
+      watchOutput(root);
+      if (options.typing) watchTyping(root);
+      if (options.scroll) scrollInput(root, options.scroll);
+      requestAnimationFrame(frame);
+    },
+    action(label) {
+      const files = need(document, 'section.open-files');
+      let resolve = (): void => {};
+      const promise = new Promise<void>((done) => {
+        resolve = done;
+      });
+      const a: FileAction = { label, start: 0 };
+      s.actions.push(a);
+      window.addEventListener(
+        'click',
+        () => {
+          a.start = performance.now();
+        },
+        { capture: true, once: true },
+      );
+      let busy = false;
+      const observer = new MutationObserver(() => {
+        if (files.querySelector('[data-busy]')) {
+          busy = true;
+          return;
+        }
+        if (!busy) return;
+        observer.disconnect();
+        a.end = performance.now();
+        const said = files.querySelector('[data-message]')?.textContent;
+        if (said) a.message = said;
+        resolve();
+      });
+      observer.observe(files, { subtree: true, childList: true });
+      return promise;
+    },
+    now: () => performance.now(),
+    snapshot() {
+      s.now = performance.now();
+      const ms = num(document.querySelector('[data-metric="parse-time"]'), 'data-value');
+      if (ms !== undefined) s.stripParseMs = ms;
+      const root = editorRoot();
+      const shown = num(root.querySelector('[data-stats-shown]'), 'data-stats-shown');
+      if (shown !== undefined) s.statsShown = shown;
+      const records = num(root.querySelector('[data-panel="summary"]'), 'data-records');
+      if (records !== undefined) s.records = records;
+      return s;
+    },
+  };
+}
+/* oxlint-enable unicorn/consistent-function-scoping */
