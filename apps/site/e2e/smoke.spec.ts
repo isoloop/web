@@ -164,7 +164,10 @@ for (const path of ['/features/', '/examples/']) {
           expect(box?.width, `the width of "${label}"`).toBeGreaterThan(10);
         }),
       );
-      await expect(page.locator(`#${id} .ui-delta-caption`).first()).toBeHidden();
+      // Every block's repeated caption, not only the panel's first.
+      const repeated = await page.locator(`#${id} .ui-delta-caption`).all();
+      expect(repeated.length).toBeGreaterThan(0);
+      await Promise.all(repeated.map((caption) => expect(caption).toBeHidden()));
     }, Promise.resolve());
   });
 }
