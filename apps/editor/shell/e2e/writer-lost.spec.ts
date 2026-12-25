@@ -4,9 +4,19 @@
 // opening the file again starts over through a new writer. The worker is lost
 // either way a page can see it: a script error, which raises the worker's
 // `error` event, or its end with no event at all (`close()` in the worker).
+// A count query that runs into the loss leaves no count of 0 in the output
+// (isoloop/web#503).
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
-import { openMade, output, outputDone, outputPort } from './output-file.ts';
+import {
+  killEditor,
+  openMade,
+  output,
+  outputDone,
+  outputPort,
+  summary,
+  typeQuery,
+} from './output-file.ts';
 
 const LINES = 20_000;
 const editor = (page: Page) => page.locator('[data-surface="editor"] [data-part="editor"]');
@@ -78,3 +88,83 @@ for (const [build, path] of [
       await expect(editor(page).locator('output')).not.toHaveAttribute('data-blocked');
       await expect(editor(page).getByRole('alert')).toHaveCount(0);
     });
+
+/** Waits until output pages asked for from now on are answered, then checks line 1 shows nothing. */
+async function lineOneIsBlank(page: Page): Promise<void> {
+  // The viewer writes its count of replies when it draws, and a reply with no
+  // lines draws nothing: a scroll of a pixel, with line 1 still in view, does.
+  const replies = async (): Promise<number> => {
+    await outputPort(page).evaluate((el) => {
+      el.scrollTop = el.scrollTop === 0 ? 1 : 0;
+    });
+    return Number(await output(page).getAttribute('data-page-replies'));
+  };
+  const before = await replies();
+  // The second reply after this was asked for after it.
+  await expect.poll(replies, { timeout: 15_000 }).toBeGreaterThan(before + 1);
+  await expect(row(page, 'output', 1)).toHaveText('');
+}
+
+test('native: a count that ran into the loss shows no count when line 1 loads again', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('./native/');
+  await openMade(page, 'short', LINES);
+  await outputDone(page, LINES);
+  // Far enough down, a block of 200 lines at a time, that line 1 is dropped (KEEP_BLOCKS).
+  for (let line = 201; line <= 16_001; line += 200) {
+    // oxlint-disable-next-line no-await-in-loop -- one block after another
+    await outputPort(page).evaluate(
+      (el, top) => {
+        el.scrollTop = top;
+      },
+      (line - 1) * 20,
+    );
+    // oxlint-disable-next-line no-await-in-loop
+    await expect(row(page, 'output', line)).toHaveText(`{"n":${line}}`);
+  }
+  await loseWriter(page, 'close');
+  await typeQuery(page, '| count');
+  await expect(editor(page).locator('output')).toHaveAttribute('data-blocked', 'failed');
+  await outputPort(page).evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await lineOneIsBlank(page);
+  await expect(summary(page)).toContainText(LINES.toLocaleString('en'));
+  // The file opened again has the count.
+  await openMade(page, 'short', 300);
+  await outputDone(page, 1);
+  await expect(row(page, 'output', 1)).toHaveText('{"count":300}');
+});
+
+/** 300 lines parsed with the engine on the main thread and the editor in an isolate, which can restart. */
+async function openInIsolate(page: Page): Promise<void> {
+  await page.goto('./?editor=isolate&engine=main');
+  await openMade(page, 'short', 300);
+  await outputDone(page, 300);
+}
+
+test('engine=main: a count that ran into the loss shows no count once the editor restarts', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await openInIsolate(page);
+  await loseWriter(page, 'close');
+  await typeQuery(page, '| count');
+  await expect(editor(page).locator('output')).toHaveAttribute('data-blocked', 'failed');
+  await killEditor(page);
+  await lineOneIsBlank(page);
+});
+
+test('engine=main: a count made before the loss stays once the editor restarts', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await openInIsolate(page);
+  await typeQuery(page, '| count');
+  await outputDone(page, 1);
+  await loseWriter(page, 'close');
+  await killEditor(page);
+  await expect(row(page, 'output', 1)).toHaveText('{"count":300}');
+});

@@ -29,6 +29,7 @@ import type { Expected } from '../contract/fixtures/expected.ts';
 import expectedJson from '../contract/fixtures/expected.json';
 import { FIXTURES, generate, sha256 } from '../contract/fixtures/generate.ts';
 import { PLANS } from '../contract/fixtures/plans.ts';
+import type { QueryPlan } from '../contract/plan.ts';
 import {
   createMemoryOutput,
   createOpfsOutput,
@@ -2077,6 +2078,25 @@ describe('startEngine with a writer worker, as on the main thread (decision 80)'
       expect(blocked()).toEqual([]);
     });
 
+    const count = { n: { fn: 'count' as const } };
+    it.each<[string, QueryPlan, 'fail' | 'end']>([
+      ['a count, with an error', { aggregate: count }, 'fail'],
+      ['a count, with no event', { aggregate: count }, 'end'],
+      ['a count by a field', { aggregate: count, groupBy: ['a'] }, 'end'],
+      ['a plain plan', { filter: [] }, 'end'],
+    ])(
+      'has no output lines for a plan that ran into the loss: %s (isoloop/web#503)',
+      async (_what, plan, how) => {
+        const { bus, ports, request, blocked } = await parsedThrough(fakeDirectory());
+        if (how === 'fail') ports[0].fail('out of memory');
+        else ports[0].end();
+        await bus.publish(query, { ...plan, planId: 'p1' });
+        await vi.waitFor(() => expect(blocked()).toHaveLength(1));
+        expect(await request(outputPage)).toMatchObject({ lines: [], total: 0 });
+        expect(await request(inputPage)).toMatchObject({ lines });
+      },
+    );
+
     it('says nothing under an aggregate, whose groups the engine keeps', async () => {
       const { bus, ports, request, values, blocked } = await parsedThrough(fakeDirectory());
       await bus.publish(query, { aggregate: { n: { fn: 'count' } }, planId: 'p1' });
@@ -2089,9 +2109,13 @@ describe('startEngine with a writer worker, as on the main thread (decision 80)'
     });
 
     it('says nothing while the output is in memory, which outlives the worker', async () => {
-      const { ports, request, blocked } = await parsedThrough(undefined);
+      const { bus, ports, request, blocked } = await parsedThrough(undefined);
       ports[0].end();
       expect(await request(outputPage)).toMatchObject({ lines, total: 3 });
+      await bus.publish(query, { aggregate: { n: { fn: 'count' } }, planId: 'p1' });
+      await vi.waitFor(async () =>
+        expect(await request(outputPage)).toMatchObject({ lines: ['{"n":3}'], total: 1 }),
+      );
       expect(blocked()).toEqual([]);
     });
   });
