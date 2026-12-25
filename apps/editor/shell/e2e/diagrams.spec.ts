@@ -61,7 +61,8 @@ async function watchPolicy(page: Page): Promise<() => Promise<string[]>> {
 }
 
 // The viewer reads its fonts from a block in the page before any export, so a
-// page without that block gives no file (isoloop/web#497).
+// page without that block gives no file (isoloop/web#497). A script the pages
+// share fills it; while it's empty, the file has no fonts inside.
 test('a diagram exports as an SVG file with its fonts inside', async ({ page, messages }) => {
   await page.route('**/architecture/*', (route) =>
     route.fulfill({ path: DIR + new URL(route.request().url()).pathname.split('/').at(-1) }),
