@@ -778,6 +778,10 @@
   width: auto;
   min-width: 10rem;
 }
+/* One-word row names need no minimum, which leaves the room to the Δ. */
+.ui-delta-tables .ui-delta-table[data-short-names] tbody th[scope='row'] {
+  min-width: 0;
+}
 .ui-delta-table thead th.ui-delta-pair {
   border-bottom: 1px solid var(--ui-rule);
   color: var(--ui-text-muted);
