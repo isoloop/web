@@ -11,7 +11,8 @@
 // included, is tried again after RETRY_MS, then twice as long after each
 // failure in a row, up to MAX_RETRY_MS, and after RETRY_MS again once a
 // reply comes. A reply that says the output can't be paged (`unavailable`,
-// decision 79) stops the asking until the next `reset`.
+// decision 79) stops the asking until the next `reset`, or, for an aggregate
+// the parse stopped in the middle of, until the parse goes on (`resume`).
 import type { PageReply } from 'editor-contracts';
 import { busSize } from './size.ts';
 
@@ -80,17 +81,27 @@ export interface Pages {
    */
   refresh(): void;
   /**
-   * Asks for the first line once, whatever the view: for an output whose
-   * records say it has no lines, which may be because the engine dropped it
-   * over the memory cap, so a reply's `unavailable` comes.
+   * Asks for the first line, whatever the view, so a reply's `unavailable`
+   * comes: for an output whose records say it has no lines, which may be
+   * because the engine dropped it over the memory cap, and for one whose
+   * parse stopped. It waits for a free slot, and asks again after a failure;
+   * the pages that have come stay.
    */
   probe(): void;
+  /**
+   * The parse goes on after a stop, as when its engine restarted: an
+   * aggregate that was incomplete is being made again, so its lines are asked
+   * for again. Any other output's pages, and one over the memory cap, stay
+   * as they are. Replies on the way are ignored: one from before the restart
+   * could still say the aggregate is incomplete.
+   */
+  resume(): void;
   /** Stops asking; replies on the way are ignored. */
   stop(): void;
   readonly reads: Readonly<PageReads>;
   /** The last request failed and no reply has come since: the engine isn't answering. */
   readonly unanswered: boolean;
-  /** Why the lines can't be paged, from a reply, until the next `reset`. */
+  /** Why the lines can't be paged, from a reply, until the next `reset` or `resume`. */
   readonly unavailable: PageReply['unavailable'];
 }
 
@@ -116,7 +127,7 @@ export function createPages(options: PagesOptions): Pages {
   const asking = new Set<number>();
   const reads: PageReads = { replies: 0, failed: 0, maxBytes: 0, maxCount: 0 };
   let view = { first: 0, end: 0, total: 0 };
-  /** Bumped by `reset`, so replies to an earlier generation are dropped. */
+  /** Bumped by `reset`, `refresh` and `resume`, so replies to an earlier generation are dropped. */
   let generation = 0;
   let stopped = false;
   /** When the soonest wake-up already set fires (`now()` time), or Infinity for none. */
@@ -127,6 +138,8 @@ export function createPages(options: PagesOptions): Pages {
   let failures = 0;
   /** A reply said the lines can't be paged: nothing more is asked until a reset. */
   let unavailable: PageReply['unavailable'];
+  /** The probe wanted now, waiting for a slot, its reply or a retry; a new object for each. */
+  let probing: { waiting: boolean; failures: number } | undefined;
 
   /** The next request the view needs, nearest its top first, or none. */
   const nextAsk = (): { block: number; ask: PageAsk } | { wait: number } | undefined => {
@@ -184,8 +197,54 @@ export function createPages(options: PagesOptions): Pages {
     }
   };
 
+  /** Sends the wanted probe, once a slot is free. */
+  const sendProbe = (): void => {
+    const mine = probing;
+    if (mine === undefined || !mine.waiting || outstanding >= IN_FLIGHT) return;
+    mine.waiting = false;
+    outstanding += 1;
+    request({ of, from: 0, count: 1 }).then(
+      (reply) => {
+        outstanding -= 1;
+        if (stopped) return;
+        if (probing === mine) {
+          probing = undefined;
+          if (reply.unavailable !== undefined) {
+            unavailable = reply.unavailable;
+            onChange();
+          }
+        }
+        pump();
+      },
+      () => {
+        outstanding -= 1;
+        if (stopped) return;
+        if (probing === mine) {
+          mine.failures += 1;
+          later(
+            () => {
+              mine.waiting = true;
+              pump();
+            },
+            Math.min(RETRY_MS * 2 ** (mine.failures - 1), MAX_RETRY_MS),
+          );
+        }
+        pump();
+      },
+    );
+  };
+
+  const refresh = (): void => {
+    generation += 1;
+    failures = 0;
+    blocks.clear();
+    asking.clear();
+    pump();
+  };
+
   const pump = (): void => {
     if (stopped) return;
+    sendProbe();
     while (outstanding < IN_FLIGHT) {
       const next = nextAsk();
       if (!next) return;
@@ -254,36 +313,27 @@ export function createPages(options: PagesOptions): Pages {
       blocks.clear();
       asking.clear();
       unavailable = undefined;
+      probing = undefined;
       // The old view is another file's: nothing is asked until `show` gives the new one.
       view = { first: 0, end: 0, total: 0 };
     },
     probe() {
-      if (stopped || unavailable !== undefined || outstanding >= IN_FLIGHT) return;
-      const asked = generation;
-      outstanding += 1;
-      request({ of, from: 0, count: 1 }).then(
-        (reply) => {
-          outstanding -= 1;
-          if (stopped || asked !== generation) return;
-          if (reply.unavailable !== undefined) {
-            unavailable = reply.unavailable;
-            onChange();
-          }
-          pump();
-        },
-        () => {
-          outstanding -= 1;
-          if (!stopped) pump();
-        },
-      );
+      if (stopped || unavailable !== undefined) return;
+      probing = { waiting: true, failures: 0 };
+      pump();
     },
-    refresh() {
+    resume() {
+      probing = undefined;
+      if (unavailable === 'incomplete_aggregate') {
+        unavailable = undefined;
+        refresh();
+        return;
+      }
       generation += 1;
-      failures = 0;
-      blocks.clear();
       asking.clear();
       pump();
     },
+    refresh,
     stop() {
       stopped = true;
       generation += 1;
