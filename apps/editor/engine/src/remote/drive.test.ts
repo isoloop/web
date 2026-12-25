@@ -1,7 +1,7 @@
 // The parse loop with no bus (decisions 8 and 68), as the native builds run
 // it: the same stamping the Isoloop build publishes, and the same over
 // `postMessage` in a worker (`serveEngine` and `engineClient`).
-import { BLOCK_MS, busy, ERRORS_PER_FILE } from 'editor-contracts';
+import { BLOCK_MS, busy, ERRORS_PER_FILE, type Progress } from 'editor-contracts';
 import {
   engineClient,
   type EngineCall,
@@ -383,6 +383,43 @@ describe('the parse loop with no bus', () => {
         error.mockRestore();
       },
     );
+
+    it('names the count its reader has when a publish fails with the next plan already applied (isoloop/web#435)', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const engine = createTsEngine();
+      const parse = engine.parse.bind(engine);
+      engine.parse = () => parse({ sliceMs: 1 });
+      const blocked: Progress[] = [];
+      let sent = 0;
+      const driver = driveEngine({
+        engine,
+        publishEveryMs: 0,
+        onState: async () => {
+          sent += 1;
+          if (sent < 3) return;
+          driver.query({ filter: [] }, 'p2');
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          throw new Error('the bus refused the publish');
+        },
+        onBlocked: (progress) => blocked.push(progress),
+      });
+      driver.query(count, 'p1');
+      driver.open(file);
+      await vi.waitFor(() => expect(blocked).toHaveLength(1));
+      const [stop] = blocked;
+      expect(stop).toMatchObject({ planId: 'p1', aggregate: true, outputLines: 1 });
+      expect(stop?.outputBytes).toBeLessThan(stop?.size ?? 0);
+      // What the engine answers is as before: p2 is applied, and made nothing.
+      expect(await driver.page(ask)).toEqual({
+        of: 'output',
+        from: 0,
+        lines: [],
+        cut: [],
+        total: 0,
+      });
+      await driver.stop();
+      error.mockRestore();
+    });
 
     it('keeps the lines of a plain plan', async () => {
       const { driver, last } = await stopUnder({ filter: [] }, { stopAfter: someLines });
