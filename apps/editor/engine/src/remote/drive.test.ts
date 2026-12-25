@@ -118,6 +118,32 @@ describe('the parse loop with no bus', () => {
     error.mockRestore();
   });
 
+  it('has no output to page when a plan’s first slice fails, and keeps a count made before a stop', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const engine = createTsEngine();
+    const { driver, blocked, done } = drive(engine);
+    const count = PLANS['count'] ?? expect.fail('no plan');
+    const output = () => driver.page({ of: 'output', from: 0, count: 2 });
+    driver.query(count, 'p1');
+    driver.open(opened);
+    await done();
+    const counted = await output();
+    expect(counted).toMatchObject({ lines: want.outputs['count']?.head, total: 1 });
+
+    // Stopped with the count made: it stays.
+    driver.crash();
+    await vi.waitFor(() => expect(blocked).toHaveLength(1));
+    expect(await output()).toEqual(counted);
+
+    // Stopped before the file's first slice, the plan's count was never made.
+    vi.spyOn(engine, 'parse').mockRejectedValueOnce(new Error('the file changed'));
+    driver.open({ ...opened, id: 'f2' });
+    await vi.waitFor(() => expect(blocked).toHaveLength(2));
+    expect(await output()).toMatchObject({ lines: [], total: 0 });
+    await driver.stop();
+    error.mockRestore();
+  });
+
   it('stops with `failed` on a crash mid-parse, sends nothing after, and parses the next open', async () => {
     const events: string[] = [];
     const states: DriverState[] = [];

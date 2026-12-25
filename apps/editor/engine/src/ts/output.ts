@@ -110,9 +110,10 @@ export interface SyncFile {
 }
 
 /**
- * Whether opening a sync access handle failed because another handle holds
- * the file (decision 30): `NoModificationAllowedError` on Chromium and
- * Firefox, `InvalidStateError` on WebKit.
+ * Whether opening a sync access handle on a file, or removing the file,
+ * failed because another handle holds it (decision 30):
+ * `NoModificationAllowedError`, but `InvalidStateError` for a handle WebKit
+ * can't open.
  */
 export const isOpenElsewhere = (e: unknown): boolean =>
   e instanceof DOMException &&

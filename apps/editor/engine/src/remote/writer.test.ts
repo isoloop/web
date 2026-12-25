@@ -207,7 +207,7 @@ describe('the writer worker (decision 80)', () => {
     }
   });
 
-  it('tries a removal again when WebKit says the file is held (InvalidStateError)', async () => {
+  it('tries a removal again when it fails with InvalidStateError, the other name for a held file', async () => {
     const dir = fakeDirectory();
     await (await writerClient(fakeWriterPort(dir)).openOutput('late')).append(['x']);
     // Held for the first try only.
