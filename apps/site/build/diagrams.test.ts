@@ -1,9 +1,12 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  buildDiagramFiles,
   decodeDataUrl,
+  editorDiagrams,
   extractDataUrls,
   inlineLeftovers,
   patchViewerScript,
@@ -69,6 +72,19 @@ describe('rewritePage', () => {
     expect(out).toMatch(
       /^<html><head><meta http-equiv="Content-Security-Policy" content="default-src 'self'"><script src="\/assets\/ui-theme-1.js" data-archify><\/script><link rel="stylesheet" href=".\/dg-inline-1.css"><meta name="robots" content="noindex, indexifembedded"><title>/,
     );
+  });
+
+  it('replaces the page’s own robots tag, and leaves one in a data block', () => {
+    const data = '<script type="application/json">{"a":"<meta name=robots>"}</script>';
+    const out = rewritePage(
+      `<html><head><title>t</title><meta name="robots" content="noindex"></head><body>${data}</body></html>`,
+      new Map(),
+      { csp: "default-src 'self'", themeSrc: '/t.js', inlineCss: './c.css' },
+    );
+    expect(out.replace(data, '').match(/<meta name="robots"[^>]*>/g)).toEqual([
+      '<meta name="robots" content="noindex, indexifembedded">',
+    ]);
+    expect(out).toContain(data);
   });
 
   it('fails on anything inline it can not rewrite', () => {
@@ -154,5 +170,66 @@ describe('viewBoxRatio', () => {
     expect(viewBoxRatio(html)).toBeCloseTo(1422 / 846);
     expect(viewBoxRatio('<div class="diagram-container"><svg></svg></div>')).toBeUndefined();
     expect(viewBoxRatio('<svg viewBox="0 0 2 1"></svg>')).toBeUndefined();
+  });
+});
+
+describe('the editor’s diagrams', () => {
+  const dir = fileURLToPath(new URL('../../editor/architecture', import.meta.url));
+  const opts = { csp: "default-src 'self'", themeSrc: '/assets/ui-theme-1.js' };
+  const build = (from: string): Map<string, string> =>
+    new Map(
+      buildDiagramFiles(editorDiagrams(from), opts).map((f) => [
+        f.fileName,
+        typeof f.source === 'string' ? f.source : '',
+      ]),
+    );
+  const PAGES = ['isoloop', 'native', 'native-workers', 'start-up'];
+
+  it('come out as four pages under /examples/editor/architecture/, with the files they load', () => {
+    const files = build(dir);
+    const at = 'examples/editor/architecture/';
+    expect([...files.keys()].filter((f) => f.endsWith('.html')).toSorted()).toEqual(
+      PAGES.map((name) => `${at}${name}.html`).toSorted(),
+    );
+    for (const [name, source] of files) {
+      expect(name.startsWith(at), name).toBe(true);
+      const loads = name.endsWith('.css')
+        ? source.matchAll(/url\("\.\/([^"]+)"\)/g)
+        : name.endsWith('.html')
+          ? source.matchAll(/<(?:script|link)\b[^>]*\s(?:src|href)="\.\/([^"]+)"/g)
+          : [];
+      for (const [, file] of loads)
+        expect(files.has(`${at}${file}`), `${name}: ${file}`).toBe(true);
+    }
+  });
+
+  it('carry the policy first in <head>, one robots tag, and nothing inline', () => {
+    const files = build(dir);
+    for (const name of PAGES) {
+      const html = files.get(`examples/editor/architecture/${name}.html`) ?? '';
+      expect(html, name).toMatch(
+        /<head>\s*<meta http-equiv="Content-Security-Policy" content="default-src 'self'">/,
+      );
+      expect(html.match(/<meta\b[^>]*\bname="robots"[^>]*>/g), name).toEqual([
+        '<meta name="robots" content="noindex, indexifembedded">',
+      ]);
+      expect(inlineLeftovers(html), name).toEqual([]);
+      expect(html, name).toContain('<script type="text/css" id="archify-fonts">');
+    }
+  });
+
+  it('fail the build when a page brings something inline', () => {
+    const copy = mkdtempSync(join(tmpdir(), 'editor-diagrams-'));
+    cpSync(dir, copy, { recursive: true });
+    const page = join(copy, 'native.html');
+    const html = readFileSync(page, 'utf8');
+    for (const [inline, error] of [
+      ['<style>p{}</style>', /<style> block/],
+      ['<script>alert(1)</script>', /inline <script>/],
+      ['<p onclick="x()"></p>', /event handler/],
+    ] as const) {
+      writeFileSync(page, html.replace('</body>', `${inline}</body>`));
+      expect(() => build(copy), inline).toThrow(error);
+    }
   });
 });

@@ -68,6 +68,8 @@ Without the flag, the header links each page to the same page on `next.isoloop.d
 
 The pin must be a published version (ADR 0006): the commit a `chore: version` PR made, from 0.1 on the commit a `v*` tag points at. `pnpm --filter site check-pin` checks it against npm and runs in the site CI job; the build itself doesn't, so it works offline. To show newer diagrams and guides, change the sha in `library.lock` in a PR, after that version is published.
 
+An app's own diagrams can go through the same rewrite (ADR 0002, as amended): `build/diagrams.ts` describes each set, and the `diagrams` option in `vite.config.ts` lists the sets the site emits. The large-file editor's set is described there and not emitted yet.
+
 Archify's pages need three rewrites to run under `default-src 'self'` (`build/diagrams.ts`):
 - **Style attributes** (`style="--step:N"`, one `fill`) become classes, with the declarations in a generated `dg-inline-<hash>.css`.
 - **`data:` URLs** in the viewer's CSS (fonts, icons) become files next to the pages.
