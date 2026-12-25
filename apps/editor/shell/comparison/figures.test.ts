@@ -38,6 +38,29 @@ describe('median and quantile', () => {
 });
 
 describe('figuresOf', () => {
+  it('puts each reading in its own row', () => {
+    const m = page(
+      {},
+      {
+        cpu: { mainThread: 1, renderer: 2, browser: 3, other: 4 },
+        memory: { startMb: 5, peakMb: 6, hwmMb: 7, samples: 1, sampleMs: 1 },
+      },
+    );
+    expect(figuresOf('undisturbed', m)).toMatchObject({
+      mainCpuS: 1,
+      rendererCpuS: 2,
+      browserCpuS: 3,
+      otherCpuS: 4,
+      startMb: 5,
+      peakMb: 6,
+      hwmMb: 7,
+    });
+    const actions = [
+      { label: 'keep', start: 10, end: 11 },
+      { label: 'generate', start: 20, end: 25 },
+    ];
+    expect(figuresOf('files', page({ actions }))).toMatchObject({ keepMs: 1, generateMs: 5 });
+  });
   it('times the parse from the open', () => {
     const f = figuresOf('undisturbed', page({ firstProgress: 1_020, firstOutputRow: 1_050 }));
     expect(f).toMatchObject({ parseMs: 4_000, firstProgressMs: 20, firstOutputMs: 50 });
@@ -105,6 +128,16 @@ describe('figuresOf', () => {
       }),
     );
     expect(f).toMatchObject({ crashShare: 50, restartMs: 350, caughtUpMs: 500, againMiB: 1 });
+  });
+  it('adds up what each open read again, not only the last', () => {
+    const again = [0, 2, 3, 0, 1, 4].map((mib, i) => ({
+      at: 2_000 + i,
+      bytes: i,
+      again: mib * 2 ** 20,
+    }));
+    const crashed = { size: 9, crash: { at: 1_990, bytes: 1 }, restarts: [1_995] };
+    const f = figuresOf('crash', page({ ...crashed, progress: again }));
+    expect(f).toMatchObject({ againMiB: 7 });
   });
 });
 

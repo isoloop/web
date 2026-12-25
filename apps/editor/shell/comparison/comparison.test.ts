@@ -6,7 +6,7 @@ import { readArgs, rotated } from './args.ts';
 import { notADisk } from './files.ts';
 import { bytesBySource, decodeVlq, packageOf, scriptOf, withoutHashes } from './loaded.ts';
 import { DISAGREE } from './figures.ts';
-import { hwmKb } from './memory.ts';
+import { hwmKb, sampleMemory } from './memory.ts';
 import { countsBetween, PRELUDE } from './messages.ts';
 import { BUILDS_OF, keyAt, keyDue, plainError, TYPED } from './passes.ts';
 import { policyProblem } from './policies.ts';
@@ -317,5 +317,14 @@ describe('summarize', () => {
   it('says there were too few samples', () => {
     const text = summarize([{ ...run('isoloop', 1, { echoSamples: 4 }), pass: 'typing' }], [], 1);
     expect(text).toContain('too few');
+  });
+});
+
+describe.skipIf(process.platform !== 'linux')('sampleMemory', () => {
+  it('reads the processes it’s given', () => {
+    expect(sampleMemory([], 1_000)()).toMatchObject({ startMb: 0, peakMb: 0 });
+    const own = sampleMemory([process.pid], 1_000)();
+    expect(own.startMb).toBeGreaterThan(1);
+    expect(own.peakMb).toBeGreaterThanOrEqual(own.startMb ?? Infinity);
   });
 });

@@ -42,8 +42,7 @@ import {
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { cpus, readArgs, rotated, type Args } from './args.ts';
-import { figuresOf, rejections } from './figures.ts';
+import { cpus, readArgs } from './args.ts';
 import { logFile, requireDisk, SEED, warm } from './files.ts';
 import { stoppedLabel } from 'compare/stopped';
 import { sized, topicCode, type Script } from './loaded.ts';
@@ -57,17 +56,13 @@ import {
   TYPED,
   VIEWPORT,
   type Build,
-  type EngineName,
-  type Measured,
-  type Pass,
   type PassOptions,
 } from './passes.ts';
 import { policyOf, policyProblem, READERS, type Policies } from './policies.ts';
-import { summarize, type Rejected, type Result } from './summary.ts';
+import { runSet, type Recorded } from './rounds.ts';
+import { summarize, type Rejected } from './summary.ts';
 
 const DIR = fileURLToPath(new URL('..', import.meta.url));
-
-type Recorded = Result & { rejected?: string[]; attempt: number; order: number; raw: Measured };
 
 const writeJson = (path: string, value: unknown): void => {
   mkdirSync(dirname(path), { recursive: true });
@@ -143,10 +138,6 @@ const isoloopVersion = (): string => {
     : 'unknown';
 };
 
-/** What run `r` is called on disk. */
-const pathOf = (r: Pick<Result, 'pass' | 'engine' | 'build' | 'mib' | 'round'>): string =>
-  join(r.pass, r.engine, `${r.mib}mib`, `${r.build.replace(':', '-')}-run${r.round}.json`);
-
 const say = (r: Recorded): void => {
   const { parseMs } = r.figures;
   const what = r.stopped // the build's own stop, kept
@@ -156,46 +147,6 @@ const say = (r: Recorded): void => {
       : `parse ${parseMs === undefined ? '–' : Math.round(parseMs)} ms`;
   console.log(`${r.pass} ${r.engine} ${r.mib} MiB, round ${r.round}, ${r.build}: ${what}`);
 };
-
-/** Runs one round's builds for a pass, a browser and a size, again when one of them is left out. */
-async function runSet(
-  set: { pass: Pass; engine: EngineName; mib: number; round: number; file: string },
-  args: Args,
-  options: PassOptions,
-  out: string,
-): Promise<void> {
-  for (let attempt = 0; attempt <= args.retries; attempt += 1) {
-    const runs: Recorded[] = [];
-    for (const [order, build] of rotated(BUILDS_OF[set.pass], set.round).entries()) {
-      // oxlint-disable-next-line no-await-in-loop -- one page at a time
-      const raw = await runPage({ ...set, build }, options);
-      const why = rejections(set.pass, raw);
-      const { file: _file, ...rest } = set;
-      const run: Recorded = {
-        ...rest,
-        build,
-        order: order + 1,
-        attempt: attempt + 1,
-        stopped: raw.stopped,
-        ...(raw.stage === undefined ? {} : { stage: raw.stage }),
-        ...(raw.error === undefined ? {} : { error: raw.error }),
-        figures: figuresOf(set.pass, raw),
-        ...(why.length > 0 ? { rejected: why } : {}),
-        raw,
-      };
-      say(run);
-      runs.push(run);
-    }
-    const left = runs.some((r) => r.rejected);
-    // A set with a run left out goes as a whole, so a round's builds always ran together.
-    for (const r of runs)
-      writeJson(
-        left ? join(out, 'rejected', `try${attempt + 1}`, pathOf(r)) : join(out, pathOf(r)),
-        r,
-      );
-    if (!left) return;
-  }
-}
 
 function readResults(dir: string): Recorded[] {
   if (!existsSync(dir)) return [];
@@ -268,6 +219,7 @@ async function main(): Promise<void> {
       crashAt: args.crashAt,
       memoryMs: args.memoryMs,
       timeoutMs: args.timeoutMs,
+      answerMs: 10_000,
     };
     const served = await policies(readers);
     const wrong = policyProblem(served);
@@ -300,7 +252,15 @@ async function main(): Promise<void> {
             const file = files.get(mib);
             if (!file) throw new Error(`no file of ${mib} MiB`);
             // oxlint-disable-next-line no-await-in-loop -- one page at a time
-            await runSet({ pass, engine, mib, round, file }, args, options, out);
+            await runSet(
+              { pass, engine, mib, round, file },
+              args.retries,
+              (run) => runPage(run, options),
+              (path, r) => {
+                say(r);
+                writeJson(join(out, path), r);
+              },
+            );
           }
     }
     writeSummary(out);
@@ -313,3 +273,5 @@ async function main(): Promise<void> {
 }
 
 await main();
+// Nothing left behind by a browser may keep the run, and the bench machine's settings, going.
+process.exit();

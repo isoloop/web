@@ -17,7 +17,7 @@
 // the file. The typed text is never a valid query, so typing publishes no
 // plan, and each key changes the error line, which repeats the text: that is
 // the text whose change the typing figure waits for, in every build.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -107,6 +107,8 @@ export interface PassOptions {
   memoryMs: number;
   /** The longest a parse may take, ms. */
   timeoutMs: number;
+  /** The longest the page may take over one small question, ms. */
+  answerMs: number;
 }
 
 export interface Run {
@@ -170,7 +172,11 @@ async function clockOffset(page: Page): Promise<number> {
 }
 
 /** Sends keys by the clock ({@link keyDue}), whether or not the page keeps up, until `stop` is called. */
-function typeKeys(page: Page, offset: number, everyMs: number): () => Promise<number[]> {
+function typeKeys(
+  page: Page,
+  offset: number,
+  { keyMs: everyMs, answerMs }: PassOptions,
+): () => Promise<number[]> {
   const sent: number[] = [];
   const waiting: Promise<unknown>[] = [];
   const start = performance.now();
@@ -188,7 +194,7 @@ function typeKeys(page: Page, offset: number, everyMs: number): () => Promise<nu
     on = false;
     clearTimeout(timer);
     // A page that stopped answering never takes its last keys.
-    await Promise.race([Promise.all(waiting), sleep(10_000)]);
+    await timeLimit(answerMs, 'answer to the keys', Promise.all(waiting)).catch(() => {});
     return sent;
   };
 }
@@ -219,7 +225,11 @@ async function ready(page: Page, options: PassOptions, arm: ArmOptions): Promise
   await page.locator('[data-surface="editor"] output[data-engine="ready"]').waitFor();
   await page.locator('[data-controls="engine"] button[name="crash"]:enabled').waitFor();
   await sleep(options.settleMs);
-  await page.evaluate((o) => window.compareProbe.arm(o), arm);
+  await timeLimit(
+    options.answerMs,
+    'answer to the probe’s start',
+    page.evaluate((o) => window.compareProbe.arm(o), arm),
+  );
   // The totals from before the file is opened, to count from.
   if (arm.feed !== undefined)
     await timeLimit(
@@ -263,11 +273,13 @@ async function filesPass(page: Page, run: Run, ms: number): Promise<void> {
   await act('generate', 'Generate logs');
 }
 
-const snapshotOf = (page: Page): Promise<Snapshot> =>
+/** The probe's readings. A page that doesn't give them any more has stopped. */
+const snapshotOf = (page: Page, ms: number): Promise<Snapshot> =>
   timeLimit(
-    10_000,
+    ms,
     'answer from the page',
     page.evaluate(() => window.compareProbe.snapshot()),
+    Overran,
   );
 
 const ARM: Readonly<Record<Pass, (o: PassOptions) => ArmOptions>> = {
@@ -285,8 +297,12 @@ async function measure(
   run: Run,
   options: PassOptions,
   out: Measured,
+  atEnd: (() => unknown)[],
 ): Promise<void> {
   const { pass } = run;
+  /** Every small question to the page or the browser has a limit: a hung page answers none. */
+  const soon = <T>(what: string, work: Promise<T>): Promise<T> =>
+    timeLimit(options.answerMs, what, work);
   out.browserVersion = browser.version();
   if (pass === 'crash') out.crashAt = options.crashAt;
   const scripts = new Map<string, Script>();
@@ -309,34 +325,35 @@ async function measure(
   let cdp: CDPSession | undefined;
   if (pass === 'undisturbed' && run.engine === 'chromium') {
     cdp = await context.newCDPSession(page);
-    await cdp.send('Performance.enable', { timeDomain: 'timeTicks' });
+    await soon('answer about CPU', cdp.send('Performance.enable', { timeDomain: 'timeTicks' }));
   }
-  const before = cdp && { procs: await processes(browser), main: await pageMetrics(cdp) };
+  const before = cdp && {
+    procs: await soon('list of processes', processes(browser)),
+    main: await soon('answer about CPU', pageMetrics(cdp)),
+  };
   const pids = before ? [...cpuOf(before.procs, 'renderer').keys()] : [];
   const stopSampling =
     before && options.memoryMs > 0 ? sampleMemory(pids, options.memoryMs) : undefined;
-  const offset = pass === 'typing' ? await clockOffset(page) : 0;
+  if (stopSampling) atEnd.push(stopSampling);
+  const offset = pass === 'typing' ? await soon('answer about the clock', clockOffset(page)) : 0;
   if (pass === 'typing') await page.locator('[data-query] input').focus();
-  const counted = pass === 'readers' ? await readCounts(page) : undefined;
+  const counted = pass === 'readers' ? await soon('message counts', readCounts(page)) : undefined;
 
   out.stage = 'parse';
   const ended = page.evaluate(() => window.compareProbe.ended);
   // The parse can end before this is awaited: a page that stops then rejects it early.
   ended.catch(() => {});
   await input(page).setInputFiles(run.file);
-  const stopTyping = pass === 'typing' ? typeKeys(page, offset, options.keyMs) : undefined;
+  const stopTyping = pass === 'typing' ? typeKeys(page, offset, options) : undefined;
   try {
     await timeLimit(options.timeoutMs, 'end to the parse', ended, Overran);
-  } catch (e) {
-    stopSampling?.();
-    throw e;
   } finally {
     const sent = await stopTyping?.();
     if (sent) out.sent = sent;
   }
   if (cdp && before) {
-    const main = await pageMetrics(cdp);
-    const procs = await processes(browser);
+    const main = await soon('answer about CPU', pageMetrics(cdp));
+    const procs = await soon('list of processes', processes(browser));
     out.cpu = cpuBetween(before.procs, procs, { before: before.main, after: main });
     const memory = stopSampling?.();
     if (memory) out.memory = memory;
@@ -344,13 +361,13 @@ async function measure(
       out.errors.push('the page got another process during the parse');
   }
   // A page that says it stopped has no more to give.
-  out.snapshot = await snapshotOf(page);
+  out.snapshot = await snapshotOf(page, options.answerMs);
   if (out.snapshot.stop !== undefined) return;
   out.stage = 'end';
   // The last redraw, and the strip's own last figure.
   await sleep(700);
   if (counted) {
-    const after = await readCounts(page);
+    const after = await soon('message counts', readCounts(page));
     out.messages = { ...countsBetween(counted, after), threads: after.threads, of: after.of };
     await timeLimit(
       10_000,
@@ -362,7 +379,7 @@ async function measure(
     out.stage = 'files';
     await filesPass(page, run, options.timeoutMs);
   }
-  out.snapshot = await snapshotOf(page);
+  out.snapshot = await snapshotOf(page, options.answerMs);
   out.scripts = [...scripts.values()];
   out.lateWorkers = lateWorkers;
 }
@@ -380,7 +397,8 @@ export const plainError = (e: unknown): string =>
  * Whether a run that ended early is the build's result or the runner's fault.
  *
  * - **A result:** the page said its engine or its parse stopped, the page
- *   crashed, or the build didn't finish in the time every build gets. Running
+ *   crashed or stopped answering, or the build didn't finish in the time every
+ *   build gets. Running
  *   that one again would drop the slowest build's rounds and keep the others'.
  * - **No result, so the round runs again:** anything else thrown, such as a
  *   browser that didn't launch, a page that didn't load or the feed not answering.
@@ -398,6 +416,19 @@ export function settle(out: Measured, crashed: boolean, thrown?: unknown): void 
   } else delete out.stage;
 }
 
+/** Ends the browser this run started on `profile`, a folder no other program has. */
+function endBrowser(profile: string): void {
+  if (!existsSync('/proc')) return;
+  for (const id of readdirSync('/proc').filter((d) => /^\d+$/.test(d))) {
+    try {
+      const args = readFileSync(`/proc/${id}/cmdline`, 'utf8');
+      if (Number(id) !== process.pid && args.includes(profile)) process.kill(Number(id), 'SIGKILL');
+    } catch {
+      // It ended by itself, or isn't this user's.
+    }
+  }
+}
+
 /** Opens a page of its own for `run`, and measures it. */
 export async function runPage(run: Run, options: PassOptions): Promise<Measured> {
   const out: Measured = { stopped: false, stage: 'launch', errors: [] };
@@ -405,6 +436,8 @@ export async function runPage(run: Run, options: PassOptions): Promise<Measured>
   let context: BrowserContext | undefined;
   let crashed = false;
   let thrown: unknown;
+  /** What has to stop however the page ends, or it would keep this process alive. */
+  const atEnd: (() => unknown)[] = [];
   try {
     context = await ENGINES[run.engine].launchPersistentContext(profile, { viewport: VIEWPORT });
     const browser = context.browser();
@@ -412,15 +445,31 @@ export async function runPage(run: Run, options: PassOptions): Promise<Measured>
     const crash = (page: Page) => page.on('crash', () => (crashed = true));
     for (const page of context.pages()) crash(page);
     context.on('page', crash);
-    await measure(context, browser, run, options, out);
+    // The parse, a keep and a generate at their longest, and time for the rest:
+    // past this, some call to the page never came back.
+    await timeLimit(
+      3 * options.timeoutMs + 12 * options.answerMs + options.settleMs,
+      'end to the page',
+      measure(context, browser, run, options, out, atEnd),
+    );
   } catch (e) {
     thrown = e ?? new Error('unknown');
     // What the page itself says, when it still answers.
     const page = context?.pages()[0];
-    const last = page && (await snapshotOf(page).catch(() => undefined));
-    if (last) out.snapshot = last;
+    try {
+      if (page) out.snapshot = await snapshotOf(page, options.answerMs);
+    } catch (silent) {
+      // Once it had the file, a page that answers nothing has stopped, whichever call found out.
+      const opened = out.stage !== 'launch' && out.stage !== 'load';
+      if (silent instanceof Overran && opened && !(thrown instanceof Overran)) thrown = silent;
+    }
   } finally {
-    await context?.close().catch(() => {});
+    for (const stop of atEnd) stop();
+    // A browser that doesn't close would run beside the next page.
+    if (context)
+      await timeLimit(30_000, 'end to the browser', context.close()).catch(() =>
+        endBrowser(profile),
+      );
     rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
   }
   out.errors = out.errors.map(plainError);
