@@ -13,6 +13,8 @@ How a worker loads an `mf:` source is drawn once, in the library's [`mf-load`](h
 
 Each diagram is an [Archify](https://github.com/tt-a1i/archify) candidate (`<name>.json`) and its rendered page (`<name>.html`). Both are committed, so building and deploying the site doesn't need Archify. The pages were rendered at `5756446`, and their cited sources link to the code there. The JSON's citations follow main (below), so their lines can differ from what a page links to until it's rendered again.
 
+Export needs the page to be served over http: in Chromium and WebKit, a page opened straight from disk exports a file without the diagram's colours.
+
 ## Keeping them true
 
 [`../shell/src/architecture.test.ts`](../shell/src/architecture.test.ts) runs with the shell's unit tests (`pnpm test` in `apps/editor/shell`). It checks what the code can confirm:
