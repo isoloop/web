@@ -259,6 +259,15 @@ describe('the output viewer once the engine is down for good (isoloop/web#526)',
     expect(pagesAfter(plain)).toEqual(nothingAsked);
   });
 
+  it('hides a whole count the last engine was making again, and keeps it when none had started', () => {
+    const whole = feed([[SIZE, 1]], NO_OUTPUT, count);
+    const again = followOutput(whole, record(1_000, 1, { ...count, ...down }));
+    expect(isPartial(again.output)).toBe(true);
+    // The page repeats the whole count's own record then: the restarted engine named no file yet.
+    const kept = followOutput(whole, record(SIZE, 1, { ...count, ...down }));
+    expect(isPartial(kept.output)).toBe(false);
+  });
+
   // A watch gives only the newest record, so the page's can be the first to say so.
   it('never drops lines to ask again when its record is the first to say the output is whole', () => {
     const plain = followOutput(feed([[1_000, 10]]), record(SIZE, 40, down));

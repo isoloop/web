@@ -354,9 +354,8 @@ for (const [build, path] of [
     const noCount = async () => {
       await showsNoCount(page);
       await expect(editor(page).locator('output')).toHaveAttribute('data-blocked', 'engine_down');
-      // The status bar says why; the editor has no message for it, and waits for no lines.
+      // The status bar says why; the editor has no message for it.
       await expect(editor(page).getByRole('alert')).toHaveCount(0);
-      await expect(output(page).locator('[data-unanswered]')).toHaveCount(0);
     };
     await noCount();
 

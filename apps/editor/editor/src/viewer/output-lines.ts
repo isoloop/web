@@ -215,7 +215,8 @@ export type PagesAfter = 'reset' | 'refresh' | 'keep';
  * record can still name the plan before, when the engine was already partway
  * through an aggregate, and only a reply says that (isoloop/web#508). The
  * lines aren't dropped to ask, since a plain query's stay. An engine that's
- * down for good answers nothing, so it's asked nothing.
+ * down for good would never answer, so no page is asked for here, and the
+ * lines loaded stay.
  */
 export function pagesAfter(next: Followed): { pages: PagesAfter; probe: boolean } {
   const pages = next.drop ? 'reset' : next.refresh ? 'refresh' : 'keep';
