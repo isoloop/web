@@ -87,7 +87,7 @@ Anything else inline fails the build, so a re-render that brings something new i
 - `shows`: feature ids from `content/features/`, shown as the landing page's features strip. An id that isn't a feature fails the build.
 - `try`: what to do in it, and what to watch.
 - `measurements`, one of:
-  - `measured`: blocks, each with an `id`, a `heading`, `findings`, a `caption` (device, browser, rounds, date), the `tag` the figures ship with, the run's `results` link, an optional `firefox` line and `notes`, and a table as `pairs` and `groups` (rows of A, B and Δ with its verdict, copied from the run's summary as written). A block of findings alone, for runs recorded by hand in one round, has no table. Plant's `desktop` block is also the landing and features pages' costs.
+  - `measured`: blocks, each with an `id`, a `heading`, `findings`, a `caption` (device, browser, rounds, date), the `tag` the figures were measured at (or, for a run on an untagged build, `build`: the isoloop/web commit as `web`, and the isoloop/isoloop commit as `library` when the run built the library itself), the run's `results` link, an optional `firefox` line and `notes`, and a table as `pairs` and `groups` (rows of A, B and Δ with its verdict, copied from the run's summary as written). A block of findings alone, for runs recorded by hand in one round, has no table. Plant's `desktop` block is also the landing and features pages' costs.
   - `in-progress`: a `note` and the `previous` run's link, while a new run is underway.
   - `none`: a `note`, and optionally `see`, a link to where the figures are.
 - `links`: `live` (the indexable build's own URL, which is its canonical and the sitemap's, never a redirect), `source`, and optionally `results` and `architecture`.

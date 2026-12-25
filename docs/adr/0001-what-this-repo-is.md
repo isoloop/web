@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-14
-- **Amended:** 2026-11-28, by [ADR 0007](0007-site-preview.md) (decisions 4 and 5: a second site at `next.isoloop.dev` for the library's previews, served from `isoloop/next`, deployed by hand; see [the amendment](#amended-the-site-preview-2026-11-28)); Proposed
+- **Amended:** 2026-11-28, by [ADR 0007](0007-site-preview.md) (decisions 4 and 5: a second site at `next.isoloop.dev` for the library's previews, served from `isoloop/next`, deployed by hand; see [the amendment](#amended-the-site-preview-2026-11-28)); Proposed; 2026-12-25 (decision 5: a figure measured on an untagged build names its commits; see [the amendment](#amended-figures-measured-on-an-untagged-build-2026-12-25); Accepted)
 - **Answers:** where Isoloop's website, examples and design system live, at which address, how they deploy, and which toolchain rules apply. Grilled 2026-11-14 from the website idea written after `plant-v0.1.0`.
 
 ## Context
@@ -119,6 +119,14 @@ From the branch-model grilling of 2026-11-28, Proposed. This changes decision 5 
 - **`isoloop.dev` deploys only from `site-v*` and app tags on `release/0.N`.** `release.yml` refuses one on any other commit.
 - **`next.isoloop.dev` deploys from `next-v<upcoming version>-<build>` tags on `main`** (`next-v0.2.0-1`, `-2`, …), and `release.yml` refuses one anywhere else. The tag's run dispatches `isoloop/next`'s deploy with a fine-grained token, `NEXT_DEPLOY_TOKEN`: only `isoloop/next`, only *Actions: write*, valid for one year from creation; renew it before it expires.
 - **Only the maintainer pushes these tags,** as before.
+
+### Amended: figures measured on an untagged build (2026-12-25)
+
+Decision 5 says a figure on the site names the tag it was measured at. Some runs have no tag: they measure an app commit between two releases, or use library packages built from a commit that was never published.
+
+- **Such a figure names the commits instead:** the isoloop/web commit and, when the run built the library itself, the isoloop/isoloop commit, as in "measured at isoloop/web `114a7bc` with isoloop/isoloop `6d82659`".
+- **A figure measured at a tag still names the tag.**
+- **A commit doesn't change, as a tag doesn't,** so the label stays exact whatever version comes next.
 
 ## Consequences
 
