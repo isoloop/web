@@ -1,7 +1,7 @@
 /** @jsxImportSource preact */
 import { describe, expect, it } from 'vitest';
 import { fileURLToPath } from 'node:url';
-import { DIAGRAM_ORDER } from './diagrams.ts';
+import { DIAGRAM_CSP, DIAGRAM_ORDER, editorDiagrams } from './diagrams.ts';
 import { loadAlternatives } from './alternatives.ts';
 import { loadBenchmarks } from './benchmarks.ts';
 import { loadFeatures } from './features.ts';
@@ -376,6 +376,46 @@ describe('the pages', () => {
   });
 });
 
+/** The policies a page's meta tags carry. */
+const policies = (html: string): string[] =>
+  [...html.matchAll(/<meta http-equiv="Content-Security-Policy" content="([^"]*)"\/?>/g)].map(
+    ([, policy]) => policy ?? '',
+  );
+
+/** A stub as a build turns it into a page: through the plugin's own hook, called as Vite would. */
+const built = async (p: ReturnType<typeof site>, stub: string): Promise<string> =>
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the hook is an object with an async handler
+  (p.transformIndexHtml as unknown as { handler: (html: string) => Promise<string> }).handler(stub);
+
+describe('the policies', () => {
+  it('give the diagram pages blob: images, for the viewer’s export', () => {
+    const dir = fileURLToPath(new URL('../../editor/architecture', import.meta.url));
+    const none = { ...data, examples: [] };
+    const set = editorDiagrams(dir);
+    const p = site({ pages: {}, data: none, diagrams: [set], pagesModule: '' });
+    const emitted: { fileName: string; source: string | Uint8Array }[] = [];
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the plugin's own hook, called as Vite would
+    (p.generateBundle as (this: unknown) => void).call({
+      emitFile: (f: (typeof emitted)[number]) => emitted.push(f),
+    });
+    const pages = emitted.filter((f) => f.fileName.endsWith('.html'));
+    expect(pages.map((f) => f.fileName).toSorted()).toEqual(
+      set.names.map((name) => `${set.path}${name}.html`).toSorted(),
+    );
+    for (const f of pages) expect(policies(String(f.source)), f.fileName).toEqual([DIAGRAM_CSP]);
+    expect(DIAGRAM_CSP).toBe("default-src 'self'; img-src 'self' blob:");
+  });
+
+  it('give each page in PAGES default-src self alone', async () => {
+    const p = site({ pages: PAGES, data, diagrams: [], pagesModule: '' });
+    for (const name of Object.keys(PAGES))
+      // oxlint-disable-next-line no-await-in-loop -- one page after another
+      expect(policies(await built(p, `<!-- page:${name} -->`)), name).toEqual([
+        "default-src 'self'",
+      ]);
+  });
+});
+
 /** A plugin hook called as Vite would, with one id. */
 const call = (hook: unknown, id: string): unknown =>
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the plugin's own hooks, called as Vite would
@@ -472,6 +512,16 @@ describe('the docs pages', () => {
     expect(call(p.load, '/s/docs/pools/index.html')).toBe('<!-- doc:pools -->\n');
     expect(call(p.resolveId, '/s/docs/bus/index.html')).toBeUndefined();
     expect(call(p.load, '/s/index.html')).toBeUndefined();
+  });
+
+  it('carry default-src self alone, guides and API pages', async () => {
+    const docs = [doc, host];
+    const p = site({ pages: {}, data: docsData, diagrams: [], pagesModule: '', docs });
+    for (const { slug } of docs)
+      // oxlint-disable-next-line no-await-in-loop -- one page after another
+      expect(policies(await built(p, `<!-- doc:${slug} -->`)), slug).toEqual([
+        "default-src 'self'",
+      ]);
   });
 
   it('render a guide in the docs layout, with its title, description and canonical path', () => {
