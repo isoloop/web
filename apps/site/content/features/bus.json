@@ -6,7 +6,7 @@
   "name": "The message bus.",
   "line": "Typed topics in their own worker, every record checked against its schema.",
   "text": [
-    "The bus runs in a worker of its own. Each isolate talks to it over its own channel, so records never pass through the main thread. Every topic has a schema, written with any Standard Schema library (Zod, Valibot, ArkType), and the bus checks each record before it’s appended. One that fails is rejected with `invalid` and no reader ever sees it."
+    "The bus runs in a worker of its own. Each isolate talks to it over its own channel, so records go from one isolate to another without passing through the main thread. What does reach the main thread is the page’s own: the records it publishes, those on topics it subscribes to, its requests and their replies, and the current values of topics it watches. Every topic has a schema, written with any Standard Schema library (Zod, Valibot, ArkType), and the bus checks each record before it’s appended. One that fails is rejected with `invalid` and no reader ever sees it."
   ],
   "demo": "bus",
   "since": "site-v0.1.0",
@@ -25,6 +25,26 @@
       "repo": "isoloop",
       "path": "packages/bus/src/contracts/topic.ts",
       "symbol": "topic"
+    },
+    {
+      "repo": "isoloop",
+      "path": "e2e/four-loops.spec.ts",
+      "test": "(f) I7: bus records travel worker to worker; none crosses the main thread"
+    },
+    {
+      "repo": "isoloop",
+      "path": "packages/host/src/bus/bus.test.ts",
+      "test": "starts the bus, wires isolates to it, and carries kernel.publish / kernel.subscribe"
+    },
+    {
+      "repo": "isoloop",
+      "path": "packages/host/src/bus/kernel-watch.test.ts",
+      "test": "two host watches with different keys share one bus watch, and each gets only its keys"
+    },
+    {
+      "repo": "isoloop",
+      "path": "packages/host/src/agents/agents.test.ts",
+      "test": "resolves with the reply; the record carries from: host, the request id and via"
     }
   ]
 }
