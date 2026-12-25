@@ -195,7 +195,7 @@ export const resultsPage = topic('results.page.v1', {
     lines: z.array(z.string()),
     cut: z.array(count),
     total: count,
-    unavailable: z.enum(['over_memory_cap']).exactOptional(),
+    unavailable: z.enum(['over_memory_cap', 'incomplete_aggregate']).exactOptional(),
   }),
   retention: { kind: 'last-n', n: 64 },
 });

@@ -14,7 +14,9 @@ import type { Expected } from '../contract/fixtures/expected.ts';
 import expectedJson from '../contract/fixtures/expected.json';
 import { FIXTURES, generate } from '../contract/fixtures/generate.ts';
 import { PLANS } from '../contract/fixtures/plans.ts';
-import type { Engine } from '../contract/engine.ts';
+import type { Engine, ParseStep } from '../contract/engine.ts';
+import type { QueryPlan } from '../contract/plan.ts';
+import { createMemoryOutput } from '../ts/output.ts';
 import { createTsEngine } from '../ts/ts-engine.ts';
 import { driveEngine, type DriverState } from './drive.ts';
 import { serveEngine } from './serve.ts';
@@ -46,6 +48,9 @@ function drive(engine: Engine = createTsEngine()) {
   const done = () => vi.waitFor(() => expect(states.at(-1)?.done).toBe(true), { timeout: 20_000 });
   return { driver, states, blocked, done };
 }
+
+/** The slice made output of some of the file's lines. */
+const someLines = (step: ParseStep): boolean => step.progress.outputBytes > 0;
 
 describe('the parse loop with no bus', () => {
   it('stamps progress with the file’s id and size, the output’s count and the plan’s id', async () => {
@@ -139,9 +144,178 @@ describe('the parse loop with no bus', () => {
     vi.spyOn(engine, 'parse').mockRejectedValueOnce(new Error('the file changed'));
     driver.open({ ...opened, id: 'f2' });
     await vi.waitFor(() => expect(blocked).toHaveLength(2));
-    expect(await output()).toMatchObject({ lines: [], total: 0 });
+    expect(await output()).toEqual({ of: 'output', from: 0, lines: [], cut: [], total: 0 });
     await driver.stop();
     error.mockRestore();
+  });
+
+  describe('when the parse stops partway through a plan (isoloop/web#508)', () => {
+    const LINES = 60_000;
+    const text = Array.from({ length: LINES }, (_, i) => `{"n":${i + 1},"g":${i % 3}}\n`).join('');
+    const file = { id: 'f1', name: 'x.ndjson', size: 1, file: new Blob([text]) };
+    const count: QueryPlan = { aggregate: { count: { fn: 'count' } } };
+    const ask = { of: 'output' as const, from: 0, count: 5 };
+    const incomplete = {
+      of: 'output',
+      from: 0,
+      lines: [],
+      cut: [],
+      total: 0,
+      unavailable: 'incomplete_aggregate',
+    };
+
+    /**
+     * `file` parsed whole, then `plan` applied. The slice after the plan's
+     * first one that `stopAfter` picks fails, as when the file changes on
+     * disk. Slices are at most 1 ms, so the plan takes many.
+     */
+    const stopUnder = async (
+      plan: QueryPlan,
+      {
+        stopAfter,
+        engine = createTsEngine(),
+      }: { stopAfter: (step: ParseStep) => boolean; engine?: Engine },
+    ) => {
+      const parse = engine.parse.bind(engine);
+      let armed = false;
+      let failing = false;
+      engine.parse = async () => {
+        if (failing) {
+          armed = false;
+          failing = false;
+          throw new DOMException('the file changed', 'NotReadableError');
+        }
+        const step = await parse({ sliceMs: 1 });
+        failing = armed && stopAfter(step);
+        return step;
+      };
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const driven = drive(engine);
+      driven.driver.open(file);
+      await driven.done();
+      armed = true;
+      driven.driver.query(plan, 'p1');
+      await vi.waitFor(() => expect(driven.blocked).toHaveLength(1), { timeout: 20_000 });
+      error.mockRestore();
+      const last = driven.states.at(-1) ?? expect.fail('no state');
+      expect(last).toMatchObject({ done: false, progress: { planId: 'p1' } });
+      return { ...driven, engine, last };
+    };
+
+    it.each<[string, QueryPlan, number]>([
+      ['a count', count, 1],
+      ['a count by a field', { ...count, groupBy: ['g'] }, 3],
+    ])('has no output lines for %s, and says why', async (_what, plan, total) => {
+      const { driver, engine, last, done } = await stopUnder(plan, { stopAfter: someLines });
+      // What the engine holds is a count of part of the file.
+      expect(last.progress.outputBytes).toBeLessThan(last.progress.bytes);
+      expect((await engine.page(ask)).lines).not.toEqual([]);
+      expect(await driver.page(ask)).toEqual(incomplete);
+      expect(await driver.page({ ...ask, of: 'input' })).toMatchObject({ total: LINES });
+      // Opened again, the file has the whole count.
+      driver.open({ ...file, id: 'f2' });
+      expect(await driver.page(ask)).toMatchObject({ lines: [], total: 0 });
+      await done();
+      const whole = await driver.page(ask);
+      expect(whole.total).toBe(total);
+      expect(whole.lines.join()).toContain(`"count":${LINES / total}`);
+      expect(whole).not.toHaveProperty('unavailable');
+      await driver.stop();
+    });
+
+    it('has no count of 0 when the first slice only emptied the old output', async () => {
+      const engine = createTsEngine({
+        openOutput: async () => {
+          const store = createMemoryOutput();
+          return {
+            append: (lines) => store.append(lines),
+            page: (from, n) => store.page(from, n),
+            close: () => store.close(),
+            get total() {
+              return store.total;
+            },
+            get full() {
+              return store.full;
+            },
+            async clear() {
+              await new Promise((resolve) => setTimeout(resolve, 5));
+              await store.clear();
+            },
+          };
+        },
+      });
+      const { driver, last } = await stopUnder(count, { engine, stopAfter: () => true });
+      expect(last.progress).toMatchObject({ outputBytes: 0, outputLines: 1 });
+      expect((await engine.page(ask)).lines).toEqual(['{"count":0}']);
+      expect(await driver.page(ask)).toEqual(incomplete);
+      await driver.stop();
+    });
+
+    it('has none after a crash between two slices, or another tab’s hold', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const engine = createTsEngine();
+      const parse = engine.parse.bind(engine);
+      vi.spyOn(engine, 'parse').mockImplementation(() => parse({ sliceMs: 1 }));
+      const { driver, blocked, states } = drive(engine);
+      const counting = (id: string) =>
+        vi.waitFor(
+          () => {
+            const last = states.at(-1);
+            expect(last).toMatchObject({ done: false, progress: { id } });
+            expect(last?.progress.outputBytes).toBeGreaterThan(0);
+          },
+          { interval: 1 },
+        );
+      driver.query(count, 'p1');
+      driver.open(file);
+      await counting('f1');
+      // Nothing changes while the count runs (decision 41).
+      expect((await driver.page(ask)).lines).toHaveLength(1);
+      driver.crash();
+      await vi.waitFor(() => expect(blocked).toHaveLength(1));
+      expect(states.at(-1)?.done).toBe(false);
+      expect(await driver.page(ask)).toEqual(incomplete);
+
+      driver.open({ ...file, id: 'f2' });
+      await counting('f2');
+      vi.spyOn(engine, 'parse').mockRejectedValueOnce(
+        new DOMException('held', 'NoModificationAllowedError'),
+      );
+      await vi.waitFor(() => expect(blocked).toHaveLength(2));
+      expect(blocked[1]).toMatchObject({ blocked: 'open_elsewhere' });
+      expect(await driver.page(ask)).toEqual(incomplete);
+
+      // A file that can't be read has no count of its own, and not the last one's code.
+      driver.open({ id: 'f3', name: 'gone.ndjson', size: 1, path: '/' });
+      await vi.waitFor(() => expect(blocked).toHaveLength(3));
+      expect(await driver.page(ask)).toEqual({
+        of: 'output',
+        from: 0,
+        lines: [],
+        cut: [],
+        total: 0,
+      });
+      await driver.stop();
+      error.mockRestore();
+    });
+
+    it('keeps the lines of a plain plan', async () => {
+      const { driver, last } = await stopUnder({ filter: [] }, { stopAfter: someLines });
+      const page = await driver.page(ask);
+      expect(page.lines).toEqual(text.split('\n', 5));
+      expect(page.total).toBe(last.progress.outputLines);
+      expect(page).not.toHaveProperty('unavailable');
+      await driver.stop();
+    });
+
+    it('still says so when the groups were dropped over the memory cap', async () => {
+      const { driver } = await stopUnder(
+        { ...count, groupBy: ['n'] },
+        { engine: createTsEngine({ memoryMaxBytes: 500 }), stopAfter: someLines },
+      );
+      expect(await driver.page(ask)).toMatchObject({ unavailable: 'over_memory_cap' });
+      await driver.stop();
+    });
   });
 
   it('stops with `failed` on a crash mid-parse, sends nothing after, and parses the next open', async () => {

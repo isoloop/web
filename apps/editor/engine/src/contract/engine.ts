@@ -173,9 +173,12 @@ export interface PageRequest {
  * Why a page has no lines though the plan may have output:
  * `over_memory_cap`, the output in memory passed the engine's cap and was
  * dropped (decision 28). Stats, errors and input pages carry on; a new plan
- * starts the output again. More reasons may come, such as a refused read.
+ * starts the output again. `incomplete_aggregate`, the parse stopped (see
+ * {@link ParseProgress.blocked}) before an aggregate had read the whole file,
+ * so its counts cover only part of it. An `Engine` never gives that one: the
+ * parse loop around it does. More reasons may come, such as a refused read.
  */
-export type PageUnavailable = 'over_memory_cap';
+export type PageUnavailable = 'over_memory_cap' | 'incomplete_aggregate';
 
 export interface Page {
   of: 'input' | 'output';

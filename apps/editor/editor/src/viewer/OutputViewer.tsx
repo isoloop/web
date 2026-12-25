@@ -4,7 +4,8 @@
 // half bytes (output-lines.ts, decision 88). A new file or a new plan starts
 // the output again, in a new viewport at its top (decisions 87 and 88).
 // Above the memory cap the engine says its output can't be paged, and the
-// viewer says so in place of the lines (decision 79).
+// viewer says so in place of the lines (decision 79). A parse that stops
+// before an aggregate has read the whole file leaves no lines to show either.
 import type { Progress } from 'editor-contracts';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
@@ -22,7 +23,7 @@ import { ViewerList } from './ViewerList.tsx';
 export const OVER_MEMORY_CAP_TEXT =
   'This output is over the 60 MiB the editor keeps in memory, so its lines aren’t shown. The summary still counts the whole file.';
 
-/** The output's heading over the cap, in place of its line count. */
+/** The output's heading when its lines can't be paged, in place of its line count. */
 export const NOT_SHOWN_TEXT = 'Lines not shown';
 
 export type OutputViewerProps = {
@@ -48,10 +49,11 @@ export function OutputViewer({ progress, request }: OutputViewerProps) {
     // An aggregate's lines change in place while its output is made, and
     // output over the memory cap is dropped: the lines in view are asked
     // again then, so the counts are the final ones, or the page says why
-    // there are none (pagesAfter).
+    // there are none (pagesAfter). A stop asks one page for the same reason.
     const after = pagesAfter(next);
     if (after.pages === 'reset') pages.reset();
     if (after.pages === 'refresh') pages.refresh();
+    if (next.turned === 'resumed') pages.resume();
     if (after.probe) pages.probe();
     if (next.output !== seen.current) {
       seen.current = next.output;
@@ -75,7 +77,7 @@ export function OutputViewer({ progress, request }: OutputViewerProps) {
       }
       total={unavailable ? 0 : output.count}
       heightPx={unavailable ? 0 : outputHeight(output)}
-      done={output.done}
+      done={output.done || unavailable !== undefined}
       topLine={(scrollTop) => outputTopLine(output, scrollTop)}
       pages={pages}
       ready={listKey === keyOf(seen.current)}

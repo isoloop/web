@@ -53,6 +53,8 @@ export interface OutputLines {
   marks?: readonly Mark[];
   /** The output is made from the whole file. */
   done: boolean;
+  /** The newest record says the parse stopped (`blocked`, decision 78). */
+  stopped: boolean;
 }
 
 export const NO_OUTPUT: OutputLines = {
@@ -60,6 +62,7 @@ export const NO_OUTPUT: OutputLines = {
   count: 0,
   last: { bytes: 0, lines: 0 },
   done: false,
+  stopped: false,
 };
 
 /** The anchor's byte and the span of input bytes the second half covers. */
@@ -92,6 +95,11 @@ export interface Followed {
    * decision 79).
    */
   refresh: boolean;
+  /**
+   * The parse stopped with this record, or an engine that restarted parses
+   * again after a stop. Absent when neither changed.
+   */
+  turned?: 'stopped' | 'resumed';
 }
 
 /**
@@ -133,13 +141,15 @@ export function followOutput(output: OutputLines, progress: Progress | undefined
   const done = had.done || pair.bytes >= size;
   const shrank = pair.bytes > had.last.bytes && pair.lines < had.last.lines;
   const refresh = !fresh && ((done && !had.done) || shrank);
+  const stopped = progress.blocked !== undefined;
   if (
     !fresh &&
     last === had.last &&
     marks === had.marks &&
     count === had.count &&
     size === had.size &&
-    done === had.done
+    done === had.done &&
+    stopped === had.stopped
   )
     return { ...same, refresh };
   return {
@@ -149,10 +159,12 @@ export function followOutput(output: OutputLines, progress: Progress | undefined
       last,
       count,
       done,
+      stopped,
       ...(marks === undefined ? {} : { marks }),
     },
     drop: fresh,
     refresh,
+    ...(stopped === had.stopped ? {} : { turned: stopped ? 'stopped' : 'resumed' }),
   };
 }
 
@@ -164,11 +176,17 @@ export type PagesAfter = 'reset' | 'refresh' | 'keep';
  * another output, ask the view again where lines changed in place, or keep
  * them. And whether to ask one page anyway: an output with no lines that is
  * new or whole may have been dropped over the memory cap, as for an editor
- * that restarts after it was, and a page's reply says so.
+ * that restarts after it was, and a page's reply says so. So does the reply
+ * after a stop, when the output is an aggregate's that hadn't read the whole
+ * file: its lines in the viewer are partial counts (isoloop/web#508). The
+ * lines aren't dropped to ask, since a plain query's stay.
  */
 export function pagesAfter(next: Followed): { pages: PagesAfter; probe: boolean } {
   const pages = next.drop ? 'reset' : next.refresh ? 'refresh' : 'keep';
-  return { pages, probe: pages !== 'keep' && next.output.count === 0 };
+  return {
+    pages,
+    probe: next.turned === 'stopped' || (pages !== 'keep' && next.output.count === 0),
+  };
 }
 
 /** The scroll range's height: the lines' own, a row more for the scrollbar, or the full range past HALF_LINES. */

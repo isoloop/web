@@ -177,6 +177,7 @@ describe('the editor topics', () => {
     if (!reply) throw new Error('results.page has no reply schema');
     expect(valid(reply, page)).toBe(true);
     expect(valid(reply, { ...page, unavailable: 'over_memory_cap' })).toBe(true);
+    expect(valid(reply, { ...page, unavailable: 'incomplete_aggregate' })).toBe(true);
     expect(valid(reply, { ...page, unavailable: true })).toBe(false);
     expect(valid(reply, { ...page, unavailable: 'gone' })).toBe(false);
     const progress = {

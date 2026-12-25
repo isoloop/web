@@ -18,6 +18,8 @@
 //   fails still runs, waits for it;
 // - output pages have no lines until a slice has gone through for the file
 //   under its plan, so a stop before that never leaves a count of 0 to show;
+// - an aggregate's lines are partial until the file's end, so when the parse
+//   stops before it, output pages have no lines and say `incomplete_aggregate`;
 // - the crash control, where nothing supervises the engine, is such an error
 //   (decision 93), and `block` busy-loops the thread the engine runs on
 //   (decision 12).
@@ -92,6 +94,12 @@ export async function readOpenedFile(opened: Opened): Promise<Blob> {
 
 const emptyPage = ({ of, from }: PageRequest): Page => ({ of, from, lines: [], cut: [], total: 0 });
 
+/** The output page of an aggregate the parse stopped in the middle of. */
+const incompletePage = (request: PageRequest): Page => ({
+  ...emptyPage(request),
+  unavailable: 'incomplete_aggregate',
+});
+
 /** What goes out after a slice, all at once. */
 export interface DriverState {
   /** The slice's errors among the file's first ERRORS_PER_FILE, each with the file's id. */
@@ -139,7 +147,12 @@ export interface Driver {
    * held for the next open.
    */
   query(plan: QueryPlan, planId: string): void;
-  /** A page of the open file or its output; an empty one before a file is open. */
+  /**
+   * A page of the open file or its output; an empty one before a file is
+   * open. An output page is also empty until the plan's first slice, and
+   * once the parse has stopped before an aggregate read the whole file: that
+   * one carries `unavailable: 'incomplete_aggregate'`.
+   */
   page(request: PageRequest): Promise<Page>;
   /** The parse of the open file stopped on an error, and waits for the next open. */
   readonly halted: boolean;
@@ -204,6 +217,28 @@ export function driveEngine(options: DriverOptions): Driver {
    * set in the queue, with the call it's about.
    */
   let made = false;
+  /**
+   * The last slice under the plan the engine runs said `done`, so its output
+   * is made from the whole file. Set and cleared with {@link made}.
+   */
+  let whole = false;
+  /** The plan the engine runs has an aggregate, whose lines are partial until it's {@link whole}. */
+  let aggregates = false;
+  /**
+   * The parse stopped partway through an aggregate: its counts cover only
+   * part of the file, and no slice will finish them, so they're no output to
+   * show (isoloop/web#508). A plain plan's lines are each right as they are.
+   */
+  const incomplete = (): boolean => halted && made && aggregates && !whole;
+  /** Runs `plan` in the engine: its output starts again. Throws for a plan the engine refuses. */
+  const apply = (plan: QueryPlan, id: string): void => {
+    engine.query(plan);
+    made = false;
+    whole = false;
+    aggregates = plan.aggregate !== undefined;
+    // The plan's id is taken only once the engine runs it (decision 88).
+    planId = id;
+  };
   /**
    * The newest plan that came while the parse was stopped. It isn't applied
    * then, since applying it empties the output and no parse would rebuild
@@ -280,7 +315,8 @@ export function driveEngine(options: DriverOptions): Driver {
    * storage is full; `failed` for any other error. Pages stay answered
    * after `no_space` and `failed`, from what the engine has (input pages
    * only while the file can be read, output pages only while its writer
-   * lives); after another tab's hold they're empty.
+   * lives, and none of an aggregate that hadn't read the whole file); after
+   * another tab's hold they're empty.
    */
   const stoppedBy = (e: unknown, mine: number): void => {
     // A stop or a newer open since makes the error moot.
@@ -331,6 +367,7 @@ export function driveEngine(options: DriverOptions): Driver {
             // the pair matches: a page past the end carries the total alone.
             const { total } = await engine.page({ of: 'output', from: PAST_END, count: 1 });
             made = true;
+            whole = parsed.done;
             return { ...parsed, outputLines: total, planId };
           }),
         );
@@ -391,10 +428,7 @@ export function driveEngine(options: DriverOptions): Driver {
           return;
         }
         heldPlan = undefined;
-        engine.query(plan);
-        made = false;
-        // The plan's id is taken only once the engine runs it (decision 88).
-        planId = id;
+        apply(plan, id);
       })
         // A held plan asks too: `parseAgain` refuses while stopped.
         .then(parseAgain)
@@ -421,6 +455,9 @@ export function driveEngine(options: DriverOptions): Driver {
       at = from;
       void run(async () => {
         if (mine !== generation) return;
+        // Of the file before, whatever comes of this open.
+        made = false;
+        whole = false;
         // The plan held while the last parse was stopped, so the file opens
         // under it. Taken here, in the queue, so a plan queued before this
         // open still replaces it.
@@ -428,10 +465,9 @@ export function driveEngine(options: DriverOptions): Driver {
         heldPlan = undefined;
         if (plan)
           try {
-            engine.query(plan.plan);
+            apply(plan.plan, plan.id);
             // Its id only now that it's applied, on the records from here on.
-            planId = plan.id;
-            shown = { ...shown, planId };
+            shown = { ...shown, planId: plan.id };
           } catch (e) {
             console.error('The engine refused a plan:', e);
           }
@@ -439,7 +475,6 @@ export function driveEngine(options: DriverOptions): Driver {
         // Another open or a stop may have come while the file was read.
         if (mine !== generation || stopped) return;
         openSize = blob.size;
-        made = false;
         shown = withId(shown);
         await engine.open({ id: file.id, name: file.name, blob }, from);
       })
@@ -465,13 +500,18 @@ export function driveEngine(options: DriverOptions): Driver {
     },
 
     page(request) {
-      if (!ready) return Promise.resolve(emptyPage(request));
+      const ofOutput = request.of === 'output';
+      const noLines = (): Page =>
+        ofOutput && incomplete() ? incompletePage(request) : emptyPage(request);
+      if (!ready) return Promise.resolve(noLines());
       const mine = generation;
       return run(async () => {
         // The engine isn't asked: until the plan's first slice it has no output to give.
-        if (request.of === 'output' && !made) return emptyPage(request);
+        if (ofOutput && !made) return emptyPage(request);
         try {
-          return await engine.page(request);
+          const page = await engine.page(request);
+          // An aggregate already dropped over the memory cap still says that.
+          return ofOutput && incomplete() && page.unavailable === undefined ? noLines() : page;
         } catch (e) {
           // The output is gone for good, as when the writer worker died after
           // the parse: no slice is left to meet it, so the page says it
@@ -479,7 +519,7 @@ export function driveEngine(options: DriverOptions): Driver {
           // other failed page, such as another tab's hold while it reads the
           // file, may come when it's asked again.
           if (e instanceof OutputLostError && !halted && !parsing) stoppedBy(e, mine);
-          return emptyPage(request);
+          return noLines();
         }
       });
     },
