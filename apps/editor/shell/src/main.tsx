@@ -15,6 +15,7 @@ import { StrictMode, useCallback, useEffect, useMemo, useState, useSyncExternalS
 import { createRoot } from 'react-dom/client';
 import { Controls, type PartControl } from './Controls.tsx';
 import { watchDurability } from './durability.ts';
+import { watchEngineDown } from './engine-down.ts';
 import { watchEngineReady } from './engine-ready.ts';
 import { createFiles, type Current } from './files.ts';
 import generatorSrc from './generator.ts?isolate';
@@ -49,6 +50,8 @@ startDevtools(kernel);
 const durability = watchDurability(kernel);
 // Before the engine starts, so its first record is heard.
 const engineReady = watchEngineReady(kernel);
+// Says on `parse.progress` that the engine is down for good, since it can't (isoloop/web#526).
+watchEngineDown(kernel, parseProgress);
 // Before the parts are spawned, so no ready is missed: the controls wait for it.
 const partStatus = watchParts(kernel);
 // Before the parts are spawned too: says when the crash control caused a part's last crash.

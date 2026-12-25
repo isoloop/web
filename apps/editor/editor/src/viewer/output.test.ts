@@ -25,7 +25,7 @@ const record = (
     id?: string;
     planId?: string | undefined;
     size?: number;
-    blocked?: 'failed';
+    blocked?: 'failed' | 'engine_down';
     aggregate?: true;
   } = {},
 ): Progress => ({
@@ -229,6 +229,67 @@ describe('what the viewer does with its pages after a record', () => {
     expect(pagesAfter(followOutput(had, record(2_000, 20)))).toEqual({
       pages: 'keep',
       probe: false,
+    });
+  });
+});
+
+describe('the output viewer once the engine is down for good (isoloop/web#526)', () => {
+  const down = { blocked: 'engine_down' as const };
+  const count = { aggregate: true as const };
+  const nothingAsked = { pages: 'keep', probe: false };
+
+  it('hides a partial count, also in an editor that starts after, and asks the engine nothing', () => {
+    const last = record(1_000, 1, { ...count, ...down });
+    const next = followOutput(feed([[1_000, 1]], NO_OUTPUT, count), last);
+    expect(isPartial(next.output)).toBe(true);
+    expect(pagesAfter(next)).toEqual(nothingAsked);
+    const fresh = followOutput(NO_OUTPUT, last);
+    expect(isPartial(fresh.output)).toBe(true);
+    expect(pagesAfter(fresh)).toEqual({ pages: 'reset', probe: false });
+  });
+
+  it('keeps a whole count, and a plain query’s lines', () => {
+    const whole = feed([[SIZE, 1]], NO_OUTPUT, count);
+    const kept = followOutput(whole, record(SIZE, 1, { ...count, ...down }));
+    expect(kept.output.done).toBe(true);
+    expect(isPartial(kept.output)).toBe(false);
+    expect(pagesAfter(kept)).toEqual(nothingAsked);
+    const plain = followOutput(feed([[1_000, 10]]), record(1_000, 10, down));
+    expect(isPartial(plain.output)).toBe(false);
+    expect(pagesAfter(plain)).toEqual(nothingAsked);
+  });
+
+  it('hides a whole count the last engine was making again, and keeps it when none had started', () => {
+    const whole = feed([[SIZE, 1]], NO_OUTPUT, count);
+    const again = followOutput(whole, record(1_000, 1, { ...count, ...down }));
+    expect(isPartial(again.output)).toBe(true);
+    // The page repeats the whole count's own record then: the restarted engine named no file yet.
+    const kept = followOutput(whole, record(SIZE, 1, { ...count, ...down }));
+    expect(isPartial(kept.output)).toBe(false);
+  });
+
+  // A watch gives only the newest record, so the page's can be the first to say so.
+  it('never drops lines to ask again when its record is the first to say the output is whole', () => {
+    const plain = followOutput(feed([[1_000, 10]]), record(SIZE, 40, down));
+    expect(plain.output).toMatchObject({ done: true, count: 40 });
+    expect(pagesAfter(plain)).toEqual(nothingAsked);
+    // The count in view is from before the end, and no whole one will come.
+    const counted = followOutput(
+      feed([[1_000, 1]], NO_OUTPUT, count),
+      record(SIZE, 1, { ...count, ...down }),
+    );
+    expect(isPartial(counted.output)).toBe(true);
+    expect(pagesAfter(counted)).toEqual(nothingAsked);
+  });
+
+  it('goes on if an engine parses again', () => {
+    const had = followOutput(
+      feed([[1_000, 1]], NO_OUTPUT, count),
+      record(1_000, 1, { ...count, ...down }),
+    ).output;
+    expect(followOutput(had, record(500, 1, count))).toMatchObject({
+      turned: 'resumed',
+      refresh: true,
     });
   });
 });

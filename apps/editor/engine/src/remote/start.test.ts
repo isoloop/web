@@ -17,14 +17,7 @@ import {
 } from 'editor-contracts';
 import type { EditorBus, RespondInfo } from 'editor-contracts/bus';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type {
-  Checkpoint,
-  Engine,
-  Page,
-  PageRequest,
-  ParseError,
-  ParseProgress,
-} from '../contract/engine.ts';
+import type { Checkpoint, Engine, Page, PageRequest, ParseError } from '../contract/engine.ts';
 import type { Expected } from '../contract/fixtures/expected.ts';
 import expectedJson from '../contract/fixtures/expected.json';
 import { FIXTURES, generate, sha256 } from '../contract/fixtures/generate.ts';
@@ -591,7 +584,7 @@ describe('startEngine', () => {
     expect(contractErrors(values(parseErrors))).toEqual(wantErrors);
     expect(errorsBefore).toBeGreaterThan(0);
     expect(errorsBefore).toBeLessThan(ERRORS_PER_FILE);
-    const progress: ParseProgress = lastOf(values(parseProgress));
+    const progress = lastOf(values(parseProgress));
     expect(progress.reparsedBytes).toBe(crashedAt.offset);
   });
 

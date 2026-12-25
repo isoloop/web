@@ -59,7 +59,7 @@ export interface OutputLines {
   done: boolean;
   /** The plan has an aggregate, as its records say: its lines are partial until {@link done}. */
   aggregate: boolean;
-  /** The newest record says the parse stopped (`blocked`, decision 78). */
+  /** The newest record says the parse stopped, or the engine is down for good (`blocked`, decision 78). */
   stopped: boolean;
 }
 
@@ -120,6 +120,8 @@ export interface Followed {
    * again after a stop. Absent when neither changed.
    */
   turned?: 'stopped' | 'resumed';
+  /** The engine is down for good (`engine_down`): no page will come. Absent otherwise. */
+  down?: true;
 }
 
 /**
@@ -128,7 +130,9 @@ export interface Followed {
  * @returns What it has now.
  */
 export function followOutput(output: OutputLines, progress: Progress | undefined): Followed {
-  const same = { output, drop: false, refresh: false };
+  // Nothing is asked again of an engine that's down: what the viewer has is all there will be.
+  const down = progress?.blocked === 'engine_down';
+  const same = { output, drop: false, refresh: false, ...(down && { down }) };
   const id = progress?.id;
   if (progress === undefined || id === undefined) return same;
   const planId = progress.planId ?? NO_PLAN;
@@ -163,9 +167,13 @@ export function followOutput(output: OutputLines, progress: Progress | undefined
   // A count that was whole stays over a stop only when nothing was made since:
   // a stop's record repeats the last state's bytes, so one partway means the
   // count was being made again, whether or not that state was seen here.
-  const done = pair.bytes >= size || (had.done && (!aggregate || (stopped && pair.bytes === 0)));
+  const whole = pair.bytes >= size || (had.done && (!aggregate || (stopped && pair.bytes === 0)));
+  // A count that the viewer hears is whole only once the engine is down: the
+  // lines it has are from before, so they're partial, and stay so.
+  const done = whole && !(down && aggregate && !fresh && !had.done);
   const shrank = pair.bytes > had.last.bytes && pair.lines < had.last.lines;
-  const refresh = !fresh && ((done && !had.done) || shrank || (isPartial(had) && !stopped));
+  const refresh =
+    !down && !fresh && ((done && !had.done) || shrank || (isPartial(had) && !stopped));
   if (
     !fresh &&
     last === had.last &&
@@ -190,6 +198,7 @@ export function followOutput(output: OutputLines, progress: Progress | undefined
     },
     drop: fresh,
     refresh,
+    ...(down && { down }),
     ...(stopped === had.stopped ? {} : { turned: stopped ? 'stopped' : 'resumed' }),
   };
 }
@@ -205,13 +214,16 @@ export type PagesAfter = 'reset' | 'refresh' | 'keep';
  * that restarts after it was, and a page's reply says so. A stop asks too: its
  * record can still name the plan before, when the engine was already partway
  * through an aggregate, and only a reply says that (isoloop/web#508). The
- * lines aren't dropped to ask, since a plain query's stay.
+ * lines aren't dropped to ask, since a plain query's stay. An engine that's
+ * down for good would never answer, so no page is asked for here, and the
+ * lines loaded stay.
  */
 export function pagesAfter(next: Followed): { pages: PagesAfter; probe: boolean } {
   const pages = next.drop ? 'reset' : next.refresh ? 'refresh' : 'keep';
   return {
     pages,
-    probe: next.turned === 'stopped' || (pages !== 'keep' && next.output.count === 0),
+    probe:
+      !next.down && (next.turned === 'stopped' || (pages !== 'keep' && next.output.count === 0)),
   };
 }
 
