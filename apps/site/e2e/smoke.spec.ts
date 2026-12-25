@@ -243,7 +243,7 @@ test('a missing page gets the 404 page', async ({ page }) => {
 });
 
 for (const name of DIAGRAM_ORDER) {
-  test(`the ${name} diagram runs under the site's policy`, async ({ page }) => {
+  test(`the ${name} diagram runs under the diagram pages' policy`, async ({ page }) => {
     const problems = await watch(page);
     const res = await page.goto(`/how-it-works/diagrams/${name}.html`);
     expect(res?.status()).toBe(200);

@@ -1,12 +1,12 @@
 // The architecture diagrams (../../architecture/). No build publishes them yet,
 // so each page is served from here: the repo's files as they are, and the pages
 // the site's diagram build makes of them (apps/site/build/diagrams.ts), which
-// carry the site's policy.
+// carry the diagram pages' policy (DIAGRAM_CSP).
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { uiAssets } from 'ui/vite';
-import { buildDiagramFiles, editorDiagrams } from '../../../site/build/diagrams.ts';
+import { buildDiagramFiles, DIAGRAM_CSP, editorDiagrams } from '../../../site/build/diagrams.ts';
 import { expect, test } from './fixtures.ts';
 
 declare global {
@@ -31,7 +31,7 @@ async function serveBuilt(page: Page): Promise<void> {
   const theme = uiAssets({ header: true }).theme;
   if (!theme) throw new Error('ui/vite gives no theme script');
   const built = buildDiagramFiles(SET, {
-    csp: "default-src 'self'",
+    csp: DIAGRAM_CSP,
     themeSrc: `/${theme.fileName}`,
   });
   const files = new Map([...built, theme].map((f) => [`/${f.fileName}`, f.source]));
@@ -90,6 +90,31 @@ for (const name of SET.names) {
     await expect
       .poll(() => page.evaluate(() => [...document.fonts].map((f) => f.status)))
       .toContain('loaded');
+    expect(await refused()).toEqual([]);
+    expect(messages.filter((m) => m.type === 'error')).toEqual([]);
+  });
+}
+
+// PNG goes through a blob: image the viewer creates; SVG doesn't.
+for (const [format, starts] of [
+  ['png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])],
+  ['svg', Buffer.from('<')],
+] as const) {
+  test(`a diagram the site builds exports as ${format} under its policy`, async ({
+    page,
+    messages,
+  }) => {
+    await serveBuilt(page);
+    const refused = await watchPolicy(page);
+    await page.goto(`/${SET.path}native.html`);
+    await page.getByRole('button', { name: 'Export' }).click();
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 15_000 }),
+      page.locator(`[data-format="${format}"]`).click(),
+    ]);
+    const file = await readFile(await download.path());
+    expect(file.subarray(0, starts.length)).toEqual(starts);
+    expect(file.length).toBeGreaterThan(10_000);
     expect(await refused()).toEqual([]);
     expect(messages.filter((m) => m.type === 'error')).toEqual([]);
   });
