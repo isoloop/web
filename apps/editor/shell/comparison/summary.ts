@@ -87,9 +87,13 @@ const ROWS: Readonly<Record<Pass, readonly Row[]>> = {
     ['parseMs', 'Parse, from the file’s open, ms'],
   ],
   readers: [
+    ['topicRecords', 'Records published on the topic'],
+    ['received', 'Values the reader received (the inspection feed)'],
+    ['readerMessages', 'Messages that brought them'],
+    ['missed', 'Records missed in gaps'],
+    ['furthestBehind', 'Furthest behind, records'],
     ['statsShown', 'Values the editor was handed'],
     ['messages', 'Messages all threads posted, from the open to 0.7 s after the parse'],
-    ['progressShown', 'Progress records the page showed'],
   ],
   files: [
     ['keepMs', '“Keep for later”, ms'],

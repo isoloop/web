@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { figuresOf, median, quantile, rejections } from './figures.ts';
+import { crashProblem, figuresOf, median, quantile, rejections } from './figures.ts';
 import type { Measured } from './passes.ts';
 import type { Snapshot } from './probe.ts';
 
@@ -15,6 +15,7 @@ const snapshot = (over: Partial<Snapshot> = {}): Snapshot => ({
   jumps: [],
   restarts: [],
   actions: [],
+  feed: [],
   problems: [],
   ...over,
 });
@@ -121,23 +122,121 @@ describe('rejections', () => {
       ['1 engine restarts, not 0', '1 workers started after the file was opened, not 0'],
     );
   });
-  it('expects one restart of a crash, and none when the parse ended before it', () => {
+  it('expects one restart of a crash', () => {
     const crash = { at: 2_000, bytes: 50 };
-    expect(
-      rejections('crash', page({ crash, restarts: [2_300] }, { lateWorkers: ['/e.js'] })),
-    ).toEqual([]);
-    expect(rejections('crash', page())).toEqual(['the parse ended before the crash']);
+    const progress = [{ at: 2_000, bytes: 50, again: 0 }];
+    const more = { crashAt: 0.5, lateWorkers: ['/e.js'] };
+    expect(rejections('crash', page({ crash, progress, restarts: [2_300] }, more))).toEqual([]);
+    expect(rejections('crash', page({ crash, progress, restarts: [] }, more))).toEqual([
+      '0 engine restarts, not 1',
+    ]);
+    expect(rejections('crash', page({ crash, progress, restarts: [2_300, 2_900] }, more))).toEqual([
+      '2 engine restarts, not 1',
+    ]);
   });
   it('leaves out a run with keys the page never heard', () => {
     expect(rejections('typing', page({}, { sent: [1_100] }))).toEqual(['1 keys sent, 0 heard']);
   });
-  it('leaves out message counts that miss a thread', () => {
-    const messages = { total: 5, byType: {}, threads: 3, of: 4 };
-    expect(rejections('readers', page({}, { messages }))).toEqual([
-      'messages counted in 3 threads of 4',
+  it('leaves out what the page or the browser reported', () => {
+    expect(rejections('undisturbed', page({}, { errors: ['the page crashed'] }))).toEqual([
+      'the page crashed',
+    ]);
+    const endless = page();
+    delete endless.snapshot?.parsed;
+    expect(rejections('undisturbed', endless)).toEqual(['the parse never ended']);
+  });
+  it('leaves out a file that wasn’t kept or generated', () => {
+    const actions = [
+      { label: 'keep', start: 1, end: 2, message: 'Not enough storage to keep it.' },
+      { label: 'generate', start: 3 },
+    ];
+    expect(rejections('files', page({ actions }))).toEqual([
+      'not kept: Not enough storage to keep it.',
+      'not generated: no answer',
     ]);
   });
   it('keeps a page that stopped: that is a result', () => {
     expect(rejections('typing', { stopped: true, errors: ['the page crashed'] })).toEqual([]);
+  });
+});
+
+/** Progress records of these bytes, 1 ms apart from 1,000. */
+const records = (...bytes: number[]) =>
+  bytes.map((b, i) => ({ at: 1_000 + i, bytes: b, again: 0 }));
+
+describe('crashProblem', () => {
+  it('wants the first record at or past the share', () => {
+    const progress = records(20, 48, 52, 60);
+    expect(
+      crashProblem(snapshot({ progress, crash: { at: 1_002, bytes: 52 } }), 0.5),
+    ).toBeUndefined();
+    const other = 'the crash didn’t come at the first record past the set share';
+    expect(crashProblem(snapshot({ progress, crash: { at: 1_001, bytes: 48 } }), 0.5)).toBe(other);
+    expect(crashProblem(snapshot({ progress, crash: { at: 1_003, bytes: 60 } }), 0.5)).toBe(other);
+  });
+  it('refuses one far past the share, as a small file gives', () => {
+    const progress = records(20, 80);
+    expect(crashProblem(snapshot({ progress, crash: { at: 1_001, bytes: 80 } }), 0.5)).toContain(
+      '30 points past the set share',
+    );
+  });
+  it('says when the parse ended first', () => {
+    expect(crashProblem(snapshot({ progress: records(20, 100) }), 0.5)).toBe(
+      'the parse ended before the crash',
+    );
+  });
+});
+
+/** The counting script's figures for a reader that got `values`. */
+const counted = (values: number) => ({
+  total: 500,
+  byType: {},
+  stats: { messages: 28, values, missed: 0 },
+  threads: 4,
+  of: 4,
+});
+
+describe('the two readers', () => {
+  const messages = counted(30);
+  const watch = [
+    { at: 900, head: 10, watches: 1, watchValues: 4, lags: [] },
+    { at: 6_100, head: 50, watches: 1, watchValues: 34, lags: [] },
+  ];
+  const topic = [
+    { at: 900, head: 10, lags: [0] },
+    { at: 3_000, head: 40, lags: [7] },
+    { at: 6_100, head: 50, lags: [2] },
+  ];
+  it('take the values since the open: a watch’s own, or a subscription’s place', () => {
+    expect(figuresOf('readers', page({ feed: watch }, { messages }))).toMatchObject({
+      topicRecords: 40,
+      received: 30,
+      readerMessages: 28,
+      missed: 0,
+    });
+    expect(figuresOf('readers', page({ feed: topic }, { messages }))).toMatchObject({
+      topicRecords: 40,
+      received: 38,
+      furthestBehind: 7,
+    });
+  });
+  it('count once: one reader, every thread, and totals on both sides of the parse', () => {
+    expect(rejections('readers', page({ feed: watch }, { messages }))).toEqual([]);
+    expect(
+      rejections('readers', page({ feed: topic.slice(1) }, { messages: counted(48) })),
+    ).toEqual(['no totals from the inspection feed on both sides of the parse']);
+    const two = topic.map((f) => Object.assign({ watches: 1 }, f));
+    expect(rejections('readers', page({ feed: two }, { messages: counted(38) }))).toEqual([
+      '2 readers on the topic, not 1',
+    ]);
+    const short = { ...messages, threads: 3 };
+    expect(rejections('readers', page({ feed: watch }, { messages: short }))).toEqual([
+      'messages counted in 3 threads of 4',
+    ]);
+  });
+  it('must agree: the feed’s totals and the messages the script counted', () => {
+    expect(rejections('readers', page({ feed: topic }, { messages: counted(37) }))).toEqual([
+      'the feed counts 38 values and the counting script 37',
+    ]);
   });
 });

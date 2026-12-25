@@ -8,6 +8,7 @@
     "dev": "pnpm build:remotes && node scripts/serve.ts dev",
     "build": "pnpm build:remotes && pnpm build:shell",
     "build:shell": "vite build --configLoader runner && vite build --configLoader runner --mode native && vite build --configLoader runner --mode native-workers && node scripts/check-builds.ts",
+    "build:compare": "vite build --configLoader runner --mode compare && node scripts/check-builds.ts compare",
     "build:remotes": "pnpm --filter editor-editor --filter editor-engine build",
     "preview": "node scripts/serve.ts preview",
     "typecheck": "tsc --noEmit",

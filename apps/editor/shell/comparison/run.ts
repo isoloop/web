@@ -46,8 +46,11 @@ import { cpus, readArgs, rotated, type Args } from './args.ts';
 import { figuresOf, rejections } from './figures.ts';
 import { logFile, requireDisk, SEED, warm } from './files.ts';
 import { sized, topicCode, type Script } from './loaded.ts';
+import { COMPARE_DIST } from '../scripts/builds.ts';
+import { PORTS } from '../src/remotes.ts';
 import {
   BUILDS_OF,
+  COMPARE_SHELL,
   runPage,
   SHELL,
   TYPED,
@@ -69,16 +72,16 @@ const writeJson = (path: string, value: unknown): void => {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 };
 
-const answers = (): Promise<boolean> =>
-  fetch(SHELL).then(
+const answers = (url: string): Promise<boolean> =>
+  fetch(url).then(
     () => true,
     () => false,
   );
 
-/** Serves the build, and stops when the returned function is called. */
-async function serve(): Promise<() => Promise<void>> {
-  if (await answers()) throw new Error(`something already answers at ${SHELL}: stop it first`);
-  const server: ChildProcess = spawn('node', ['scripts/serve.ts', 'preview'], {
+/** Runs a server until the returned function is called. */
+async function serve(url: string, command: string, args: string[]): Promise<() => Promise<void>> {
+  if (await answers(url)) throw new Error(`something already answers at ${url}: stop it first`);
+  const server: ChildProcess = spawn(command, args, {
     cwd: DIR,
     stdio: ['ignore', 'ignore', 'inherit'],
   });
@@ -91,14 +94,28 @@ async function serve(): Promise<() => Promise<void>> {
   };
   for (let i = 0; i < 100; i += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one try at a time
-    if (await answers()) return stop;
+    if (await answers(url)) return stop;
     if (server.exitCode !== null) break;
     // oxlint-disable-next-line no-await-in-loop -- one try at a time
     await sleep(200);
   }
   await stop();
-  throw new Error('the preview server didn’t start');
+  throw new Error(`the server at ${url} didn’t start`);
 }
+
+/** The three published builds and their remotes. */
+const servePublished = () => serve(SHELL, 'node', ['scripts/serve.ts', 'preview']);
+/** The comparison's own build, with the same policy; its remotes are the published ones. */
+const serveCompare = () =>
+  serve(COMPARE_SHELL, 'node_modules/.bin/vite', [
+    'preview',
+    '--configLoader',
+    'runner',
+    '--outDir',
+    COMPARE_DIST,
+    '--port',
+    String(PORTS.devShell),
+  ]);
 
 /** The policy each build's page is served with, and its scripts, which a worker's comes from. */
 async function policies(): Promise<Record<string, string | null>> {
@@ -235,10 +252,15 @@ async function main(): Promise<void> {
     const built = spawnSync('pnpm', ['build'], { cwd: DIR, stdio: 'inherit' });
     if (built.status !== 0) throw new Error('the build failed');
   }
-  const stop = await serve();
+  const readers = args.passes.includes('readers');
+  // Always built again: it takes a second, and an old one would be another commit's.
+  if (readers && spawnSync('pnpm', ['build:compare'], { cwd: DIR, stdio: 'inherit' }).status !== 0)
+    throw new Error('the comparison’s own build failed');
+  const stops = [await servePublished()];
   // A folder of its own: the only one this run removes.
   const profiles = mkdtempSync(join(parent, 'editor-compare-'));
   try {
+    if (readers) stops.push(await serveCompare());
     const options: PassOptions = {
       profiles,
       settleMs: args.settleMs,
@@ -283,7 +305,7 @@ async function main(): Promise<void> {
     writeLoaded(out);
   } finally {
     rmSync(profiles, { recursive: true, force: true, maxRetries: 5 });
-    await stop();
+    await Promise.all(stops.map((stop) => stop()));
   }
 }
 

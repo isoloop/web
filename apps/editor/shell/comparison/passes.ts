@@ -7,8 +7,11 @@
 // | `typing`      | all three                 | types in the query box during the parse                         |
 // | `scroll`      | all three                 | scrolls the input viewer and jumps to unread pages during it    |
 // | `crash`       | Isoloop, Native + worker  | presses the engine's Crash once, at a set share of the file     |
-// | `readers`     | Isoloop                   | parses with `?read=watch` and `?read=topic`, counting messages  |
+// | `readers`     | Isoloop, its own build    | parses with `?read=watch` and `?read=topic`, counting messages  |
 // | `files`       | Isoloop                   | keeps the opened file, then generates one of the same size      |
+//
+// Every pass runs on the published build but `readers`, which needs the kernel's
+// inspection feed: its build opens the feed to the page (src/compare-feed.ts).
 //
 // The query stays the page's default, none, so the output is every line of
 // the file. The typed text is never a valid query, so typing publishes no
@@ -30,7 +33,13 @@ import { cpuDelta, cpuOf, pageMetrics, processes, type Proc } from 'compare/prob
 import { PORTS } from '../src/remotes.ts';
 import { scriptOf, type Script } from './loaded.ts';
 import { sampleMemory, type Peak } from './memory.ts';
-import { countMessages, countsBetween, readCounts, type ThreadCounts } from './messages.ts';
+import {
+  countMessages,
+  countsBetween,
+  readCounts,
+  STATS_TOPIC,
+  type ThreadCounts,
+} from './messages.ts';
 import { installProbe, type ArmOptions, type Snapshot } from './probe.ts';
 
 export const ENGINES = { chromium, firefox } as const;
@@ -62,6 +71,8 @@ const PATHS: Readonly<Record<Build, string>> = {
 };
 
 export const SHELL = `http://localhost:${PORTS.shell}/`;
+/** Where the comparison's own build is served (src/compare-feed.ts), for the `readers` pass only. */
+export const COMPARE_SHELL = `http://localhost:${PORTS.devShell}/`;
 export const VIEWPORT = { width: 1400, height: 900 };
 
 /** Not a query at any length, so nothing typed is ever published (query/compile.ts). */
@@ -124,6 +135,8 @@ export interface Measured {
   error?: string;
   browserVersion?: string;
   snapshot?: Snapshot;
+  /** The share of the file the engine was to be crashed at. */
+  crashAt?: number;
   /** When each key was sent, on the page's clock. */
   sent?: number[];
   cpu?: Cpu;
@@ -203,6 +216,13 @@ async function ready(page: Page, options: PassOptions, arm: ArmOptions): Promise
   await page.locator('[data-controls="engine"] button[name="crash"]:enabled').waitFor();
   await sleep(options.settleMs);
   await page.evaluate((o) => window.compareProbe.arm(o), arm);
+  // The totals from before the file is opened, to count from.
+  if (arm.feed !== undefined)
+    await timeLimit(
+      10_000,
+      'totals from the inspection feed',
+      page.evaluate(() => window.compareProbe.sampled),
+    );
 }
 
 const timeLimit = async <T>(ms: number, what: string, work: Promise<T>): Promise<T> => {
@@ -236,7 +256,7 @@ const ARM: Readonly<Record<Pass, (o: PassOptions) => ArmOptions>> = {
   typing: () => ({ typing: true }),
   scroll: () => ({ scroll: { pxPerSec: 4_000, scrollMs: 1_000, jumps: 10, jumpMs: 100 } }),
   crash: (o) => ({ crashAt: o.crashAt }),
-  readers: () => ({}),
+  readers: () => ({ feed: STATS_TOPIC }),
   files: () => ({}),
 };
 
@@ -249,6 +269,7 @@ async function measure(
 ): Promise<void> {
   const { pass } = run;
   out.browserVersion = browser.version();
+  if (pass === 'crash') out.crashAt = options.crashAt;
   const scripts = new Map<string, Script>();
   context.on('request', (r) => {
     const script = scriptOf(r.url());
@@ -261,7 +282,7 @@ async function measure(
   page.on('crash', () => out.errors.push('the page crashed'));
 
   out.stage = 'load';
-  await page.goto(new URL(PATHS[run.build], SHELL).href);
+  await page.goto(new URL(PATHS[run.build], pass === 'readers' ? COMPARE_SHELL : SHELL).href);
   await ready(page, options, ARM[pass](options));
   const lateWorkers: string[] = [];
   page.on('worker', (w) => lateWorkers.push(new URL(w.url()).pathname));
@@ -307,6 +328,11 @@ async function measure(
   if (counted) {
     const after = await readCounts(page);
     out.messages = { ...countsBetween(counted, after), threads: after.threads, of: after.of };
+    await timeLimit(
+      10_000,
+      'totals from the inspection feed',
+      page.evaluate(() => window.compareProbe.settled),
+    );
   }
   if (pass === 'files') await filesPass(page, run, options.timeoutMs);
   out.snapshot = await page.evaluate(() => window.compareProbe.snapshot());

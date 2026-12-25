@@ -52,6 +52,8 @@ The native builds have no kernel, no bus and no watchers (decision 68). The engi
 
 The native shells carry no Isoloop code. A native build fails when a module of any `@isoloop/*` package is in it or in its workers ([`scripts/no-isoloop.ts`](scripts/no-isoloop.ts)), as happens when a file imports a value from `editor-contracts` in place of `editor-contracts/values`. `scripts/check-builds.ts` then checks the built files as the last step of `pnpm build`. The remotes are the same in every build, so the `./Editor` and `./Engine` a native page loads still carry `@isoloop/bus` code, for the topic definitions in `editor-contracts` that their bus wiring uses. The native page never calls it. Splitting it out would need a new expose.
 
+The page's scripts can't reach the kernel in any published build. The comparison of the three builds ([`comparison/`](comparison/README.md)) makes one more, `pnpm build:compare`, for its pass on `useWatch` and `useTopic`: the Isoloop build with the kernel's inspection feed opened to the page ([`src/compare-feed.ts`](src/compare-feed.ts)). It goes under `node_modules/`, never in `dist/`, and [`scripts/check-builds.ts`](scripts/check-builds.ts) fails the build when anything in `dist/` has that opening.
+
 "Generate logs" and "keep for later" need the kernel: the generator is an isolate, and a keep is a request on the bus. The native builds don't offer them, and the files panel says so for the generator; the files the Isoloop build generated or kept are in the same OPFS, so they're listed and open there. Each native tab holds the same Web Locks for the file it has open as an Isoloop tab, since a tab of any build removes the output that no tab holds.
 
 ## Block and crash
@@ -127,7 +129,7 @@ Sent as a header on every dev and preview response ([`csp.ts`](csp.ts)), since a
 
 ```sh
 pnpm dev      # builds both remotes, serves them on :4800 and :4801, and the shell's dev server on :4797 (the Isoloop build only)
-pnpm build    # both remotes, then the shell's three builds, then checks the native ones carry no Isoloop code
+pnpm build    # both remotes, then the shell's three builds, then checks the native ones carry no Isoloop code and none opens the inspection feed
 pnpm preview  # the built remotes and the built shell, on the same ports: the Isoloop build at /, the native ones at /native/ and /native-workers/
 pnpm e2e      # the smoke, strict-mode, `mf:` messages, start-failure, engine, open-files, viewer, storage-full, native, strip and architecture-diagram specs on Chromium, Firefox and WebKit (WebKit in a persistent profile, and one spec in a temporary session, which has no OPFS)
 pnpm test     # unit tests

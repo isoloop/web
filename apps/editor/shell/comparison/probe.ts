@@ -16,6 +16,8 @@ export interface ArmOptions {
   typing?: boolean;
   /** Scroll the input viewer, and jump to pages it hasn't read, until the parse ends. */
   scroll?: ScrollOptions;
+  /** Read this topic's totals from the inspection feed, which only the comparison's own build opens. */
+  feed?: string;
   /** Press the engine's Crash once this share of the file is parsed (0 to 1). */
   crashAt?: number;
 }
@@ -28,6 +30,21 @@ export interface ScrollOptions {
   /** Jumps after each stretch, and the time between two of them, ms. */
   jumps: number;
   jumpMs: number;
+}
+
+/**
+ * The bus's own running totals for the topic the two readers read, from one
+ * `metrics` message of the inspection feed (about one a second).
+ */
+export interface FeedSample {
+  at: number;
+  /** The topic's next offset: how many records it has had. */
+  head: number;
+  /** The watches on it, and the values sent to them. */
+  watches?: number;
+  watchValues?: number;
+  /** For each plain subscription, how many records it's behind. */
+  lags: number[];
 }
 
 /** One progress record as the page showed it. */
@@ -80,6 +97,7 @@ export interface Snapshot {
   /** Each time the status bar's count of engine restarts went up. */
   restarts: number[];
   actions: FileAction[];
+  feed: FeedSample[];
   statsShown?: number;
   records?: number;
   /** What makes the page's figures unfit to use, each once. */
@@ -90,6 +108,10 @@ export interface ProbeApi {
   arm(options: ArmOptions): void;
   /** Settles when the parse ends or can't. */
   ended: Promise<void>;
+  /** Settles at the feed's first totals: they start a second after somebody listens. */
+  sampled: Promise<void>;
+  /** Settles at the feed's first totals sampled a while after the parse ended. */
+  settled: Promise<void>;
   /** Settles when the file controls' next action does. */
   action(label: string): Promise<void>;
   now(): number;
@@ -113,11 +135,20 @@ export function installProbe(): void {
     jumps: [],
     restarts: [],
     actions: [],
+    feed: [],
     problems: [],
   };
   let end = (): void => {};
   const ended = new Promise<void>((resolve) => {
     end = resolve;
+  });
+  let sample = (): void => {};
+  const sampled = new Promise<void>((resolve) => {
+    sample = resolve;
+  });
+  let settle = (): void => {};
+  const settled = new Promise<void>((resolve) => {
+    settle = resolve;
   });
   const problem = (text: string): void => {
     if (!s.problems.includes(text)) s.problems.push(text);
@@ -366,10 +397,47 @@ export function installProbe(): void {
     observer.observe(viewer, { attributes: true, attributeFilter: ['data-parsed-px'] });
   };
 
+  /** `value[key]`, for the feed's plain data. */
+  const at = (value: unknown, key: string): unknown =>
+    typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined;
+  const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+  const watchFeed = (topic: string): void => {
+    const feed: unknown = Reflect.get(globalThis, 'compareFeed');
+    const on = at(feed, 'on');
+    if (typeof on !== 'function') throw new Error('this build doesn’t open the inspection feed');
+    const heard = (message: unknown): void => {
+      if (at(message, 't') !== 'metrics') return;
+      const metrics = at(message, 'p');
+      const row = list(at(metrics, 'topics')).find((t) => at(t, 'topic') === topic);
+      if (row === undefined) return;
+      const watch = at(row, 'watch');
+      const now = performance.now();
+      s.feed.push({
+        at: now,
+        head: Number(at(row, 'head')),
+        ...(watch === undefined
+          ? {}
+          : { watches: Number(at(watch, 'watches')), watchValues: Number(at(watch, 'values')) }),
+        lags: list(at(metrics, 'subscriptions'))
+          .filter((x) => at(x, 'topic') === topic)
+          .map((x) => Number(at(x, 'lag'))),
+      });
+      sample();
+      // The bus samples once a second: a message this late has the parse's last records in it.
+      if (s.parsed !== undefined && now > s.parsed + 1_000) settle();
+    };
+    Reflect.apply(on, feed, [heard]);
+  };
+
   window.compareProbe = {
     ended,
+    sampled,
+    settled,
     arm(options) {
       const root = editorRoot();
+      if (options.feed === undefined && Reflect.has(globalThis, 'compareFeed'))
+        throw new Error('this is the comparison’s own build, not the published one');
+      if (options.feed !== undefined) watchFeed(options.feed);
       watchStrip(options);
       watchStatus(root);
       watchOutput(root);

@@ -43,7 +43,8 @@ cleanup() {
   code=$?
   # Nothing may stop this half done, a closed log included.
   trap '' INT TERM PIPE
-  if [ -n "$DOCKER" ] && kill -0 "$DOCKER" 2>/dev/null; then
+  # Asked of the container by name: a signal to the whole group ends its client, not it.
+  if [ -n "$DOCKER" ]; then
     docker stop -t 10 "$NAME" >/dev/null 2>&1
     wait "$DOCKER" 2>/dev/null
   fi

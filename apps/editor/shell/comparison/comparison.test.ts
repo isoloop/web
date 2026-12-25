@@ -1,3 +1,4 @@
+import { createContext, runInContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { compileQuery } from '../../editor/src/query/compile.ts';
 import { PORTS } from '../src/remotes.ts';
@@ -5,9 +6,9 @@ import { readArgs, rotated } from './args.ts';
 import { notADisk } from './files.ts';
 import { bytesBySource, decodeVlq, packageOf, scriptOf, withoutHashes } from './loaded.ts';
 import { hwmKb } from './memory.ts';
-import { countsBetween } from './messages.ts';
-import { keyAt, keyDue, plainError, TYPED } from './passes.ts';
-import { summarize, type Result } from './summary.ts';
+import { countsBetween, PRELUDE } from './messages.ts';
+import { BUILDS_OF, keyAt, keyDue, plainError, TYPED } from './passes.ts';
+import { differences, summarize, type Result } from './summary.ts';
 
 /** The query box's text after each of the first `n` keys. */
 const texts = (n: number): string[] => {
@@ -40,6 +41,13 @@ describe('the typed text', () => {
 });
 
 describe('rotated', () => {
+  it('gives every build every place once in as many rounds as there are builds', () => {
+    for (const builds of Object.values(BUILDS_OF)) {
+      const rounds = builds.map((_, i) => rotated(builds, i + 1));
+      for (const place of builds.keys())
+        expect(new Set(rounds.map((r) => r[place])).size).toBe(builds.length);
+    }
+  });
   it('starts each round one build further along', () => {
     expect([1, 2, 3, 4].map((r) => rotated(['a', 'b', 'c'], r).join(''))).toEqual([
       'abc',
@@ -98,6 +106,13 @@ describe('the code a page loads', () => {
   });
 });
 
+/** What reached a topic's reader. */
+const stats = (messages: number, values: number, missed: number) => ({
+  messages,
+  values,
+  missed,
+});
+
 describe('small readers', () => {
   it('reads the kernel’s peak, and tells a disk from memory', () => {
     expect(hwmKb('VmPeak:\t 9 kB\nVmHWM:\t  2048 kB\n')).toBe(2_048);
@@ -105,13 +120,13 @@ describe('small readers', () => {
     expect(notADisk(0x0102_1994)).toBe('tmpfs');
     expect(notADisk(0xef53)).toBeUndefined();
   });
-  it('subtracts message counts', () => {
+  it('subtracts message counts, the topic’s own included', () => {
     expect(
-      countsBetween({ total: 3, byType: { a: 3 } }, { total: 9, byType: { a: 3, b: 6 } }),
-    ).toEqual({
-      total: 6,
-      byType: { b: 6 },
-    });
+      countsBetween(
+        { total: 3, byType: { a: 3 }, stats: stats(1, 1, 0) },
+        { total: 9, byType: { a: 3, b: 6 }, stats: stats(4, 40, 2) },
+      ),
+    ).toEqual({ total: 6, byType: { b: 6 }, stats: stats(3, 39, 2) });
   });
   it('keeps local paths out of recorded errors', () => {
     expect(plainError(new Error('no file at /home/me/some/place.js\nstack'))).toBe(
@@ -135,6 +150,41 @@ const run = (
   stopped,
 });
 
+/** A thread of its own, with the script in front, twice over as in a thread with two scripts. */
+const thread = () => {
+  const sent: unknown[] = [];
+  class MessagePort {
+    postMessage(m: unknown): void {
+      sent.push(m);
+    }
+  }
+  const scope = createContext({ MessagePort });
+  runInContext(PRELUDE + PRELUDE, scope);
+  const post = (t: string, p: unknown): void => new MessagePort().postMessage({ t, p });
+  const counts = (): unknown =>
+    JSON.parse(String(runInContext('JSON.stringify(compareCounts)', scope)));
+  return { sent, post, counts, port: new MessagePort() };
+};
+
+describe('the counting script', () => {
+  it('counts each message once, passes it on, and tells the topic’s readers apart', () => {
+    const { sent, post, port, counts } = thread();
+    const topic = 'parse.stats.v1';
+    post('deliver', { topic, records: [{}, {}], seq: 1 });
+    // The library's gaps name the first and the last record missed.
+    post('deliver', { topic, records: [{}], gap: { from: 5, to: 7 }, seq: 2 });
+    post('view', { topic, vseq: 1, values: [[null, 1]] });
+    post('deliver', { topic: 'parse.errors.v1', records: [{}, {}, {}], seq: 1 });
+    port.postMessage('not the bus’s');
+    expect(sent).toHaveLength(5);
+    expect(counts()).toEqual({
+      total: 5,
+      byType: { deliver: 3, view: 1, other: 1 },
+      stats: { messages: 3, values: 4, missed: 3 },
+    });
+  });
+});
+
 describe('summarize', () => {
   it('gives medians, and differences within each round', () => {
     const text = summarize(
@@ -148,6 +198,29 @@ describe('summarize', () => {
     );
     expect(text).toContain('chromium, 10 MiB, 2 rounds');
     expect(text).toContain('| 200 | – | 215 | +15 (+10 to +20) | – |');
+  });
+  it('pairs a round’s own figures, whatever order they ran in, and skips a round without both', () => {
+    const native = [run('native', 2, { parseMs: 50 }), run('native', 1, { parseMs: 10 })];
+    const isoloop = [run('isoloop', 1, { parseMs: 11 }), run('isoloop', 3, { parseMs: 99 })];
+    expect(differences(native, isoloop, 'parseMs')).toEqual([1]);
+    expect(differences(native, isoloop, 'peakMb')).toEqual([]);
+  });
+  it('gives the median of the differences, not the difference of the medians', () => {
+    // Medians: 2 and 5, 3 apart. In the same round: 9, -1 and -1.
+    const native = [1, 2, 6].map((parseMs, i) => run('native', i + 1, { parseMs }));
+    const isoloop = [10, 1, 5].map((parseMs, i) => run('isoloop', i + 1, { parseMs }));
+    expect(summarize([...native, ...isoloop], [])).toContain('| 2 | – | 5 | -1 (-1 to +9) | – |');
+  });
+  it('keeps browsers and sizes apart', () => {
+    const text = summarize(
+      [
+        run('isoloop', 1, { parseMs: 10 }),
+        { ...run('isoloop', 1, { parseMs: 30 }), engine: 'firefox' },
+        { ...run('isoloop', 1, { parseMs: 70 }), mib: 60 },
+      ],
+      [],
+    );
+    for (const ms of [10, 30, 70]) expect(text).toContain(`| – | – | ${ms} | – | – |`);
   });
   it('says which pages stopped and which runs were left out', () => {
     const text = summarize(

@@ -2,7 +2,7 @@
 // the page's run counts. Pure, so the summary can be made again from the
 // recorded files.
 import type { Measured, Pass } from './passes.ts';
-import type { Snapshot } from './probe.ts';
+import type { FeedSample, Snapshot } from './probe.ts';
 
 /** A frame later than this after the one before it is late: one and a half frames at 60 Hz. */
 export const LATE_FRAME_MS = 25;
@@ -102,6 +102,34 @@ function crashing(s: Snapshot): Record<string, number | undefined> {
   };
 }
 
+/** The newest totals sampled before the file was opened, and the last ones. */
+function feedEnds(s: Snapshot): [FeedSample | undefined, FeedSample | undefined] {
+  const { opened = -Infinity } = s;
+  return [s.feed.findLast((f) => f.at < opened), s.feed.at(-1)];
+}
+
+/** What the topic's reader had received by then: a subscription's place in the topic, or a watch's values. */
+const receivedBy = (f: FeedSample | undefined): number | undefined =>
+  f && (f.lags.length > 0 ? f.head - Math.max(...f.lags) : f.watchValues);
+
+/** What each reader received: the bus's own totals, then the messages the script counted. */
+function reading(m: Measured, s: Snapshot): Record<string, number | undefined> {
+  const [before, after] = feedEnds(s);
+  const start = receivedBy(before) ?? 0;
+  const end = receivedBy(after);
+  return {
+    topicRecords: after && after.head - (before?.head ?? 0),
+    received: end === undefined ? undefined : end - start,
+    furthestBehind: s.feed.some((f) => f.lags.length > 0)
+      ? Math.max(...s.feed.flatMap((f) => f.lags))
+      : undefined,
+    readerMessages: m.messages?.stats.messages,
+    missed: m.messages?.stats.missed,
+    statsShown: s.statsShown,
+    messages: m.messages?.total,
+  };
+}
+
 const lasted = (s: Snapshot, label: string): number | undefined => {
   const a = s.actions.find((x) => x.label === label);
   return a?.end === undefined ? undefined : a.end - a.start;
@@ -129,9 +157,7 @@ export function figuresOf(pass: Pass, m: Measured): Figures {
   if (pass === 'crash') Object.assign(all, crashing(s));
   if (pass === 'readers')
     Object.assign(all, {
-      statsShown: s.statsShown,
-      progressShown: s.progress.length,
-      messages: m.messages?.total,
+      ...reading(m, s),
       ...Object.fromEntries(
         Object.entries(m.messages?.byType ?? {}).map(([type, n]) => [`${MESSAGE}${type}`, n]),
       ),
@@ -142,6 +168,23 @@ export function figuresOf(pass: Pass, m: Measured): Figures {
   for (const [k, v] of Object.entries(all))
     if (v !== undefined && Number.isFinite(v)) out[k] = Math.round(v * 100) / 100;
   return out;
+}
+
+/** How far past the set share a crash may come, in points: progress reaches the page 10 times a second. */
+export const CRASH_SLACK = 10;
+
+/** What's wrong with where the engine was crashed, if anything. */
+export function crashProblem(s: Snapshot, crashAt: number): string | undefined {
+  const { crash, size } = s;
+  if (!crash || size === undefined) return 'the parse ended before the crash';
+  const due = size * crashAt;
+  const first = s.progress.find((p) => p.bytes >= due);
+  if (crash.bytes < due || first?.at !== crash.at)
+    return 'the crash didn’t come at the first record past the set share';
+  const past = (100 * (crash.bytes - due)) / size;
+  if (past > CRASH_SLACK)
+    return `the crash came ${past.toFixed(0)} points past the set share: the file is too small`;
+  return undefined;
 }
 
 /** How many workers the pass itself starts once the file is open: the crashed engine's, or the generator. */
@@ -156,7 +199,10 @@ export function rejections(pass: Pass, m: Measured): string[] {
   if (m.stopped || !s) return [];
   const why = [...s.problems, ...m.errors];
   const restarts = pass === 'crash' && s.crash ? 1 : 0;
-  if (pass === 'crash' && !s.crash) why.push('the parse ended before the crash');
+  if (pass === 'crash') {
+    const wrong = crashProblem(s, m.crashAt ?? NaN);
+    if (wrong) why.push(wrong);
+  }
   if (s.restarts.length !== restarts)
     why.push(`${s.restarts.length} engine restarts, not ${restarts}`);
   const late = m.lateWorkers?.length ?? 0;
@@ -167,6 +213,19 @@ export function rejections(pass: Pass, m: Measured): string[] {
     why.push(`${m.sent?.length ?? 0} keys sent, ${s.keys.length} heard`);
   if (pass === 'readers' && m.messages && m.messages.threads !== m.messages.of)
     why.push(`messages counted in ${m.messages.threads} threads of ${m.messages.of}`);
+  if (pass === 'readers') {
+    const [before, after] = feedEnds(s);
+    if (!before || !after || after.at < (s.parsed ?? Infinity))
+      why.push('no totals from the inspection feed on both sides of the parse');
+    // The figure is one reader's: a second one on the topic would be counted with it.
+    const readers = after ? (after.watches ?? 0) + after.lags.length : 1;
+    if (readers !== 1) why.push(`${readers} readers on the topic, not 1`);
+    // Two sources for one number: the bus's totals, and the messages the script saw.
+    const { received } = reading(m, s);
+    const seen = m.messages?.stats.values;
+    if (received !== seen)
+      why.push(`the feed counts ${received} values and the counting script ${seen}`);
+  }
   if (pass === 'files') {
     const keep = s.actions.find((a) => a.label === 'keep');
     if (!keep?.message?.startsWith('Kept')) why.push(`not kept: ${keep?.message ?? 'no answer'}`);
