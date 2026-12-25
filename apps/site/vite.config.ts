@@ -5,7 +5,7 @@ import { defineConfig } from 'vite';
 import { loadAlternatives } from './build/alternatives.ts';
 import { loadBenchmarks } from './build/benchmarks.ts';
 import { loadChangelog } from './build/changelog.ts';
-import { readDiagrams } from './build/diagrams.ts';
+import { libraryDiagrams, readDiagrams } from './build/diagrams.ts';
 import { loadExamples } from './build/examples.ts';
 import { loadFeatures } from './build/features.ts';
 import { buildLlms } from './build/docs/llms.ts';
@@ -71,7 +71,7 @@ export default defineConfig({
     site({
       pages: PAGES,
       pagesModule: '/src/pages/index.ts',
-      diagramsDir,
+      diagrams: [libraryDiagrams(diagramsDir)],
       docs,
       llms,
       data: {
