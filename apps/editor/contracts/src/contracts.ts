@@ -93,6 +93,13 @@ export const parseProgress = topic('parse.progress.v1', {
     id: fileId.exactOptional(),
     size: count.exactOptional(),
     planId: planId.exactOptional(),
+    /**
+     * There when the plan `planId` names has an aggregate. Its lines are
+     * partial until `outputBytes` reaches `size`, so after a stop
+     * (`blocked`) before that the viewer shows none of them
+     * (isoloop/web#508).
+     */
+    aggregate: z.literal(true).exactOptional(),
     bytes: count,
     lines: count,
     outputBytes: count,
@@ -195,7 +202,7 @@ export const resultsPage = topic('results.page.v1', {
     lines: z.array(z.string()),
     cut: z.array(count),
     total: count,
-    unavailable: z.enum(['over_memory_cap']).exactOptional(),
+    unavailable: z.enum(['over_memory_cap', 'incomplete_aggregate']).exactOptional(),
   }),
   retention: { kind: 'last-n', n: 64 },
 });

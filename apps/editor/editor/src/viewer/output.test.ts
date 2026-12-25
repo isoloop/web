@@ -5,6 +5,7 @@ import {
   followOutput,
   HALF_LINES,
   HALF_PX,
+  isPartial,
   NO_OUTPUT,
   outputHeight,
   outputTopLine,
@@ -20,7 +21,13 @@ const ROOM = MAX_SCROLL_PX - VIEW_PX;
 const record = (
   outputBytes: number,
   outputLines: number,
-  opts: { id?: string; planId?: string | undefined; size?: number } = {},
+  opts: {
+    id?: string;
+    planId?: string | undefined;
+    size?: number;
+    blocked?: 'failed';
+    aggregate?: true;
+  } = {},
 ): Progress => ({
   id: opts.id ?? 'f',
   size: opts.size ?? SIZE,
@@ -36,6 +43,8 @@ const record = (
   outputLines,
   ms: 0,
   reparsedBytes: 0,
+  ...(opts.blocked === undefined ? {} : { blocked: opts.blocked }),
+  ...(opts.aggregate === undefined ? {} : { aggregate: opts.aggregate }),
 });
 
 /** Feeds records in order. */
@@ -224,6 +233,125 @@ describe('what the viewer does with its pages after a record', () => {
   });
 });
 
+describe('the output viewer after a stop (isoloop/web#508)', () => {
+  const stop = { blocked: 'failed' as const };
+
+  it('asks one page and keeps its lines when a record says the parse stopped', () => {
+    const had = feed([[1_000, 1]]);
+    // The stop repeats the last record's numbers.
+    const next = followOutput(had, record(1_000, 1, stop));
+    expect(next).toMatchObject({ turned: 'stopped', drop: false, refresh: false });
+    expect(pagesAfter(next)).toEqual({ pages: 'keep', probe: true });
+    // Said once.
+    const again = followOutput(next.output, record(1_000, 1, stop));
+    expect(again.turned).toBeUndefined();
+    expect(pagesAfter(again)).toEqual({ pages: 'keep', probe: false });
+  });
+
+  it('asks when the first record it sees is the stop, and when the output was whole', () => {
+    const first = followOutput(NO_OUTPUT, record(1_000, 1, stop));
+    expect(pagesAfter(first)).toEqual({ pages: 'reset', probe: true });
+    // The record of a crash can still name the plan before, whose output was whole.
+    const whole = feed([[SIZE, 10]]);
+    expect(pagesAfter(followOutput(whole, record(SIZE, 10, stop)))).toEqual({
+      pages: 'keep',
+      probe: true,
+    });
+  });
+
+  it('says when a restarted engine parses again, or another file opens', () => {
+    const had = followOutput(NO_OUTPUT, record(1_000, 1, stop)).output;
+    const next = followOutput(had, record(10, 1));
+    expect(next).toMatchObject({ turned: 'resumed', drop: false });
+    expect(followOutput(next.output, record(20, 1)).turned).toBeUndefined();
+    const other = followOutput(had, record(0, 0, { id: 'g' }));
+    expect(other).toMatchObject({ drop: true, output: { stopped: false } });
+  });
+
+  const count = { aggregate: true as const };
+  /** A stop under the count, before its engine's first slice. */
+  const early = record(0, 0, { ...count, ...stop });
+
+  it('has a partial count to hide after a stop, whatever the stop’s record has made', () => {
+    const had = feed([[1_000, 1]], NO_OUTPUT, count);
+    // Nothing changes while the count runs.
+    expect(isPartial(had)).toBe(false);
+    // The engine that counted stopped, before the next plan's first slice or partway.
+    expect(isPartial(followOutput(had, record(1_000, 1, { ...count, ...stop })).output)).toBe(true);
+    // One that restarted stopped before its first slice.
+    const next = followOutput(had, early);
+    expect(next.drop).toBe(false);
+    expect(isPartial(next.output)).toBe(true);
+    // An editor that starts after the stop, its first record.
+    const fresh = followOutput(NO_OUTPUT, record(1_000, 1, { ...count, ...stop }));
+    expect(isPartial(fresh.output)).toBe(true);
+  });
+
+  it('hides no plain lines, no count that was whole, and no output with no lines', () => {
+    const plain = feed([[1_000, 10]]);
+    expect(isPartial(followOutput(plain, record(1_000, 10, stop)).output)).toBe(false);
+    expect(isPartial(followOutput(plain, record(0, 0, stop)).output)).toBe(false);
+    const whole = feed([[SIZE, 1]], NO_OUTPUT, count);
+    expect(isPartial(followOutput(whole, record(SIZE, 1, { ...count, ...stop })).output)).toBe(
+      false,
+    );
+    expect(isPartial(followOutput(whole, early).output)).toBe(false);
+    // No count to hide: "0 lines", as for any plan that stopped before its first slice.
+    expect(isPartial(followOutput(NO_OUTPUT, early).output)).toBe(false);
+  });
+
+  it('hides a whole count that was being counted again at the stop, with or without the state before it', () => {
+    const whole = feed([[SIZE, 1]], NO_OUTPUT, count);
+    const stopRecord = record(1_000, 1, { ...count, ...stop });
+    const both = followOutput(followOutput(whole, record(1_000, 1, count)).output, stopRecord);
+    const stopOnly = followOutput(whole, stopRecord);
+    for (const next of [both, stopOnly]) {
+      expect(next).toMatchObject({ turned: 'stopped', drop: false, output: { done: false } });
+      expect(isPartial(next.output)).toBe(true);
+    }
+    // Nothing made since the whole count, or the whole count's own stop: it stays.
+    expect(isPartial(followOutput(whole, early).output)).toBe(false);
+    expect(isPartial(followOutput(whole, record(SIZE, 1, { ...count, ...stop })).output)).toBe(
+      false,
+    );
+  });
+
+  it('starts again for another file or plan after a partial count was hidden', () => {
+    const had = followOutput(feed([[1_000, 1]], NO_OUTPUT, count), early).output;
+    for (const opts of [{ id: 'g', ...count }, { planId: 'q' }]) {
+      const next = followOutput(had, record(0, 0, { ...opts, ...stop }));
+      expect(next).toMatchObject({ drop: true, turned: 'stopped', output: { count: 0 } });
+      expect(isPartial(next.output)).toBe(false);
+    }
+  });
+
+  it('asks for a hidden count’s lines again once an engine counts again, and at its end', () => {
+    const had = followOutput(feed([[1_000, 1]], NO_OUTPUT, count), early).output;
+    const next = followOutput(had, record(500, 1, count));
+    expect(next).toMatchObject({ turned: 'resumed', refresh: true, output: { done: false } });
+    expect(isPartial(next.output)).toBe(false);
+    expect(followOutput(next.output, record(700, 1, count)).refresh).toBe(false);
+    expect(followOutput(next.output, record(SIZE, 1, count))).toMatchObject({
+      refresh: true,
+      output: { done: true },
+    });
+  });
+
+  it('has a partial count again while an engine counts again after a count that was whole', () => {
+    const whole = feed([[SIZE, 1]], NO_OUTPUT, count);
+    const again = followOutput(whole, record(1_000, 1, count));
+    // The lines in view stay until the count is whole again, and are asked again then.
+    expect(again).toMatchObject({ refresh: false, drop: false, output: { done: false } });
+    expect(followOutput(again.output, record(SIZE, 1, count))).toMatchObject({
+      refresh: true,
+      output: { done: true },
+    });
+    expect(isPartial(followOutput(again.output, early).output)).toBe(true);
+    // A plain output's lines don't change, so it stays whole.
+    expect(followOutput(feed([[SIZE, 10]]), record(1_000, 5)).output.done).toBe(true);
+  });
+});
+
 describe('the end of the range once the output is whole', () => {
   it('shows the last screen even where the last pair is short of the file’s end', () => {
     // Over the cap the line count drops to 0, so the record at the end isn't
@@ -304,7 +432,7 @@ describe('followOutput', () => {
   });
 });
 
-type Pending = { ask: PageAsk; resolve: (r: PageReply) => void };
+type Pending = { ask: PageAsk; resolve: (r: PageReply) => void; reject: (e: Error) => void };
 
 /** Lets the replies' promise callbacks run. */
 const settle = async (): Promise<void> => {
@@ -313,6 +441,15 @@ const settle = async (): Promise<void> => {
     await Promise.resolve();
 };
 
+/** A whole reply from the output's first line. */
+const reply = (lines: string[]): PageReply => ({
+  of: 'output',
+  from: 0,
+  lines,
+  cut: [],
+  total: lines.length,
+});
+
 /** Output pages over a hand-run engine and clock. */
 const harness = () => {
   const pending: Pending[] = [];
@@ -320,7 +457,8 @@ const harness = () => {
   const timers: { at: number; fn: () => void }[] = [];
   const pages = createPages({
     of: 'output',
-    request: (ask) => new Promise<PageReply>((resolve) => pending.push({ ask, resolve })),
+    request: (ask) =>
+      new Promise<PageReply>((resolve, reject) => pending.push({ ask, resolve, reject })),
     onChange: () => {},
     now: () => clock,
     later: (fn, ms) => timers.push({ at: clock + ms, fn }),
@@ -404,5 +542,143 @@ describe('output pages', () => {
     });
     await settle();
     expect(pages.line(1)?.text).toBe('{"count":20}');
+  });
+
+  /** Output pages with the partial count of a running parse loaded. */
+  const counted = async () => {
+    const all = harness();
+    all.pages.show(0, 1, 1);
+    all.pending.splice(0)[0]?.resolve(reply(['{"count":9344}']));
+    await settle();
+    expect(all.pages.line(0)?.text).toBe('{"count":9344}');
+    return all;
+  };
+  const incomplete: PageReply = { ...reply([]), unavailable: 'incomplete_aggregate' };
+
+  it('keeps the lines it has on a probe, unless the reply says the output is gone', async () => {
+    const { pages, pending } = await counted();
+    pages.probe();
+    expect(pages.line(0)?.text).toBe('{"count":9344}');
+    pending.splice(0)[0]?.resolve(reply(['{"count":9344}']));
+    await settle();
+    expect(pages.line(0)?.text).toBe('{"count":9344}');
+    expect(pages.unavailable).toBeUndefined();
+    expect(pending).toHaveLength(0);
+  });
+
+  it('has none of the last plan’s lines left when the record of a stop still names that plan', async () => {
+    // The last plan's output, whole and loaded; the count that came after it sent no record.
+    const had = feed([[SIZE, 2]]);
+    const { pages, pending } = harness();
+    pages.show(0, 2, had.count);
+    pending.splice(0)[0]?.resolve(reply(['{"n":1}', '{"n":2}']));
+    await settle();
+    const next = followOutput(had, record(SIZE, 2, { blocked: 'failed' }));
+    expect(next.output.planId).toBe(had.planId);
+    expect(pagesAfter(next)).toEqual({ pages: 'keep', probe: true });
+    pages.probe();
+    expect(pages.line(0)?.text).toBe('{"n":1}');
+    pending.splice(0)[0]?.resolve(incomplete);
+    await settle();
+    // The viewer draws no line and no height while there is a code, whatever plan it's under.
+    expect(pages.unavailable).toBe('incomplete_aggregate');
+    pages.show(0, 2, had.count);
+    expect(pending).toHaveLength(0);
+  });
+
+  it('has no line of a count left when a third plan’s stop follows it, whichever comes first', async () => {
+    const count = { planId: 'q', aggregate: true as const };
+    for (const replyFirst of [true, false]) {
+      // A plain output, with a page asked for: the engine is already on the count, `q`.
+      const had = feed([[1_000, 1]]);
+      const { pages, pending } = harness();
+      pages.show(0, 1, had.count);
+      const [ask] = pending.splice(0);
+      const answer = async () => {
+        ask?.resolve(reply(['{"count":9344}']));
+        await settle();
+      };
+      // oxlint-disable-next-line no-await-in-loop -- one order after the other
+      if (replyFirst) await answer();
+      // The stop's record names the count, whether or not its last state was seen.
+      const next = followOutput(had, record(500, 1, { ...count, blocked: 'failed' }));
+      expect(pagesAfter(next).pages).toBe('reset');
+      pages.reset();
+      // oxlint-disable-next-line no-await-in-loop -- one order after the other
+      if (!replyFirst) await answer();
+      expect(pages.line(0)).toBeUndefined();
+      expect(isPartial(next.output)).toBe(true);
+    }
+  });
+
+  it('sends a probe once a slot is free, and again after a failure', async () => {
+    const { pages, pending, tick } = harness();
+    pages.show(0, 400, 400);
+    pages.probe();
+    // Both slots are the view's.
+    const [first, second] = pending.splice(0);
+    expect([first?.ask.from, second?.ask.from]).toEqual([0, 200]);
+    expect(pending).toHaveLength(0);
+    first?.resolve(reply(Array.from({ length: 200 }, (_, i) => String(i))));
+    await settle();
+    const probe = { of: 'output', from: 0, count: 1 };
+    expect(pending.map((p) => p.ask)).toEqual([probe]);
+    pending.splice(0)[0]?.reject(new Error('no reply'));
+    await settle();
+    expect(pending).toHaveLength(0);
+    tick(RETRY_MS);
+    expect(pending.map((p) => p.ask)).toEqual([probe]);
+    pending.splice(0)[0]?.resolve(incomplete);
+    await settle();
+    expect(pages.unavailable).toBe('incomplete_aggregate');
+  });
+
+  it('asks for the lines again once the parse goes on, and only for an aggregate it stopped in', async () => {
+    const { pages, pending } = await counted();
+    pages.probe();
+    pending.splice(0)[0]?.resolve(incomplete);
+    await settle();
+    expect(pages.unavailable).toBe('incomplete_aggregate');
+    pages.show(0, 0, 0);
+    // A restarted engine counts again, under the same file and plan.
+    pages.resume();
+    expect(pages.unavailable).toBeUndefined();
+    expect(pages.line(0)).toBeUndefined();
+    pages.show(0, 1, 1);
+    pending.splice(0)[0]?.resolve(reply(['{"count":400000}']));
+    await settle();
+    expect(pages.line(0)?.text).toBe('{"count":400000}');
+    // Lines that were never dropped stay on the page.
+    pages.resume();
+    expect(pages.line(0)?.text).toBe('{"count":400000}');
+    expect(pending).toHaveLength(0);
+  });
+
+  it('goes on saying the output is over the memory cap when the parse goes on', async () => {
+    const { pages, pending } = harness();
+    pages.probe();
+    pending.splice(0)[0]?.resolve({ ...reply([]), unavailable: 'over_memory_cap' });
+    await settle();
+    pages.resume();
+    expect(pages.unavailable).toBe('over_memory_cap');
+  });
+
+  it('ignores a code that comes late, once the parse goes on', async () => {
+    const { pages, pending } = await counted();
+    // A page of the view and the stop's probe are on the way when the parse goes on.
+    pages.show(0, 2, 2);
+    pages.probe();
+    const [lines, probe] = pending.splice(0);
+    pages.resume();
+    lines?.resolve(incomplete);
+    probe?.resolve(incomplete);
+    await settle();
+    expect(pages.unavailable).toBeUndefined();
+    expect(pages.line(0)?.text).toBe('{"count":9344}');
+    // The line the view still needs is asked for again.
+    expect(pending.map((p) => p.ask)).toEqual([{ of: 'output', from: 1, count: 1 }]);
+    pending.splice(0)[0]?.resolve({ ...reply(['{"count":2}']), from: 1, total: 2 });
+    await settle();
+    expect(pages.line(1)?.text).toBe('{"count":2}');
   });
 });
