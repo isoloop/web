@@ -29,7 +29,10 @@ export type ParseClock = {
   readonly halted: boolean;
 };
 
-/** The parse reached the file's end, unblocked (as `parseDone` in editor/src/panels/errors.ts says it). */
+/**
+ * The parse reached the file's end, unblocked. Unlike `parseDone` in
+ * editor/src/panels/errors.ts, not with `engine_down`: `haltClock` holds the clock there.
+ */
 const done = (p: ClockProgress): boolean =>
   p.size !== undefined && p.bytes >= p.size && p.blocked === undefined;
 
@@ -44,6 +47,8 @@ export function nextClock(
   now: number,
 ): ParseClock | undefined {
   if (progress?.id === undefined) return clock;
+  // The page's own record repeats the last one it heard, so the clock holds there (`haltClock`).
+  if (progress.blocked === 'engine_down' && clock?.file === progress.id) return haltClock(clock);
   const ended = done(progress);
   const blocked = progress.blocked !== undefined;
   if (clock?.file !== progress.id)

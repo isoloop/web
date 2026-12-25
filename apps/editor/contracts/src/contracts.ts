@@ -106,7 +106,14 @@ export const parseProgress = topic('parse.progress.v1', {
     outputLines: count,
     ms: z.number().nonnegative(),
     reparsedBytes: count,
-    blocked: z.enum(['open_elsewhere', 'no_space', 'failed']).exactOptional(),
+    /**
+     * Why nothing goes on with the parse (decision 78). The engine sends the
+     * first three. `engine_down` is the page's: the engine's worker stopped
+     * for good, as after a fourth crash in a row, so it can't say so itself.
+     * The page repeats the last record that named a file, with this code
+     * (isoloop/web#526).
+     */
+    blocked: z.enum(['open_elsewhere', 'no_space', 'failed', 'engine_down']).exactOptional(),
   }),
   retention: { kind: 'last-n', n: 1 },
 });

@@ -81,8 +81,15 @@ describe('the editor topics', () => {
     // and 86), the plan's id and the output's line count (decision 88); the
     // rest is the contract's.
     expectTypeOf<
-      Omit<OutputOf<typeof parseProgress>, 'id' | 'size' | 'planId' | 'aggregate' | 'outputLines'>
-    >().toEqualTypeOf<ParseProgress>();
+      Omit<
+        OutputOf<typeof parseProgress>,
+        'id' | 'size' | 'planId' | 'aggregate' | 'outputLines' | 'blocked'
+      >
+    >().toEqualTypeOf<Omit<ParseProgress, 'blocked'>>();
+    // The page's own code, for an engine that can't send one (isoloop/web#526).
+    expectTypeOf<OutputOf<typeof parseProgress>['blocked']>().toEqualTypeOf<
+      ParseProgress['blocked'] | 'engine_down'
+    >();
     expectTypeOf<OutputOf<typeof parseProgress>['planId']>().toEqualTypeOf<string | undefined>();
     expectTypeOf<OutputOf<typeof parseProgress>['outputLines']>().toEqualTypeOf<number>();
     expectTypeOf<OutputOf<typeof parseProgress>['size']>().toEqualTypeOf<number | undefined>();
@@ -189,7 +196,7 @@ describe('the editor topics', () => {
       reparsedBytes: 0,
     };
     expect(valid(parseProgress.schema, progress)).toBe(true);
-    for (const blocked of ['open_elsewhere', 'no_space', 'failed'])
+    for (const blocked of ['open_elsewhere', 'no_space', 'failed', 'engine_down'])
       expect(valid(parseProgress.schema, { ...progress, blocked })).toBe(true);
     expect(valid(parseProgress.schema, { ...progress, blocked: 'busy' })).toBe(false);
     expect(valid(parseProgress.schema, { ...progress, id: newFileId() })).toBe(true);

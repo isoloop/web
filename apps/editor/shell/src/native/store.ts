@@ -6,6 +6,7 @@
 import type { LineError, Progress, Stats } from 'editor-contracts';
 import type { EditorSource, Watched } from 'editor-contracts/editor-source';
 import type { EngineCheckpoint, EngineListener, EngineState } from 'editor-contracts/engine-port';
+import { lastNamed } from '../engine-down.ts';
 
 /** The errors kept, as `parse.errors` keeps them. */
 export const ERRORS_KEPT = 1_000;
@@ -46,7 +47,9 @@ export interface ParseStore extends EngineListener {
 }
 
 /**
- * The store, fed by the engine as an {@link EngineListener}.
+ * The store, fed by the engine as an {@link EngineListener}. An engine that
+ * failed is down for good and sends nothing more, so the store says so itself,
+ * on the last progress that named a file (isoloop/web#526).
  * @param onFailed Hears why the engine failed.
  */
 export function createParseStore(onFailed: (message: string) => void): ParseStore {
@@ -55,6 +58,7 @@ export function createParseStore(onFailed: (message: string) => void): ParseStor
   const errors: LineError[] = [];
   const errorListeners = new Set<(error: LineError) => void>();
   let checkpoint: EngineCheckpoint | undefined;
+  const named = lastNamed();
   return {
     progress,
     stats,
@@ -75,11 +79,17 @@ export function createParseStore(onFailed: (message: string) => void): ParseStor
       errors.splice(0, Math.max(0, errors.length - ERRORS_KEPT));
       checkpoint = state.checkpoint;
       stats.set(state.stats);
+      named.heard(state.progress);
       progress.set(state.progress);
     },
     blocked(next) {
+      named.heard(next);
       progress.set(next);
     },
-    failed: onFailed,
+    failed(message) {
+      const down = named.down();
+      if (down) progress.set(down);
+      onFailed(message);
+    },
   };
 }
