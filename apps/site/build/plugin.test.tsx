@@ -467,7 +467,7 @@ describe('the docs pages', () => {
   });
 
   it('resolve and load each virtual input as a doc stub, and leave other files alone', () => {
-    const p = site({ pages: {}, data, diagramsDir: '/nowhere', pagesModule: '', docs: [doc] });
+    const p = site({ pages: {}, data, diagrams: [], pagesModule: '', docs: [doc] });
     expect(call(p.resolveId, '/s/docs/pools/index.html')).toBe('/s/docs/pools/index.html');
     expect(call(p.load, '/s/docs/pools/index.html')).toBe('<!-- doc:pools -->\n');
     expect(call(p.resolveId, '/s/docs/bus/index.html')).toBeUndefined();
