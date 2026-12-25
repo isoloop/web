@@ -18,8 +18,9 @@
 //   fails still runs, waits for it;
 // - output pages have no lines until a slice has gone through for the file
 //   under its plan, so a stop before that never leaves a count of 0 to show;
-// - an aggregate's lines are partial until the file's end, so when the parse
-//   stops before it, output pages have no lines and say `incomplete_aggregate`;
+// - an aggregate's lines are partial until it has read the whole file, so when
+//   the parse stops first, output pages have no lines and say
+//   `incomplete_aggregate`;
 // - the crash control, where nothing supervises the engine, is such an error
 //   (decision 93), and `block` busy-loops the thread the engine runs on
 //   (decision 12).

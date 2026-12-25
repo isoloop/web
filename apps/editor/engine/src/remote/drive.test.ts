@@ -299,6 +299,37 @@ describe('the parse loop with no bus', () => {
       error.mockRestore();
     });
 
+    it('has none when the record of the stop still names the plan before', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const engine = createTsEngine();
+      const states: DriverState[] = [];
+      const blocked: unknown[] = [];
+      const driver = driveEngine({
+        engine,
+        // Only a whole output's state goes out.
+        publishEveryMs: 600_000,
+        onState: (state) => void states.push(state),
+        onBlocked: (progress) => blocked.push(progress),
+      });
+      driver.query({ filter: [] }, 'p1');
+      driver.open(file);
+      await vi.waitFor(() => expect(states.at(-1)?.done).toBe(true), { timeout: 20_000 });
+      const sent = states.length;
+      // The crash comes right behind the count's first slice.
+      const parse = engine.parse.bind(engine);
+      vi.spyOn(engine, 'parse').mockImplementationOnce(() => {
+        driver.crash();
+        return parse({ sliceMs: 1 });
+      });
+      driver.query(count, 'p2');
+      await vi.waitFor(() => expect(blocked).toHaveLength(1));
+      expect(states).toHaveLength(sent);
+      expect(blocked[0]).toMatchObject({ planId: 'p1', outputLines: LINES, blocked: 'failed' });
+      expect(await driver.page(ask)).toEqual(incomplete);
+      await driver.stop();
+      error.mockRestore();
+    });
+
     it('keeps the lines of a plain plan', async () => {
       const { driver, last } = await stopUnder({ filter: [] }, { stopAfter: someLines });
       const page = await driver.page(ask);
