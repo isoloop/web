@@ -14,15 +14,25 @@
 // drawn. Those stylesheets go to the <head> instead, which also repairs pages
 // externalized before this rule.
 //
-// The fonts block (`id="archify-fonts"`) also stays in the page, as a data
-// block: the viewer reads it to build an export.
+// The viewer's Export puts the fonts into every file it makes, and reads them
+// as text from the element with the id `archify-fonts`. Archify gives that id
+// to the <style> that holds them, which becomes a <link> here, and a <link> has
+// no text. So each page gets an empty data block with the id, and a shared
+// viewer script fills it with the font stylesheet. A page externalized before
+// this rule gets both too.
+//
+// A shape whose colour is a `style="fill: …"` attribute gets a `fill="…"`
+// attribute instead. `style-src 'self'` refuses the style, and the site's build
+// turns it into a class that Export leaves out, so the shape would come out
+// black. None of these four diagrams has one today.
 //
 // It also marks each diagram noindex (ADR 0002, decision 9, as amended), as
 // the plant dashboard's are.
 //
 // Run after re-rendering (README.md): node apps/editor/architecture/externalize.mjs
-// Copied from isoloop/isoloop's docs/diagrams/externalize.mjs, which adds the
-// <style> handling to apps/dashboards/plant/architecture/externalize.mjs.
+// A copy of isoloop/isoloop's docs/diagrams/externalize.mjs, which adds to
+// apps/dashboards/plant/architecture/externalize.mjs. The noindex tag is the
+// only difference in the code, so make any other change there too.
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -31,7 +41,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ROBOTS = '<meta name="robots" content="noindex, indexifembedded">';
 const SCRIPT = /<script(\s[^>]*)?>([\s\S]*?)<\/script>/g;
 const STYLE = /<style(\s[^>]*)?>([\s\S]*?)<\/style>/g;
-const FONTS = /\bid="archify-fonts"/;
 const SVG = /<svg[\s>][\s\S]*?<\/svg>/g;
 const VIEWER_LINK = /<link rel="stylesheet" href="\.\/viewer-[0-9a-f]{10}\.css">/g;
 const hash = (body) => createHash('sha256').update(body).digest('hex').slice(0, 10);
@@ -51,6 +60,37 @@ export function hoistSvgLinks(html) {
   return out.replace('</head>', `${missing.map((link) => `  ${link}\n`).join('')}</head>`);
 }
 
+/** Turns a shape's `style="fill: …"` into a `fill="…"` attribute. */
+export function fillAttributes(html) {
+  return html.replace(SVG, (svg) => svg.replace(/ style="fill: ([^";]+);?"/g, ' fill="$1"'));
+}
+
+const FONTS_BLOCK = '<script type="text/plain" id="archify-fonts"></script>';
+
+/** The script that gives a page's data block the font stylesheet's text. */
+const fontsScript = (css) =>
+  "// The font stylesheet as text, for the viewer's Export (externalize.mjs).\n" +
+  `document.getElementById('archify-fonts').textContent = ${JSON.stringify(css)};\n`;
+
+/**
+ * Gives a page whose styles are moved out the `archify-fonts` element the
+ * viewer's Export reads. `read` and `write` take a file name in the page's folder.
+ */
+export function keepFonts(html, read, write) {
+  if (/\sid="archify-fonts"/.test(html)) return html;
+  const fonts = [...html.matchAll(VIEWER_LINK)]
+    .map(([link]) => ({ link, css: read(/viewer-[0-9a-f]{10}\.css/.exec(link)[0]) }))
+    .find(({ css }) => css.includes('@font-face'));
+  if (!fonts) throw new Error('no viewer stylesheet has the fonts that Export needs');
+  const body = fontsScript(fonts.css);
+  const file = `viewer-${hash(body)}.js`;
+  write(file, body);
+  return html.replace(
+    fonts.link,
+    (link) => `${link}\n  ${FONTS_BLOCK}\n  <script src="./${file}" defer></script>`,
+  );
+}
+
 /** Externalizes every page in `dir` and deletes viewer files no page uses. */
 function externalize(dir) {
   const used = new Set();
@@ -65,16 +105,18 @@ function externalize(dir) {
       moved++;
       return `<script src="./${file}"></script>`;
     });
-    html = html.replace(STYLE, (_whole, attrs = '', body) => {
+    html = html.replace(STYLE, (_whole, _attrs, body) => {
       const file = `viewer-${hash(body)}.css`;
       writeFileSync(join(dir, file), body);
       moved++;
-      const link = `<link rel="stylesheet" href="./${file}">`;
-      return FONTS.test(attrs)
-        ? `${link}\n  <script type="text/css" id="archify-fonts">${body}</script>`
-        : link;
+      return `<link rel="stylesheet" href="./${file}">`;
     });
-    html = hoistSvgLinks(html);
+    html = fillAttributes(hoistSvgLinks(html));
+    html = keepFonts(
+      html,
+      (file) => readFileSync(join(dir, file), 'utf8'),
+      (file, body) => writeFileSync(join(dir, file), body),
+    );
     if (!html.includes(ROBOTS)) html = html.replace('<head>', `<head>${ROBOTS}`);
     for (const m of html.matchAll(/(?:src|href)="\.\/(viewer-[0-9a-f]{10}\.(?:js|css))"/g))
       used.add(m[1]);
