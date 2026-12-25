@@ -215,7 +215,18 @@ describe('the editor’s diagrams', () => {
         '<meta name="robots" content="noindex, indexifembedded">',
       ]);
       expect(inlineLeftovers(html), name).toEqual([]);
-      expect(html, name).toContain('<script type="text/css" id="archify-fonts">');
+      expect(html, name).toContain('<script type="text/plain" id="archify-fonts"></script>');
+    }
+  });
+
+  // The viewer's Export takes the fonts from this script, so its data: URLs stay.
+  it('keep the fonts as text in the script that fills the fonts block', () => {
+    const files = build(dir);
+    for (const name of PAGES) {
+      const at = 'examples/editor/architecture/';
+      const html = files.get(`${at}${name}.html`) ?? '';
+      const script = /<script src="\.\/(viewer-[^"]+\.js)" defer>/.exec(html)?.[1] ?? '';
+      expect(files.get(at + script)?.includes('url(data:font/woff2;base64,'), name).toBe(true);
     }
   });
 
