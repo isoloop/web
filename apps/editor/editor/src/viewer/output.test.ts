@@ -300,6 +300,22 @@ describe('the output viewer after a stop (isoloop/web#508)', () => {
     expect(isPartial(followOutput(NO_OUTPUT, early).output)).toBe(false);
   });
 
+  it('hides a whole count that was being counted again at the stop, with or without the state before it', () => {
+    const whole = feed([[SIZE, 1]], NO_OUTPUT, count);
+    const stopRecord = record(1_000, 1, { ...count, ...stop });
+    const both = followOutput(followOutput(whole, record(1_000, 1, count)).output, stopRecord);
+    const stopOnly = followOutput(whole, stopRecord);
+    for (const next of [both, stopOnly]) {
+      expect(next).toMatchObject({ turned: 'stopped', drop: false, output: { done: false } });
+      expect(isPartial(next.output)).toBe(true);
+    }
+    // Nothing made since the whole count, or the whole count's own stop: it stays.
+    expect(isPartial(followOutput(whole, early).output)).toBe(false);
+    expect(isPartial(followOutput(whole, record(SIZE, 1, { ...count, ...stop })).output)).toBe(
+      false,
+    );
+  });
+
   it('starts again for another file or plan after a partial count was hidden', () => {
     const had = followOutput(feed([[1_000, 1]], NO_OUTPUT, count), early).output;
     for (const opts of [{ id: 'g', ...count }, { planId: 'q' }]) {

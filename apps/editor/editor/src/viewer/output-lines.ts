@@ -54,7 +54,7 @@ export interface OutputLines {
   /**
    * The output is made from the whole file. Stays once set, except for an
    * aggregate that is counted again, as by an engine that restarted: its
-   * lines are partial again until that count is whole.
+   * lines are partial again until that count is whole, over a stop too.
    */
   done: boolean;
   /** The plan has an aggregate, as its records say: its lines are partial until {@link done}. */
@@ -160,8 +160,10 @@ export function followOutput(output: OutputLines, progress: Progress | undefined
   const stopped = progress.blocked !== undefined;
   const aggregate = had.aggregate || progress.aggregate === true;
   // From the record itself: over the cap its line count drops to 0, so it isn't ahead.
-  // A stop's record made no output, so it never takes back a count that was whole.
-  const done = pair.bytes >= size || (had.done && (stopped || !aggregate));
+  // A count that was whole stays over a stop only when nothing was made since:
+  // a stop's record repeats the last state's bytes, so one partway means the
+  // count was being made again, whether or not that state was seen here.
+  const done = pair.bytes >= size || (had.done && (!aggregate || (stopped && pair.bytes === 0)));
   const shrank = pair.bytes > had.last.bytes && pair.lines < had.last.lines;
   const refresh = !fresh && ((done && !had.done) || shrank || (isPartial(had) && !stopped));
   if (
