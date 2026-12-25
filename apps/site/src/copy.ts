@@ -446,7 +446,9 @@ export const compared = {
 // BusClientOptions (packages/runtime/src/bus-client.ts), DEFAULT_COMMIT_INTERVAL_MS
 // (packages/protocol/src/commits.ts); ADRs 0007 (the bus crash), 0008 (isolates
 // and surfaces), 0010 and 0011 (the render bridge), 0015 (visual pools);
-// docs/guide/pools.md (start positions, isoloop#186).
+// docs/guide/pools.md (start positions, isoloop#186); a pool's port for its
+// members' watches: connectHub (packages/host/src/bus/controller.ts) and
+// createLoader (packages/host/src/kernel/loader.ts).
 export const howItWorks = {
   title: 'How Isoloop works',
   description:
@@ -544,7 +546,7 @@ export const howItWorks = {
         ] as [string, string][],
         steps: [
           'On the left the kernel starts three workers and sends each one `init`; on the right, one worker and three `init`s.',
-          'Either way the bus sees three ports. Grants, subscriptions and committed offsets stay per isolate, and so do the surface, the frame budget and the restart count.',
+          'Either way each isolate has a bus port of its own, three in all. The pool’s worker has one more, which its members’ watchers share; the diagram doesn’t show it. Grants, subscriptions and committed offsets stay per isolate, and so do the surface, the frame budget and the restart count.',
           'What the pool members share: one event loop and its timers, the globals, the document, and their fate when the worker fails.',
         ],
       },
@@ -806,14 +808,16 @@ export const howItWorks = {
     // Sources: isoloop/isoloop README ("Hostile code") and system design §
     // security (same origin, trusted-but-unreliable, the iframe tier);
     // matchTopic (packages/protocol/src/grants.ts); ADR 0010 (isTrusted);
-    // ADR 0001 amendment (frozen built-ins in pools).
+    // ADR 0001 amendment (frozen built-ins in pools); pool-watch.test.ts
+    // (packages/host/src/kernel) and freeze.test.ts (packages/protocol/src/topics)
+    // for watched values.
     safety: {
       heading: 'Grants and safety',
       threat:
         'Isolates run on your origin, so they share its cookies and storage: an isolate can `fetch` with the origin’s cookies and read its IndexedDB. Isoloop contains unreliable code (a widget that hangs, throws or leaks), not hostile code. For code you don’t trust at all, use a cross-origin iframe.',
       text: [
         'Grants are checked by the bus, on every publish and subscription. A grant is a topic name or a pattern: `*` matches one or more characters, dots included, so `machine.3.*` covers `machine.3.temp.v1`; without `*` the match is exact. Topics under `isoloop.` belong to the kernel. An isolate also needs `navigate: true` to call `ctx.host.navigate`; plain link clicks need no grant, since the host’s router handles them.',
-        'Events reach the worker with `isTrusted: false`, so code that checks it must not treat forwarded input as the user’s. A pool freezes the built-ins before its first member loads, so one member can’t patch `Array.prototype` under the others; its members still share a document and can reach each other’s ports.',
+        'Events reach the worker with `isTrusted: false`, so code that checks it must not treat forwarded input as the user’s. A pool freezes the built-ins before its first member loads, so one member can’t patch `Array.prototype` under the others. Values read through a watcher are frozen in a pool too, except some built-in objects, such as a `Map`, `Set`, `Date` or typed array, which a member can still change for the others. The members also share a document and can reach each other’s ports.',
       ],
       link: 'Safety, on the features page',
     },
