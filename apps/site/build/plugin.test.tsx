@@ -382,6 +382,11 @@ const policies = (html: string): string[] =>
     ([, policy]) => policy ?? '',
   );
 
+/** A stub as a build turns it into a page: through the plugin's own hook, called as Vite would. */
+const built = async (p: ReturnType<typeof site>, stub: string): Promise<string> =>
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the hook is an object with an async handler
+  (p.transformIndexHtml as unknown as { handler: (html: string) => Promise<string> }).handler(stub);
+
 describe('the policies', () => {
   it('give the diagram pages blob: images, for the viewer’s export', () => {
     const dir = fileURLToPath(new URL('../../editor/architecture', import.meta.url));
@@ -401,9 +406,11 @@ describe('the policies', () => {
     expect(DIAGRAM_CSP).toBe("default-src 'self'; img-src 'self' blob:");
   });
 
-  it('give each page in PAGES default-src self alone', () => {
-    for (const [name, page] of Object.entries(PAGES))
-      expect(policies(renderDocument(page, data, { csp: CSP })), name).toEqual([
+  it('give each page in PAGES default-src self alone', async () => {
+    const p = site({ pages: PAGES, data, diagrams: [], pagesModule: '' });
+    for (const name of Object.keys(PAGES))
+      // oxlint-disable-next-line no-await-in-loop -- one page after another
+      expect(policies(await built(p, `<!-- page:${name} -->`)), name).toEqual([
         "default-src 'self'",
       ]);
   });
@@ -505,6 +512,16 @@ describe('the docs pages', () => {
     expect(call(p.load, '/s/docs/pools/index.html')).toBe('<!-- doc:pools -->\n');
     expect(call(p.resolveId, '/s/docs/bus/index.html')).toBeUndefined();
     expect(call(p.load, '/s/index.html')).toBeUndefined();
+  });
+
+  it('carry default-src self alone, guides and API pages', async () => {
+    const docs = [doc, host];
+    const p = site({ pages: {}, data: docsData, diagrams: [], pagesModule: '', docs });
+    for (const { slug } of docs)
+      // oxlint-disable-next-line no-await-in-loop -- one page after another
+      expect(policies(await built(p, `<!-- doc:${slug} -->`)), slug).toEqual([
+        "default-src 'self'",
+      ]);
   });
 
   it('render a guide in the docs layout, with its title, description and canonical path', () => {

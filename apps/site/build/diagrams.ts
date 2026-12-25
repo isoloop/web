@@ -1,9 +1,10 @@
 // The diagrams the site publishes: the library's on "how it works" (ADR 0002,
 // decision 6), the pinned Archify pages, copied to /how-it-works/diagrams/ and
 // rewritten so they run under DIAGRAM_CSP (decision 8, as amended), with the
-// theme script from packages/ui (decision 8, ADR 0003 decision 4). An app's own diagrams can go through the same build (ADR 0002's
-// amendment of 2026-12-24), each as a DiagramSet; the plugin's `diagrams`
-// option lists the ones the site emits.
+// theme script from packages/ui (decision 8, ADR 0003 decision 4). An app's own
+// diagrams can go through the same build (ADR 0002's amendment of 2026-12-24),
+// each as a DiagramSet; the plugin's `diagrams` option lists the ones the site
+// emits.
 //
 // What Archify leaves that the policy would block, and what replaces it:
 // - `style="…"` attributes (the reveal order, `--step:N`, and one fill) become
