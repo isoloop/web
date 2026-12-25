@@ -1,6 +1,7 @@
 /** @jsxImportSource preact */
 import { describe, expect, it } from 'vitest';
 import { fileURLToPath } from 'node:url';
+import { render } from 'ui/render';
 import { DIAGRAM_CSP, DIAGRAM_ORDER, editorDiagrams } from './diagrams.ts';
 import { loadAlternatives } from './alternatives.ts';
 import { loadBenchmarks } from './benchmarks.ts';
@@ -10,12 +11,27 @@ import { CSP, docInputs, renderDocument, site } from './plugin.ts';
 import { docPage, docsIndexPage } from '../src/pages/doc.tsx';
 import type { Page, SiteData } from '../src/pages/index.ts';
 import { PAGES } from '../src/pages/index.ts';
-import { howItWorks } from '../src/copy.ts';
+import { DeltaTable } from '../src/pages/delta.tsx';
+import { home, howItWorks } from '../src/copy.ts';
 
 function named(name: string): Page {
   const page = PAGES[name];
   if (!page) throw new Error(`no page ${name}`);
   return page;
+}
+
+/** How many tables a one-pair block with these row names marks as short-named. */
+function marked(rows: string[]): number {
+  const table = (
+    <DeltaTable
+      caption="Chromium, 4 cores."
+      pairs={[{ a: 'Native', b: 'Isoloop', label: 'Native against Isoloop' }]}
+      delta="Δ"
+      groups={[{ heading: 'Cost', rows: rows.map((label) => ({ label, cells: [['1', '2']] })) }]}
+      verdicts={home.costs.verdicts}
+    />
+  );
+  return render(table).split('data-short-names').length - 1;
 }
 
 const data: SiteData = {
@@ -339,6 +355,12 @@ describe('the pages', () => {
     expect(html).toContain('Main thread freed.');
     expect(html).toContain('Not measured.');
     expect(html.match(/<table class="ui-table ui-delta-table"/g)).toHaveLength(3);
+  });
+
+  it('mark a measured table only when every row’s name is one word', () => {
+    // Both forms: the wide table and the pair's own.
+    expect(marked(['Chromium', 'Firefox'])).toBe(2);
+    expect(marked(['Chromium', 'Main thread busy'])).toBe(0);
   });
 
   it('refuse an example that shows a feature that doesn’t exist', () => {

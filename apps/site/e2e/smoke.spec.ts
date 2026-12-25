@@ -220,6 +220,22 @@ for (const width of [390, 761]) {
   });
 }
 
+// The wide form of the watchers table: at 1280px, and at 901px, where a panel
+// is at its narrowest with the wide form shown (the page's margins grow there).
+for (const width of [901, 1280]) {
+  test(`the markets watchers table fits its panel at ${String(width)}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/examples/#markets');
+    const region = page
+      .locator('#markets .ex-block')
+      .filter({ has: page.getByRole('heading', { name: 'Price tables on watchers' }) })
+      .locator('.ui-delta-wide');
+    await expect(region).toBeVisible();
+    const over = await region.evaluate((wrap) => wrap.scrollWidth - wrap.clientWidth);
+    expect(over).toBeLessThanOrEqual(0);
+  });
+}
+
 // /benchmarks/: the charts are static SVG, the tables fold open, and the
 // figures carry what they were measured on (ADR 0002, amended 2026-11-24).
 test('/benchmarks/ shows its charts, then the tables when unfolded', async ({ page }) => {

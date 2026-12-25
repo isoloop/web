@@ -28,6 +28,11 @@ function DeltaCell({
   );
 }
 
+/** Whether every row's name is one word: site.css then drops the names' minimum width. */
+function hasShortNames(groups: DeltaGroup[]): boolean {
+  return groups.every((g) => g.rows.every((r) => !r.label.includes(' ')));
+}
+
 /** One pair as its own table: the form shown on narrow screens. */
 function PairTable({
   pair,
@@ -39,10 +44,12 @@ function PairTable({
   pair: DeltaTableProps['pairs'][number];
   index: number;
 }): VNode {
-  const shortNames = groups.every((g) => g.rows.every((r) => !r.label.includes(' ')));
   return (
     <div class="ui-table-wrap" tabindex={0} role="region" aria-label={pair.label}>
-      <table class="ui-table ui-delta-table" data-short-names={shortNames ? '' : undefined}>
+      <table
+        class="ui-table ui-delta-table"
+        data-short-names={hasShortNames(groups) ? '' : undefined}
+      >
         <caption>{pair.label}</caption>
         <colgroup />
         <colgroup span={3} />
@@ -97,7 +104,10 @@ export function DeltaTable(props: DeltaTableProps): VNode {
         role="region"
         aria-label={plain(caption)}
       >
-        <table class="ui-table ui-delta-table">
+        <table
+          class="ui-table ui-delta-table"
+          data-short-names={hasShortNames(groups) ? '' : undefined}
+        >
           <caption>{rich(caption)}</caption>
           <colgroup />
           {pairs.map((p) => (
