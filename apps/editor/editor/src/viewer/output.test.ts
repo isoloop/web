@@ -596,7 +596,6 @@ describe('output pages', () => {
       const [ask] = pending.splice(0);
       const answer = async () => {
         ask?.resolve(reply(['{"count":9344}']));
-        // oxlint-disable-next-line no-await-in-loop -- one order after the other
         await settle();
       };
       // oxlint-disable-next-line no-await-in-loop -- one order after the other
