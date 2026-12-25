@@ -10,7 +10,14 @@
     "`useWatch(topic)` in React and Preact returns a topic’s current value for every key, and `useWatch(topic, { key })` one key’s. Outside a component, `ctx.bus.watch` in an isolate and `kernel.watch` on the page take a callback with the same view. A watch needs the same grant as a subscription.",
     "The bus builds each view from its log when it sends it, the newest value per key, and sends the next one once the reader is done with the last: a component once it has rendered it, a callback once it returns, or once the promise it returns settles. When records arrive faster than that, the values in between are skipped, so in a burst a component gets at most about one view per frame of its worker. A key goes away when retention removes its last record.",
     "After a bus restart, a watch on a persistent topic gets only the keys that changed. On a topic kept in memory it starts empty.",
-    "On the markets example (`markets-v0.9.3`, on `@isoloop/*@0.2.0-next.1`), with its price tables and alert rules on watchers, the page and its workers send 8 to 12% fewer messages than with the same widgets on subscriptions, for the same records published, on every engine and placement measured (Chromium, Firefox and WebKit; Firefox under `one` wasn’t counted). On the plant example (`plant-v0.4.4`, on `@isoloop/*@0.2.0-next.0`), with its health scores on a watcher, no cost showed beyond the spread between rounds, including Firefox’s recovery after a block, rechecked over 30 rounds on `0.2.0-next.1`. Both were measured on bench machine 1.",
+    "On the markets example, the price tables and alert rules were measured on watchers and on subscriptions, with the same records published. How many messages the page and its workers send depends on where the isolates run:",
+    [
+      "With a worker per isolate (`own`), about the same number either way, on Chromium, Firefox and WebKit.",
+      "With a pool per team (`teams`), 3.8% fewer with watchers on Chromium, 8.5% fewer on Firefox and 13.7% fewer on WebKit.",
+      "With every isolate in one pool (`one`), 2.9% fewer on Firefox, with no clear change on Chromium and WebKit."
+    ],
+    "On WebKit in a pool, the tables’ watch gets about 6 views a second, against 41 to 53 on Chromium and Firefox, and the page applies about half as many DOM changes as with subscriptions; these runs don’t show why. On Chromium under `one`, main-thread CPU is 0.4 percentage points higher with watchers. These are medians of 5 rounds on bench machine 1 (an x64 laptop CPU, 4 cores fixed at 2.0 GHz), on 2026-12-17, with the library built from isoloop/isoloop `6d82659`, an unpublished build between `0.3.0-next.4` and `0.3.0-next.5`. On Chromium and Firefox, a watcher in a burst now renders about once per frame, more often than in 0.2, and the limits guide has what that costs in CPU.",
+    "On the plant example, where each watcher gets one record a second, no cost showed beyond the spread between rounds (`plant-v0.4.4`, on `@isoloop/*@0.2.0-next.0`, same machine).",
     "A watcher isn’t a stream: code that needs every value, such as a sparkline, a sum or a count, uses `subscribe`. Watchers need a 0.2 host, and they’re experimental, so the API may still change."
   ],
   "since": "0.2.0-next.0",
@@ -42,7 +49,7 @@
     },
     {
       "repo": "web",
-      "path": "apps/dashboards/markets/comparison/m8-watch/README.md"
+      "path": "apps/dashboards/markets/comparison/m8-w2-subs/README.md"
     },
     {
       "repo": "web",

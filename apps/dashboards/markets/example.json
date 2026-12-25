@@ -246,12 +246,15 @@
         "id": "watchers",
         "heading": "Price tables on watchers",
         "findings": [
-          "With the price tables and alert rules on watchers, the page and its workers send 233 to 324 fewer messages a second, 8 to 12% of the total, on every engine and placement measured. The bus carried the same load either way: about 460 records a second.",
-          "The values aren't skipped here: markets' 80 price keys mostly change between frames, so each view carries nearly every record (99 to 100%). The saving is one view carrying many values, where a subscription sends a delivery per batch.",
-          "No cost showed beyond the spread between rounds: typing, frames, first data and recovery after a block stay level on Chromium and Firefox. Chromium's renderer CPU leans about 8 points lower, within the spread."
+          "With a pool per team (`teams`), the page and its workers send fewer messages when the price tables and alert rules use watchers: 3.8% fewer on Chromium, 8.5% on Firefox and 13.7% on WebKit. With every isolate in one pool (`one`), Firefox sends 2.9% fewer, and Chromium and WebKit show no clear change.",
+          "With a worker per isolate (`own`), the total is about the same either way, 1,900 to 2,000 messages a second. The bus sends about 200 fewer deliveries a second, and the watches' views and the messages that confirm them add about as many. In a pool the two tables share one watch, so they add fewer.",
+          "On WebKit in a pool, the tables' shared watch gets about 6 views a second, against 41 to 53 on Chromium and Firefox, and the page applies about half as many DOM changes as with subscriptions. These runs don't show why. Firefox under `teams` applies about 9% fewer (−8.6 a second, −8.9 to −5.9). Everywhere else the page applies as many or slightly more.",
+          "Two costs showed. On Chromium under `one`, main-thread CPU is 0.4 percentage points higher with watchers (+0.3 to +1.0), and first data leans later, by 33 ms (0 to +99). Under `teams`, the build with watchers loads 1 KB more JavaScript, gzipped (244 against 243), on Chromium and Firefox.",
+          "Three gaps go the other way in every round: on Chromium under `teams`, all 16 widgets have data 20 ms sooner (−109 to −7); under `own`, Chromium recovers from a block 5 ms sooner (−13 to −1) and Firefox has one late frame fewer (−3 to −1). The other CPU, memory, typing, frame and timing figures stay within the spread between rounds.",
+          "Watchers skip almost nothing here: about 99 to 100% of the price records reach them, on every engine and placement."
         ],
-        "caption": "Markets on subscriptions against the same build with its price tables and alert rules on watchers, on bench machine 1 (x64 CPU, 4 cores capped at 2.0 GHz), 5 interleaved rounds, `@isoloop/*@0.2.0-next.1`, November 2026. Messages counted on Chromium, Firefox and WebKit; CPU and timing on Chromium and Firefox.",
-        "tag": "markets-v0.9.3",
+        "caption": "Markets on subscriptions against the same build with its price tables and alert rules on watchers, at Normal size, on bench machine 1 (an x64 laptop CPU, 4 cores fixed at 2.0 GHz), 5 rounds, the two builds taking turns to go first, 2026-12-17. Both use the app at isoloop/web `114a7bc` with the library built from isoloop/isoloop `6d82659`, an unpublished build between `0.3.0-next.4` and `0.3.0-next.5`. Messages counted on Chromium, Firefox and WebKit; CPU and timing on Chromium and Firefox.",
+        "build": { "web": "114a7bc", "library": "6d82659" },
         "pairs": [
           {
             "a": "Subscriptions",
@@ -262,6 +265,11 @@
             "a": "Subscriptions",
             "b": "Watchers",
             "label": "Placement one"
+          },
+          {
+            "a": "Subscriptions",
+            "b": "Watchers",
+            "label": "Placement teams (the two-team build)"
           }
         ],
         "groups": [
@@ -271,32 +279,36 @@
               {
                 "label": "Chromium",
                 "cells": [
-                  ["3,013", "2,778", ["−254 (−8%)", "better"]],
-                  ["2,595", "2,268", ["−324 (−12%)", "better"]]
+                  ["1,974", "1,968", ["−5 (−11 to +13)", "same"]],
+                  ["1,260", "1,239", ["−22 (−71 to +15)", "same"]],
+                  ["1,615", "1,553", ["−62, −3.8% (−67 to −51)", "better"]]
                 ]
               },
               {
                 "label": "Firefox",
                 "cells": [
-                  ["3,014", "2,755", ["−233 (−8%)", "better"]],
-                  ["–", "–"]
+                  ["1,984", "1,988", ["+9 (−15 to +28)", "same"]],
+                  ["1,158", "1,125", ["−33, −2.9% (−47 to −26)", "better"]],
+                  ["1,689", "1,561", ["−144, −8.5% (−150 to −108)", "better"]]
                 ]
               },
               {
                 "label": "WebKit",
                 "cells": [
-                  ["2,961", "2,693", ["−279 (−9%)", "better"]],
-                  ["2,475", "2,177", ["−302 (−12%)", "better"]]
+                  ["1,916", "1,910", ["−11 (−18 to +6)", "same"]],
+                  ["563", "538", ["−40 (−93 to +24)", "same"]],
+                  ["1,527", "1,315", ["−210, −13.7% (−233 to −201)", "better"]]
                 ]
               }
             ]
           }
         ],
         "notes": [
-          "Firefox under `one` has no message count: the counting probe couldn't read one of that page's threads.",
-          "Δ is the median of the per-round gaps."
+          "Δ is the median of the per-round gaps, with the lowest and highest round in brackets. It reads “no change” where the rounds fall on both sides of zero.",
+          "An earlier run, on `0.2.0-next.1`, measured 8 to 12% fewer messages with watchers, and renderer CPU leaning about 8 points lower. That build could hold a burst at about one view per commit interval. Since then a watcher in a burst gets about one view per frame on Chromium and Firefox, and the bus delivers records differently, so the two runs can't be compared figure by figure. What a view per frame costs in CPU is in the limits guide.",
+          "The totals count every message the page and its workers post, including some that carry no Isoloop message type. In a pool those rise with watchers, by about 52 a second on Chromium and 14 on Firefox, with no clear change on WebKit, and these runs don't show why. Without them, Chromium under `one` sends 6.1% fewer with watchers (−73 a second, −122 to −38)."
         ],
-        "results": "https://github.com/isoloop/web/tree/main/apps/dashboards/markets/comparison/m8-watch"
+        "results": "https://github.com/isoloop/web/tree/main/apps/dashboards/markets/comparison/m8-w2-subs"
       }
     ]
   },
