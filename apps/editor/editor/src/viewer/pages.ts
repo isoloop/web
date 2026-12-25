@@ -93,8 +93,9 @@ export interface Pages {
    * aggregate that was incomplete is being made again, so its lines are asked
    * for again. Any other output's pages, and one over the memory cap, stay
    * as they are.
+   * @returns Whether it was an incomplete aggregate's.
    */
-  resume(): void;
+  resume(): boolean;
   /** Stops asking; replies on the way are ignored. */
   stop(): void;
   readonly reads: Readonly<PageReads>;
@@ -323,9 +324,10 @@ export function createPages(options: PagesOptions): Pages {
     },
     resume() {
       probing = undefined;
-      if (unavailable !== 'incomplete_aggregate') return;
+      if (unavailable !== 'incomplete_aggregate') return false;
       unavailable = undefined;
       refresh();
+      return true;
     },
     refresh,
     stop() {

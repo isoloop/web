@@ -5,6 +5,7 @@ import {
   followOutput,
   HALF_LINES,
   HALF_PX,
+  madeAgain,
   NO_OUTPUT,
   outputHeight,
   outputTopLine,
@@ -264,6 +265,23 @@ describe('the output viewer after a stop (isoloop/web#508)', () => {
     const other = followOutput(had, record(0, 0, { id: 'g' }));
     expect(other).toMatchObject({ drop: true, output: { stopped: false } });
   });
+
+  it('asks for the final count again when an engine counts again after a count that was whole', () => {
+    // Whole once; then the engine restarted, and stopped partway through the count.
+    let had = followOutput(feed([[SIZE, 1]]), record(1_000, 1)).output;
+    had = followOutput(had, record(1_000, 1, stop)).output;
+    expect(had.done).toBe(true);
+    // It restarts once more, and counts to the end.
+    const resumed = record(2_000, 1);
+    had = madeAgain(followOutput(had, resumed).output, resumed);
+    expect(had.done).toBe(false);
+    expect(followOutput(had, record(SIZE, 1))).toMatchObject({
+      refresh: true,
+      output: { done: true },
+    });
+    // The first record after the restart may be the last.
+    expect(madeAgain(had, record(SIZE, 1)).done).toBe(true);
+  });
 });
 
 describe('the end of the range once the output is whole', () => {
@@ -510,7 +528,7 @@ describe('output pages', () => {
     expect(pages.unavailable).toBe('incomplete_aggregate');
     pages.show(0, 0, 0);
     // A restarted engine counts again, under the same file and plan.
-    pages.resume();
+    expect(pages.resume()).toBe(true);
     expect(pages.unavailable).toBeUndefined();
     expect(pages.line(0)).toBeUndefined();
     pages.show(0, 1, 1);
@@ -518,7 +536,7 @@ describe('output pages', () => {
     await settle();
     expect(pages.line(0)?.text).toBe('{"count":400000}');
     // Lines that were never dropped stay on the page.
-    pages.resume();
+    expect(pages.resume()).toBe(false);
     expect(pages.line(0)?.text).toBe('{"count":400000}');
     expect(pending).toHaveLength(0);
   });
@@ -528,7 +546,7 @@ describe('output pages', () => {
     pages.probe();
     pending.splice(0)[0]?.resolve({ ...reply([]), unavailable: 'over_memory_cap' });
     await settle();
-    pages.resume();
+    expect(pages.resume()).toBe(false);
     expect(pages.unavailable).toBe('over_memory_cap');
   });
 });

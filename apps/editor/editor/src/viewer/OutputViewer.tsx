@@ -10,6 +10,7 @@ import type { Progress } from 'editor-contracts';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   followOutput,
+  madeAgain,
   NO_OUTPUT,
   outputHeight,
   outputTopLine,
@@ -53,11 +54,12 @@ export function OutputViewer({ progress, request }: OutputViewerProps) {
     const after = pagesAfter(next);
     if (after.pages === 'reset') pages.reset();
     if (after.pages === 'refresh') pages.refresh();
-    if (next.turned === 'resumed') pages.resume();
+    const again = next.turned === 'resumed' && pages.resume();
     if (after.probe) pages.probe();
-    if (next.output !== seen.current) {
-      seen.current = next.output;
-      setOutput(next.output);
+    const now = again ? madeAgain(next.output, progress) : next.output;
+    if (now !== seen.current) {
+      seen.current = now;
+      setOutput(now);
     }
   }, [progress, pages]);
   const listKey = keyOf(output);

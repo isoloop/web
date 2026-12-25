@@ -168,6 +168,18 @@ export function followOutput(output: OutputLines, progress: Progress | undefined
   };
 }
 
+/**
+ * The output of an aggregate the parse stopped in the middle of, once an
+ * engine that restarted makes it again: whole only if `progress`, the record
+ * that says so, is. An earlier count of the same file and plan may have been
+ * whole, and the lines are asked again only when the output turns whole
+ * ({@link Followed.refresh}), so the partial count on the way would stay.
+ */
+export const madeAgain = (output: OutputLines, progress: Progress | undefined): OutputLines => ({
+  ...output,
+  done: progress !== undefined && progress.outputBytes >= (output.size ?? 0),
+});
+
 /** What the viewer does with its pages after a record. */
 export type PagesAfter = 'reset' | 'refresh' | 'keep';
 
