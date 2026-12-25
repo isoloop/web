@@ -1,15 +1,21 @@
 // Moves the inline <script> and <style> blocks of each rendered diagram into
-// shared files next to it, so the pages run under `script-src 'self'` and
-// `style-src 'self'`, as the site's pages do, and the four pages share one
-// copy of the viewer. JSON data blocks (`type="application/json"`) stay
-// inline: a CSP doesn't apply to them. Archify renders the same viewer code
-// and styles into every page, so the files are named by content hash.
+// shared files next to it, so no executable script is inline and the four
+// pages share one copy of the viewer. JSON data blocks
+// (`type="application/json"`) stay inline: a CSP doesn't apply to them. The
+// pages still carry `style="…"` attributes, and the viewer adds a <style>
+// element, so as committed they don't run under `style-src 'self'`. The
+// site's diagram build (apps/site/build/diagrams.ts) rewrites those when it
+// publishes the pages. Archify renders the same viewer code and styles into
+// every page, so the files are named by content hash.
 //
 // A <style> inside an <svg> (archify puts one in its architecture diagrams)
 // can't become a <link> in place: in SVG, <link> isn't a void element, so the
 // parser makes it the parent of everything after it, and none of that is
 // drawn. Those stylesheets go to the <head> instead, which also repairs pages
 // externalized before this rule.
+//
+// The fonts block (`id="archify-fonts"`) also stays in the page, as a data
+// block: the viewer reads it to build an export.
 //
 // It also marks each diagram noindex (ADR 0002, decision 9, as amended), as
 // the plant dashboard's are.
@@ -25,6 +31,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ROBOTS = '<meta name="robots" content="noindex, indexifembedded">';
 const SCRIPT = /<script(\s[^>]*)?>([\s\S]*?)<\/script>/g;
 const STYLE = /<style(\s[^>]*)?>([\s\S]*?)<\/style>/g;
+const FONTS = /\bid="archify-fonts"/;
 const SVG = /<svg[\s>][\s\S]*?<\/svg>/g;
 const VIEWER_LINK = /<link rel="stylesheet" href="\.\/viewer-[0-9a-f]{10}\.css">/g;
 const hash = (body) => createHash('sha256').update(body).digest('hex').slice(0, 10);
@@ -58,11 +65,14 @@ function externalize(dir) {
       moved++;
       return `<script src="./${file}"></script>`;
     });
-    html = html.replace(STYLE, (_whole, _attrs, body) => {
+    html = html.replace(STYLE, (_whole, attrs = '', body) => {
       const file = `viewer-${hash(body)}.css`;
       writeFileSync(join(dir, file), body);
       moved++;
-      return `<link rel="stylesheet" href="./${file}">`;
+      const link = `<link rel="stylesheet" href="./${file}">`;
+      return FONTS.test(attrs)
+        ? `${link}\n  <script type="text/css" id="archify-fonts">${body}</script>`
+        : link;
     });
     html = hoistSvgLinks(html);
     if (!html.includes(ROBOTS)) html = html.replace('<head>', `<head>${ROBOTS}`);
