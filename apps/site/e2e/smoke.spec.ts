@@ -137,6 +137,41 @@ for (const path of ['/features/']) {
   });
 }
 
+// Below 881px each pair of a measured block is a table of its own, and its
+// caption is the only text that says what it compares.
+for (const path of ['/features/', '/examples/']) {
+  test(`${path} labels each measured table at a phone's width, and names it by that label`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(path);
+    const ids = await page
+      .locator('[data-step]:has(.ui-delta-tables)')
+      .evaluateAll((steps) => steps.map((step) => step.id));
+    expect(ids.length).toBeGreaterThan(0);
+    await ids.reduce(async (before, id) => {
+      await before;
+      await page.goto(`${path}#${id}`);
+      const regions = page.locator(`#${id} .ui-delta-narrow .ui-table-wrap`);
+      await expect(regions.first()).toBeVisible();
+      await Promise.all(
+        (await regions.all()).map(async (region) => {
+          const label = (await region.getAttribute('aria-label')) ?? '';
+          expect(label).not.toBe('');
+          await expect(region.getByRole('table', { name: label, exact: true })).toBeVisible();
+          // One hidden for screen readers only is still "visible", 1px wide.
+          const box = await region.locator('caption').boundingBox();
+          expect(box?.width, `the width of "${label}"`).toBeGreaterThan(10);
+        }),
+      );
+      // Every block's repeated caption, not only the panel's first.
+      const repeated = await page.locator(`#${id} .ui-delta-caption`).all();
+      expect(repeated.length).toBeGreaterThan(0);
+      await Promise.all(repeated.map((caption) => expect(caption).toBeHidden()));
+    }, Promise.resolve());
+  });
+}
+
 // ADR 0005, amended 2026-11-24: six links in the header's nav, Benchmarks last.
 // At 360px they wrap under the logo, and nothing on the page scrolls sideways.
 test('the header fits six links at 360px, with no sideways scroll', async ({ page }) => {
@@ -166,6 +201,40 @@ test('the header fits six links at 360px, with no sideways scroll', async ({ pag
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
+
+// The narrow form's tightest widths: a phone's, and just above 760px, where the
+// cells don't wrap. The watchers table has the longest Δ cells.
+for (const width of [390, 761]) {
+  test(`the markets tables fit their panels at ${String(width)}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/examples/#markets');
+    const regions = page.locator('#markets .ui-delta-narrow .ui-table-wrap');
+    await expect(regions.first()).toBeVisible();
+    const over = await regions.evaluateAll((wraps) =>
+      wraps.map((wrap) => {
+        const table = wrap.querySelector('table');
+        return Math.max(wrap.scrollWidth, table?.scrollWidth ?? 0) - wrap.clientWidth;
+      }),
+    );
+    expect(Math.max(...over)).toBeLessThanOrEqual(0);
+  });
+}
+
+// The wide form of the watchers table: at 1280px, and at 901px, where a panel
+// is at its narrowest with the wide form shown (the page's margins grow there).
+for (const width of [901, 1280]) {
+  test(`the markets watchers table fits its panel at ${String(width)}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/examples/#markets');
+    const region = page
+      .locator('#markets .ex-block')
+      .filter({ has: page.getByRole('heading', { name: 'Price tables on watchers' }) })
+      .locator('.ui-delta-wide');
+    await expect(region).toBeVisible();
+    const over = await region.evaluate((wrap) => wrap.scrollWidth - wrap.clientWidth);
+    expect(over).toBeLessThanOrEqual(0);
+  });
+}
 
 // /benchmarks/: the charts are static SVG, the tables fold open, and the
 // figures carry what they were measured on (ADR 0002, amended 2026-11-24).
