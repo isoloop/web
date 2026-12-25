@@ -5,6 +5,7 @@
 // (src/threads.ts), the start-up's spawns against the parts' manifests,
 // and every citation's anchor. It doesn't check layout, wording or arrows.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { citations, problemOf } from '../scripts/anchors.ts';
 import { manifestOf, PARTS } from './parts.ts';
@@ -74,13 +75,37 @@ describe('editor diagrams', () => {
     }
   });
 
-  // The viewer reads it before every export, and gives no file without it (externalize.mjs).
-  it('keeps the fonts block, with its font styles, in every page', () => {
-    for (const name of NAMES) {
-      const html = readFileSync(new URL(`${name}.html`, dir), 'utf8');
-      const fonts = /<script type="text\/css" id="archify-fonts">([\s\S]*?)<\/script>/.exec(html);
-      expect(fonts, `${name}.html has no fonts block`).not.toBeNull();
-      expect(fonts?.[1], name).toMatch(/@font-face\s*\{[^}]*url\(["']?data:font\/woff2;base64,/);
+  // The viewer's Export reads the fonts as text from #archify-fonts, and gives
+  // no file without it (#497). A script the pages share fills that data block
+  // (externalize.mjs). The same test is in isoloop/isoloop's docs/diagrams.
+  it.each(NAMES)('%s: Export finds the fonts the page links', (name) => {
+    const html = readFileSync(new URL(`${name}.html`, dir), 'utf8');
+    expect(html).not.toMatch(/<style[\s>]/);
+    expect(html.match(/<[^>]*\bid="archify-fonts"[^>]*>/g)).toEqual([
+      '<script type="text/plain" id="archify-fonts">',
+    ]);
+
+    const filled = { textContent: '' };
+    const page = { getElementById: (id: string) => (id === 'archify-fonts' ? filled : null) };
+    const scripts = [...html.matchAll(/<script src="\.\/(viewer-[0-9a-f]{10}\.js)" defer>/g)];
+    expect(scripts).toHaveLength(1);
+    runInNewContext(readFileSync(new URL(scripts[0]?.[1] ?? '', dir), 'utf8'), { document: page });
+
+    const linked = [...html.matchAll(/href="\.\/(viewer-[0-9a-f]{10}\.css)"/g)]
+      .map((m) => readFileSync(new URL(m[1] ?? '', dir), 'utf8'))
+      .filter((css) => css.includes('@font-face'));
+    expect(linked).toHaveLength(1);
+    // Compared as booleans: a failed comparison would print 90 KB of fonts.
+    expect(filled.textContent === linked[0]).toBe(true);
+    expect(filled.textContent).toMatch(/url\(["']?data:font\/woff2/);
+  });
+
+  // The reveal order (`--step:N`) may stay: without it only the stagger is lost.
+  it.each(NAMES)('%s: no shape is coloured by a style attribute', (name) => {
+    const html = readFileSync(new URL(`${name}.html`, dir), 'utf8');
+    for (const [svg] of html.matchAll(/<svg[\s>][\s\S]*?<\/svg>/g)) {
+      const styles = [...svg.matchAll(/ style="([^"]*)"/g)].map((m) => m[1] ?? '');
+      expect(styles.filter((s) => !/^--step:\d+$/.test(s))).toEqual([]);
     }
   });
 
