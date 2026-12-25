@@ -20,7 +20,7 @@ import { Head, type HeadProps } from 'ui/components';
 import { render } from 'ui/render';
 import { uiAssets } from 'ui/vite';
 import type { Plugin, ViteDevServer } from 'vite';
-import { buildDiagramFiles, type DiagramSet, type EmittedFile } from './diagrams.ts';
+import { buildDiagramFiles, DIAGRAM_CSP, type DiagramSet, type EmittedFile } from './diagrams.ts';
 import { imagesOf } from './examples.ts';
 import type { Page, SiteData } from '../src/pages/index.ts';
 import { isPreview } from 'ui/preview';
@@ -31,7 +31,7 @@ import { docPage } from '../src/pages/doc.tsx';
 import { LOGO } from '../src/pages/structured-data.ts';
 import { PAGE_IMAGES, PAGE_MARK } from '../src/pages/intro.tsx';
 
-/** Every page's policy (ADR 0002, decision 8). */
+/** The policy of the pages this plugin renders (ADR 0002, decision 8). The diagram pages carry DIAGRAM_CSP. */
 export const CSP = "default-src 'self'";
 
 /** The link-preview card (docs/brand.md), served at the site's root for og:image. */
@@ -128,7 +128,7 @@ function diagramFiles(sets: readonly DiagramSet[]): EmittedFile[] {
   const theme = uiAssets({ header: true }).theme;
   if (!theme) throw new Error('ui/vite emits no theme script');
   return sets.flatMap((set) =>
-    buildDiagramFiles(set, { csp: CSP, themeSrc: `/${theme.fileName}` }),
+    buildDiagramFiles(set, { csp: DIAGRAM_CSP, themeSrc: `/${theme.fileName}` }),
   );
 }
 
