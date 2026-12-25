@@ -116,6 +116,18 @@ describe('the parse clock', () => {
     expect(clockMs(clock, 90_000)).toBe(1_000);
   });
 
+  it('holds at the record before the page’s own, which says the engine is down for good', () => {
+    const down = { blocked: 'engine_down' };
+    let clock = nextClock(undefined, at('a', 10), 1_000);
+    clock = nextClock(clock, at('a', 20), 2_000);
+    clock = nextClock(clock, at('a', 20, down), 2_090);
+    expect(clockMs(clock, 60_000)).toBe(1_000);
+    // An ended parse keeps its time, and a file first heard of here has none.
+    const ended = nextClock(nextClock(undefined, at('a', 10), 0), at('a', 100), 3_000);
+    expect(clockMs(nextClock(ended, at('a', 100, down), 9_000), 9_500)).toBe(3_000);
+    expect(clockMs(nextClock(clock, at('b', 5, down), 5_000), 9_000)).toBe(0);
+  });
+
   it('runs a new file’s clock after a stop, from its first record on', () => {
     let clock = haltClock(nextClock(undefined, at('a', 10), 0));
     clock = nextClock(clock, at('b', 0), 100_000);

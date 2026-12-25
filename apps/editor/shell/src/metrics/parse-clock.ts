@@ -44,6 +44,8 @@ export function nextClock(
   now: number,
 ): ParseClock | undefined {
   if (progress?.id === undefined) return clock;
+  // The page's own record repeats the last one it heard, so the clock holds there (`haltClock`).
+  if (progress.blocked === 'engine_down' && clock?.file === progress.id) return haltClock(clock);
   const ended = done(progress);
   const blocked = progress.blocked !== undefined;
   if (clock?.file !== progress.id)

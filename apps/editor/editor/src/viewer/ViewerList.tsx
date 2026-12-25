@@ -110,7 +110,8 @@ export function ViewerList(props: ViewerListProps) {
       <div class="viewer-head">
         <h3>{title}</h3>
         <span data-lines>{status}</span>
-        {pages.unanswered && (
+        {/* With no lines to show, none are waited for. */}
+        {pages.unanswered && total > 0 && (
           <span data-unanswered>The engine isn’t answering; lines will show when it does.</span>
         )}
       </div>

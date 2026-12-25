@@ -2,8 +2,11 @@
 // the output is lost after the parse, from the code on `parse.progress`.
 import type { Progress } from 'editor-contracts';
 
+/** The codes the editor has a message for: the engine's. The status bar says why an engine is down for good. */
+type Said = Exclude<NonNullable<Progress['blocked']>, 'engine_down'>;
+
 /** What the page says for each code a stopped parse publishes on `parse.progress` (decision 78). */
-export const BLOCKED_TEXT: Readonly<Record<NonNullable<Progress['blocked']>, string>> = {
+export const BLOCKED_TEXT: Readonly<Record<Said, string>> = {
   open_elsewhere: 'This file is open in another tab. Close it there to work on it here.',
   no_space:
     'Storage is full, so the parse stopped. Clearing stored files may free enough: then open the file again.',
@@ -17,9 +20,9 @@ export const BLOCKED_TEXT: Readonly<Record<NonNullable<Progress['blocked']>, str
 export const NO_FILE_FAILED_TEXT =
   'The engine threw an error before a file was open. Open a file to start a parse.';
 
-/** Why the parse stopped, or `undefined` while it hasn't. */
+/** Why the parse stopped, or `undefined` while it hasn't, or when the status bar says why (`engine_down`). */
 export function blockedText(progress: Progress | undefined): string | undefined {
-  if (!progress?.blocked) return undefined;
+  if (!progress?.blocked || progress.blocked === 'engine_down') return undefined;
   if (progress.blocked === 'failed' && progress.id === undefined) return NO_FILE_FAILED_TEXT;
   return BLOCKED_TEXT[progress.blocked];
 }

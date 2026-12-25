@@ -193,6 +193,9 @@ describe('the note that the list is missing errors', () => {
     const blocked = { size: 100, bytes: 100, blocked: 'failed' };
     expect(parseDone(blocked)).toBe(false);
     expect(missingFirst(2, 50, parseDone(blocked))).toBe(false);
+    // An engine that went down for good after the end doesn't undo it; one partway hasn't reached it.
+    expect(parseDone({ size: 100, bytes: 100, blocked: 'engine_down' })).toBe(true);
+    expect(parseDone({ size: 100, bytes: 99, blocked: 'engine_down' })).toBe(false);
   });
 
   it('says "No errors" only while the summary counts none', () => {

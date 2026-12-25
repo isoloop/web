@@ -10,7 +10,15 @@
 import { appendFile, writeFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
-import { openMade, output, outputDone, pressCrash, summary, typeQuery } from './output-file.ts';
+import {
+  killEditor,
+  openMade,
+  output,
+  outputDone,
+  pressCrash,
+  summary,
+  typeQuery,
+} from './output-file.ts';
 
 /** About 13 MB of `long` lines, which the engine reads in pieces of 1 MB. */
 const LINES = 60_000;
@@ -307,3 +315,90 @@ test('isoloop: a count a failed read stops partway shows no lines, and is made a
   await expect(heading(page)).toHaveText('1 lines');
   await expect(output(page)).not.toHaveAttribute('data-unavailable');
 });
+
+// An engine in a worker is started again after a crash, three times: the
+// fourth in a row leaves it down until a reload (decision 97). It can't say
+// so on `parse.progress`, so the page does (isoloop/web#526).
+const engineDown = (page: Page) =>
+  expect(page.locator('.status-bar [data-failure="engine"]')).toHaveText(
+    'The engine stopped: the crash control ended its worker',
+  );
+
+/** Crashes the engine three times, each once it's up, and waits for it to come back. */
+async function crashThrice(page: Page): Promise<void> {
+  for (let n = 1; n <= 3; n += 1) {
+    // oxlint-disable eslint/no-await-in-loop -- one crash, then its restart, before the next
+    await pressCrash(page, 'engine');
+    await expect(page.locator('.status-bar [data-restarts]')).toHaveText(`Engine restarts: ${n}`);
+    // oxlint-enable eslint/no-await-in-loop
+  }
+}
+
+for (const [build, path] of [
+  ['isoloop', './'],
+  ['native + worker', './native-workers/'],
+] as const) {
+  test(`${build}: a count the engine's fourth crash stops partway shows no lines, whatever comes after`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto(path);
+    await openMade(page, 'long', LINES);
+    await outputDone(page, LINES);
+    await crashThrice(page);
+    await workerReads(page, 'slow');
+    await typeQuery(page, '| count');
+    await partialCount(page);
+    await pressCrash(page, 'engine');
+    await engineDown(page);
+    const noCount = async () => {
+      await showsNoCount(page);
+      await expect(editor(page).locator('output')).toHaveAttribute('data-blocked', 'engine_down');
+      // The status bar says why; the editor has no message for it, and waits for no lines.
+      await expect(editor(page).getByRole('alert')).toHaveCount(0);
+      await expect(output(page).locator('[data-unanswered]')).toHaveCount(0);
+    };
+    await noCount();
+
+    // Nothing brings the engine back but a reload.
+    await typeQuery(page, '| count by n');
+    await openMade(page, 'long', 1_000);
+    await afterStopPage(page);
+    await noCount();
+    if (build === 'isoloop') {
+      // An editor that restarts later reads the page's record.
+      await killEditor(page);
+      await noCount();
+    }
+  });
+
+  test(`${build}: a whole count and a plain query’s lines stay after the engine's fourth crash`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    for (const [query, first, whole] of [
+      ['| count', `{"count":${LINES}}`, true],
+      ['| fields n', '{"n":1}', false],
+    ] as const) {
+      // oxlint-disable eslint/no-await-in-loop -- one after the other, on one page
+      await page.goto(path);
+      await openMade(page, 'long', LINES);
+      await outputDone(page, LINES);
+      await crashThrice(page);
+      if (!whole) await workerReads(page, 'slow');
+      const plan = await typeQuery(page, query);
+      await expect(output(page)).toHaveAttribute('data-plan', plan);
+      if (whole) await outputDone(page, 1);
+      await expect(lineOne(page)).toHaveText(first);
+      if (!whole) await expect(output(page)).not.toHaveAttribute('data-done');
+      await pressCrash(page, 'engine');
+      await engineDown(page);
+      await expect(editor(page).locator('output')).toHaveAttribute('data-blocked', 'engine_down');
+      await afterStopPage(page);
+      await expect(lineOne(page)).toHaveText(first);
+      await expect(heading(page)).toHaveText(whole ? '1 lines' : /^[1-9][\d,]* lines$/);
+      await expect(output(page)).not.toHaveAttribute('data-unavailable');
+      // oxlint-enable eslint/no-await-in-loop
+    }
+  });
+}
