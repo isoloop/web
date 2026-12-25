@@ -49,6 +49,7 @@ test('a page counts the mf: messages of its own workers, not of another tab’s'
 }) => {
   await open(page);
   await expect(count(page)).toHaveAttribute('data-mf-messages', '0');
+  await expect(count(page)).toHaveText('No mf: messages');
 
   const built = { version: '0.0.1' };
   await rebuildEditor(context, built);
