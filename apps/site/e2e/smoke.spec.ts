@@ -112,6 +112,38 @@ for (const path of ['/features/']) {
   });
 }
 
+// Below 881px each pair of a measured block is a table of its own, and its
+// caption is the only text that says what it compares.
+for (const path of ['/features/', '/examples/']) {
+  test(`${path} labels each measured table at a phone's width, and names it by that label`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(path);
+    const ids = await page
+      .locator('[data-step]:has(.ui-delta-tables)')
+      .evaluateAll((steps) => steps.map((step) => step.id));
+    expect(ids.length).toBeGreaterThan(0);
+    await ids.reduce(async (before, id) => {
+      await before;
+      await page.goto(`${path}#${id}`);
+      const regions = page.locator(`#${id} .ui-delta-narrow .ui-table-wrap`);
+      await expect(regions.first()).toBeVisible();
+      await Promise.all(
+        (await regions.all()).map(async (region) => {
+          const label = (await region.getAttribute('aria-label')) ?? '';
+          expect(label).not.toBe('');
+          await expect(region.getByRole('table', { name: label, exact: true })).toBeVisible();
+          // One hidden for screen readers only is still "visible", 1px wide.
+          const box = await region.locator('caption').boundingBox();
+          expect(box?.width, `the width of "${label}"`).toBeGreaterThan(10);
+        }),
+      );
+      await expect(page.locator(`#${id} .ui-delta-caption`).first()).toBeHidden();
+    }, Promise.resolve());
+  });
+}
+
 // ADR 0005, amended 2026-11-24: six links in the header's nav, Benchmarks last.
 // At 360px they wrap under the logo, and nothing on the page scrolls sideways.
 test('the header fits six links at 360px, with no sideways scroll', async ({ page }) => {
