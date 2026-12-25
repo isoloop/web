@@ -6,7 +6,7 @@
   "name": "The message bus.",
   "line": "Typed topics in their own worker, every record checked against its schema.",
   "text": [
-    "The bus runs in a worker of its own. Each isolate talks to it over its own channel, so records go from one isolate to another without passing through the main thread. The records that do reach the main thread are the page’s own: those it publishes, and those on topics it subscribes to or answers. Every topic has a schema, written with any Standard Schema library (Zod, Valibot, ArkType), and the bus checks each record before it’s appended. One that fails is rejected with `invalid` and no reader ever sees it.",
+    "The bus runs in a worker of its own. Each isolate talks to it over its own channel, so records go from one isolate to another without passing through the main thread. The records that do reach the main thread are the page’s own: those it publishes, those on topics it subscribes to or answers, and the current values of topics it watches. Every topic has a schema, written with any Standard Schema library (Zod, Valibot, ArkType), and the bus checks each record before it’s appended. One that fails is rejected with `invalid` and no reader ever sees it.",
     "A topic with a `reply` schema also takes requests. A request takes one reply, and a reply that fails the `reply` schema rejects the request with `reply_invalid`. An isolate answers with `ctx.bus.reply`. The page can answer too, with `kernel.respond`, for work that has to run on the main thread, such as an API that needs `window` or an engine the app runs there. A caller can’t tell whether an isolate or the page answered. Request and reply are experimental, so the API may still change.",
     "Publishes an isolate makes in one go, such as a loop of `ctx.bus.publish` calls, reach the bus as one message. Each still settles on its own, so one can be rejected while the others get their offsets.",
     "A busy stream reaches a subscriber in fewer, larger deliveries. A subscription that was sent nothing within its window gets a new record at once, so one published by a click isn’t delayed. Records that arrive while the window is open wait for its end, or until 64 are ready, and go out together. The window is 1 ms by default, and a consumer group has one for all its members. The handler still runs once per record, in order. `KernelConfig.bus.delivery` sets the window and the cap, and `windowMs: 0` sends every record as soon as it’s appended. The setting is experimental, so it may still change.",
@@ -45,6 +45,11 @@
       "repo": "isoloop",
       "path": "packages/host/src/bus/bus.test.ts",
       "test": "starts the bus, wires isolates to it, and carries kernel.publish / kernel.subscribe"
+    },
+    {
+      "repo": "isoloop",
+      "path": "packages/host/src/bus/kernel-watch.test.ts",
+      "test": "two host watches with different keys share one bus watch, and each gets only its keys"
     },
     {
       "repo": "isoloop",
