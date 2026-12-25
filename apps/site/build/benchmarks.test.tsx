@@ -17,6 +17,7 @@ import {
   type Benchmarks as BenchmarksData,
   type PairFigure,
 } from './benchmarks.ts';
+import type { Block, Example } from './examples.ts';
 
 const repo = fileURLToPath(new URL('../../..', import.meta.url));
 const manifest = fileURLToPath(new URL('../content/benchmarks.json', import.meta.url));
@@ -211,6 +212,49 @@ describe('/benchmarks/', () => {
       '<td data-changed>+10 ms<span class="ui-verdict"> changed beyond the spread</span></td>',
     );
     expect(html).toContain('Measured on plant-bench at <code>@isoloop/*@0.2.0</code>');
+  });
+});
+
+/** The page's line for a block measured at a tag, or at commits. */
+const line = (at: Pick<Block, 'tag' | 'build'>): string => {
+  const block: Block = {
+    id: 'watchers',
+    heading: 'Watchers',
+    findings: ['Fewer messages.'],
+    caption: 'Chromium, 4 cores.',
+    results: 'https://github.com/isoloop/web',
+    ...at,
+  };
+  const example: Example = {
+    id: 'dashboards/markets',
+    title: 'Markets',
+    tab: 'Markets',
+    summary: 'A dashboard.',
+    shows: ['watchers'],
+    try: ['Block a feed.'],
+    measurements: { status: 'measured', blocks: [block] },
+    links: { live: '/examples/dashboards/markets/', source: 'https://github.com/isoloop/web' },
+  };
+  const html = render(
+    <Benchmarks benchmarks={loadBenchmarks(manifest, repo)} examples={[example]} />,
+  );
+  return (/<li>(Markets: .*?)<\/li>/s.exec(html)?.[1] ?? '').replace(/<[^>]+>/g, '');
+};
+
+describe('/benchmarks/, feature benchmarks', () => {
+  it('names the tag a block was measured at', () => {
+    expect(line({ tag: 'markets-v0.9.3' })).toBe(
+      'Markets: Watchers, measured at markets-v0.9.3 (results)',
+    );
+  });
+
+  it('names the commits of an untagged run, the library’s only when the run built it', () => {
+    expect(line({ build: { web: '114a7bc', library: '6d82659' } })).toBe(
+      'Markets: Watchers, measured at isoloop/web 114a7bc with isoloop/isoloop 6d82659 (results)',
+    );
+    expect(line({ build: { web: '114a7bc' } })).toBe(
+      'Markets: Watchers, measured at isoloop/web 114a7bc (results)',
+    );
   });
 });
 
