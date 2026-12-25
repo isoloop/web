@@ -1,5 +1,13 @@
 # site
 
+## 0.12.1
+
+### Patch Changes
+
+- 0dbbd18: `/features/` and `/how-it-works/` no longer say that records never pass through the main thread: records between isolates don't, and the page's own do.
+- 89ac055: The bus step of `/how-it-works/` says a request takes one reply, and that a reply failing the `reply` schema rejects the request. It said a request waits for the first valid reply.
+- 9997411: On a phone, each table of measured results on `/examples/` and `/features/` shows the label that says what it compares.
+
 ## 0.12.0
 
 ### Minor Changes
