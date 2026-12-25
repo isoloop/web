@@ -570,6 +570,32 @@ describe('output pages', () => {
     expect(pending).toHaveLength(0);
   });
 
+  it('has no line of a count left when a third plan’s stop follows it, whichever comes first', async () => {
+    const count = { planId: 'q', aggregate: true as const };
+    for (const replyFirst of [true, false]) {
+      // A plain output, with a page asked for: the engine is already on the count, `q`.
+      const had = feed([[1_000, 1]]);
+      const { pages, pending } = harness();
+      pages.show(0, 1, had.count);
+      const [ask] = pending.splice(0);
+      const answer = async () => {
+        ask?.resolve(reply(['{"count":9344}']));
+        // oxlint-disable-next-line no-await-in-loop -- one order after the other
+        await settle();
+      };
+      // oxlint-disable-next-line no-await-in-loop -- one order after the other
+      if (replyFirst) await answer();
+      // The stop's record names the count, whether or not its last state was seen.
+      const next = followOutput(had, record(500, 1, { ...count, blocked: 'failed' }));
+      expect(pagesAfter(next).pages).toBe('reset');
+      pages.reset();
+      // oxlint-disable-next-line no-await-in-loop -- one order after the other
+      if (!replyFirst) await answer();
+      expect(pages.line(0)).toBeUndefined();
+      expect(isPartial(next.output)).toBe(true);
+    }
+  });
+
   it('sends a probe once a slot is free, and again after a failure', async () => {
     const { pages, pending, tick } = harness();
     pages.show(0, 400, 400);

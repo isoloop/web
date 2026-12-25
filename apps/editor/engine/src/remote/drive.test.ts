@@ -14,7 +14,7 @@ import type { Expected } from '../contract/fixtures/expected.ts';
 import expectedJson from '../contract/fixtures/expected.json';
 import { FIXTURES, generate } from '../contract/fixtures/generate.ts';
 import { PLANS } from '../contract/fixtures/plans.ts';
-import type { Engine, ParseStep } from '../contract/engine.ts';
+import type { Engine, Page, ParseStep } from '../contract/engine.ts';
 import type { QueryPlan } from '../contract/plan.ts';
 import { createMemoryOutput } from '../ts/output.ts';
 import { createTsEngine } from '../ts/ts-engine.ts';
@@ -383,6 +383,46 @@ describe('the parse loop with no bus', () => {
         error.mockRestore();
       },
     );
+
+    it('sends the state of a count its reader may have lines of before a third plan’s failed first slice stops it', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const engine = createTsEngine();
+      const parse = engine.parse.bind(engine);
+      const states: DriverState[] = [];
+      const blocked: unknown[] = [];
+      const driver = driveEngine({
+        engine,
+        // The count's first slice comes too soon after the last state to go out by itself.
+        publishEveryMs: 600_000,
+        onState: (state) => void states.push(state),
+        onBlocked: (progress) => blocked.push(progress),
+      });
+      driver.query({ filter: [] }, 'p1');
+      driver.open(file);
+      await vi.waitFor(() => expect(states.at(-1)?.done).toBe(true), { timeout: 20_000 });
+      const sent = states.length;
+      let page: Promise<Page> | undefined;
+      vi.spyOn(engine, 'parse')
+        .mockImplementationOnce(() => {
+          // Behind the count's first slice: a page, then the third plan.
+          page = driver.page(ask);
+          driver.query({ filter: [] }, 'p3');
+          return parse({ sliceMs: 1 });
+        })
+        .mockRejectedValueOnce(new Error('the writer is gone'));
+      driver.query(count, 'p2');
+      await vi.waitFor(() => expect(blocked).toHaveLength(1));
+      // The page has the partial count, and no record had named its plan.
+      expect((await page)?.lines).toHaveLength(1);
+      expect(states).toHaveLength(sent + 1);
+      expect(states.at(-1)).toMatchObject({
+        done: false,
+        progress: { planId: 'p2', aggregate: true, outputLines: 1 },
+      });
+      expect(blocked[0]).toMatchObject({ planId: 'p2', aggregate: true, outputLines: 1 });
+      await driver.stop();
+      error.mockRestore();
+    });
 
     it('names the count its reader has when a publish fails with the next plan already applied (isoloop/web#435)', async () => {
       const error = vi.spyOn(console, 'error').mockImplementation(() => {});
