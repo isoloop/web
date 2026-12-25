@@ -5,7 +5,8 @@
 // control stops the parse (decision 93). In an isolate a read that fails stops
 // it, and a crash after that starts the engine, and the count, again. The
 // engine's reads are slowed, so the stop always comes with the count under way
-// and its line on the page.
+// and its line on the page. The stop can also come later, before the first
+// slice of the next query or of a restarted engine: the count goes then too.
 import { appendFile, writeFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
@@ -42,6 +43,44 @@ const slowReads = (page: Page, on: boolean) =>
     if (slow) document.documentElement.dataset['slowReads'] = '';
     else delete document.documentElement.dataset['slowReads'];
   }, on);
+
+/** Writes a file of LINES lines to `path`, and picks it on the page `goto` opens. */
+async function openDisk(page: Page, path: string, goto: () => Promise<unknown>): Promise<void> {
+  await writeFile(path, Array.from({ length: LINES }, (_, i) => line(i + 1)).join(''));
+  await goto();
+  await page.getByRole('region', { name: 'Files' }).locator('input[type=file]').setInputFiles(path);
+  await outputDone(page, LINES);
+}
+
+/**
+ * Slows the reads of the page's workers, the engine's among them, or makes
+ * them fail. A restarted engine gets a new worker, which reads as usual.
+ */
+const workerReads = (page: Page, how: 'slow' | 'fail') =>
+  Promise.all(
+    page.workers().map((w) =>
+      w.evaluate(
+        ({ fail, ms }) => {
+          // oxlint-disable-next-line typescript/unbound-method -- called on the blob below
+          const read = Blob.prototype.arrayBuffer;
+          Blob.prototype.arrayBuffer = async function arrayBuffer(this: Blob) {
+            if (fail) throw new DOMException('the file changed', 'NotReadableError');
+            await new Promise((resolve) => setTimeout(resolve, ms));
+            return read.call(this);
+          };
+        },
+        { fail: how === 'fail', ms: READ_MS },
+      ),
+    ),
+  );
+
+/** Ends the engine's writer worker, as a browser short of memory can. */
+async function loseWriter(page: Page): Promise<void> {
+  const writer = page.workers().findLast((w) => /\/writer\.worker-/.test(w.url()));
+  if (!writer) throw new Error('no writer worker on the page');
+  await writer.evaluate(() => void setTimeout(() => self.close(), 0));
+  await expect.poll(() => page.workers().includes(writer)).toBe(false);
+}
 
 /** Waits until a count of part of the file is on the page. */
 async function partialCount(page: Page): Promise<void> {
@@ -141,11 +180,89 @@ test('native: a count shows no lines when the file changes on disk partway', asy
   test.skip(browserName === 'firefox', 'Firefox reads on in a file that changed');
   test.setTimeout(120_000);
   const path = info.outputPath('growing.ndjson');
-  await writeFile(path, Array.from({ length: LINES }, (_, i) => line(i + 1)).join(''));
-  await open(page, './native/');
-  await page.getByRole('region', { name: 'Files' }).locator('input[type=file]').setInputFiles(path);
-  await outputDone(page, LINES);
+  await openDisk(page, path, () => open(page, './native/'));
   await counting(page);
+  await appendFile(path, line(LINES + 1));
+  await stopped(page);
+  await showsNoCount(page);
+});
+
+for (const [build, path] of [
+  ['native', './native/'],
+  ['engine=main', './?engine=main'],
+] as const)
+  for (const query of ['| fields n', '| count by n'])
+    test(`${build}: a partial count goes when the writer is lost and "${query}" stops on it`, async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await open(page, path);
+      await openMade(page, 'long', LINES);
+      await outputDone(page, LINES);
+      await counting(page);
+      // A count needs no writer, so it goes on; the next query's first slice meets the loss.
+      await loseWriter(page);
+      await expect(output(page)).not.toHaveAttribute('data-done');
+      await typeQuery(page, query);
+      await stopped(page);
+      await showsNoCount(page);
+    });
+
+test('native: a whole count and a plain query’s lines stay when the writer is lost and the next query stops on it', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await open(page, './native/');
+  for (const [query, lines, first] of [
+    ['| count', 1, `{"count":${LINES}}`],
+    ['| fields n', LINES, '{"n":1}'],
+  ] as const) {
+    // oxlint-disable eslint/no-await-in-loop -- one after the other, on one page
+    await typeQuery(page, query);
+    await openMade(page, 'long', LINES);
+    await outputDone(page, lines);
+    await expect(lineOne(page)).toHaveText(first);
+    await loseWriter(page);
+    await typeQuery(page, '| count by n');
+    await stopped(page);
+    await afterStopPage(page);
+    await expect(lineOne(page)).toHaveText(first);
+    await expect(heading(page)).toHaveText(`${lines.toLocaleString('en')} lines`);
+    await expect(output(page)).not.toHaveAttribute('data-unavailable');
+    // oxlint-enable eslint/no-await-in-loop
+  }
+});
+
+test('native: a partial count goes when the file changes on disk before the next query’s first slice', async ({
+  page,
+  browserName,
+}, info) => {
+  test.skip(browserName === 'firefox', 'Firefox reads on in a file that changed');
+  test.setTimeout(120_000);
+  const path = info.outputPath('growing.ndjson');
+  await openDisk(page, path, () => open(page, './native/'));
+  await counting(page);
+  const counted = await output(page).getAttribute('data-plan');
+  await typeQuery(page, '| count by n');
+  await appendFile(path, line(LINES + 1));
+  await stopped(page);
+  await showsNoCount(page);
+  // The new query made nothing: the output is still the count's.
+  expect(await output(page).getAttribute('data-plan')).toBe(counted);
+});
+
+test('isoloop: a partial count goes when the file changes on disk before the restarted engine reads it', async ({
+  page,
+  browserName,
+}, info) => {
+  test.skip(browserName === 'firefox', 'Firefox reads on in a file that changed');
+  test.setTimeout(120_000);
+  const path = info.outputPath('growing.ndjson');
+  await openDisk(page, path, () => page.goto('./'));
+  await workerReads(page, 'slow');
+  await typeQuery(page, '| count');
+  await partialCount(page);
+  await pressCrash(page, 'engine');
   await appendFile(path, line(LINES + 1));
   await stopped(page);
   await showsNoCount(page);
@@ -177,28 +294,10 @@ test('isoloop: a count a failed read stops partway shows no lines, and is made a
   await page.goto('./');
   await openMade(page, 'long', LINES);
   await outputDone(page, LINES);
-  // The page's workers, the engine's among them: a restarted engine gets a new one, which reads as usual.
-  const reads = (how: 'slow' | 'fail') =>
-    Promise.all(
-      page.workers().map((w) =>
-        w.evaluate(
-          ({ fail, ms }) => {
-            // oxlint-disable-next-line typescript/unbound-method -- called on the blob below
-            const read = Blob.prototype.arrayBuffer;
-            Blob.prototype.arrayBuffer = async function arrayBuffer(this: Blob) {
-              if (fail) throw new DOMException('the file changed', 'NotReadableError');
-              await new Promise((resolve) => setTimeout(resolve, ms));
-              return read.call(this);
-            };
-          },
-          { fail: how === 'fail', ms: READ_MS },
-        ),
-      ),
-    );
-  await reads('slow');
+  await workerReads(page, 'slow');
   await typeQuery(page, '| count');
   await partialCount(page);
-  await reads('fail');
+  await workerReads(page, 'fail');
   await stopped(page);
   await showsNoCount(page);
 

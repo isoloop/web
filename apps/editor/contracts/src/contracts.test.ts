@@ -81,7 +81,7 @@ describe('the editor topics', () => {
     // and 86), the plan's id and the output's line count (decision 88); the
     // rest is the contract's.
     expectTypeOf<
-      Omit<OutputOf<typeof parseProgress>, 'id' | 'size' | 'planId' | 'outputLines'>
+      Omit<OutputOf<typeof parseProgress>, 'id' | 'size' | 'planId' | 'aggregate' | 'outputLines'>
     >().toEqualTypeOf<ParseProgress>();
     expectTypeOf<OutputOf<typeof parseProgress>['planId']>().toEqualTypeOf<string | undefined>();
     expectTypeOf<OutputOf<typeof parseProgress>['outputLines']>().toEqualTypeOf<number>();
@@ -199,6 +199,9 @@ describe('the editor topics', () => {
     expect(valid(parseProgress.schema, { ...progress, id: undefined })).toBe(false);
     expect(valid(parseProgress.schema, { ...progress, planId: newPlanId() })).toBe(true);
     expect(valid(parseProgress.schema, { ...progress, planId: '' })).toBe(false);
+    // Only there for a plan with an aggregate.
+    expect(valid(parseProgress.schema, { ...progress, aggregate: true })).toBe(true);
+    expect(valid(parseProgress.schema, { ...progress, aggregate: false })).toBe(false);
     expect(valid(parseProgress.schema, { ...progress, outputLines: -1 })).toBe(false);
     const { outputBytes: _bytes, ...noOutputBytes } = progress;
     expect(valid(parseProgress.schema, noOutputBytes)).toBe(false);

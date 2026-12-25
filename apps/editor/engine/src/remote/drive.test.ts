@@ -18,7 +18,7 @@ import type { Engine, ParseStep } from '../contract/engine.ts';
 import type { QueryPlan } from '../contract/plan.ts';
 import { createMemoryOutput } from '../ts/output.ts';
 import { createTsEngine } from '../ts/ts-engine.ts';
-import { driveEngine, type DriverState } from './drive.ts';
+import { driveEngine, EMPTY_PROGRESS, type DriverState } from './drive.ts';
 import { serveEngine } from './serve.ts';
 
 // The block control's busy loop, counted instead of run: 3 s a call.
@@ -329,6 +329,60 @@ describe('the parse loop with no bus', () => {
       await driver.stop();
       error.mockRestore();
     });
+
+    it('names the plan before, with its aggregate, when the next plan’s first slice fails', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const engine = createTsEngine();
+      const { driver, states, blocked, done } = drive(engine);
+      driver.query(count, 'p1');
+      driver.open(file);
+      await done();
+      expect(states.every((s) => s.progress.aggregate === true)).toBe(true);
+      vi.spyOn(engine, 'parse').mockRejectedValueOnce(new Error('the writer is gone'));
+      driver.query({ filter: [] }, 'p2');
+      await vi.waitFor(() => expect(blocked).toHaveLength(1));
+      // The reader has p1's lines, and p2 made none: no code comes with the page.
+      expect(blocked[0]).toMatchObject({ planId: 'p1', aggregate: true, blocked: 'failed' });
+      expect(await driver.page(ask)).toEqual({
+        of: 'output',
+        from: 0,
+        lines: [],
+        cut: [],
+        total: 0,
+      });
+      // The next open runs p2, whose records say no aggregate.
+      driver.open({ ...file, id: 'f2' });
+      await vi.waitFor(() => expect(states.at(-1)?.progress.id).toBe('f2'));
+      await done();
+      expect(states.at(-1)?.progress).toMatchObject({ planId: 'p2', outputLines: LINES });
+      expect(states.at(-1)?.progress).not.toHaveProperty('aggregate');
+      await driver.stop();
+      error.mockRestore();
+    });
+
+    it.each<[string, QueryPlan, object]>([
+      ['a count', count, { planId: 'p1', aggregate: true }],
+      ['a plain plan', { filter: [] }, { planId: 'p1' }],
+    ])(
+      'names the plan when an engine given %s and a file together can’t read the file',
+      async (_what, plan, stamp) => {
+        const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const blocked: unknown[] = [];
+        const driver = driveEngine({
+          engine: createTsEngine(),
+          onState: () => {},
+          onBlocked: (progress) => blocked.push(progress),
+          readFile: () => Promise.reject(new DOMException('the file changed', 'NotReadableError')),
+        });
+        // As a page does with an engine it restarted: both at once.
+        driver.query(plan, 'p1');
+        driver.open(file);
+        await vi.waitFor(() => expect(blocked).toHaveLength(1));
+        expect(blocked[0]).toEqual({ ...EMPTY_PROGRESS, id: 'f1', ...stamp, blocked: 'failed' });
+        await driver.stop();
+        error.mockRestore();
+      },
+    );
 
     it('keeps the lines of a plain plan', async () => {
       const { driver, last } = await stopUnder({ filter: [] }, { stopAfter: someLines });

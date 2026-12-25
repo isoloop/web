@@ -5,7 +5,7 @@ import {
   followOutput,
   HALF_LINES,
   HALF_PX,
-  madeAgain,
+  isPartial,
   NO_OUTPUT,
   outputHeight,
   outputTopLine,
@@ -26,6 +26,7 @@ const record = (
     planId?: string | undefined;
     size?: number;
     blocked?: 'failed';
+    aggregate?: true;
   } = {},
 ): Progress => ({
   id: opts.id ?? 'f',
@@ -43,6 +44,7 @@ const record = (
   ms: 0,
   reparsedBytes: 0,
   ...(opts.blocked === undefined ? {} : { blocked: opts.blocked }),
+  ...(opts.aggregate === undefined ? {} : { aggregate: opts.aggregate }),
 });
 
 /** Feeds records in order. */
@@ -266,21 +268,71 @@ describe('the output viewer after a stop (isoloop/web#508)', () => {
     expect(other).toMatchObject({ drop: true, output: { stopped: false } });
   });
 
-  it('asks for the final count again when an engine counts again after a count that was whole', () => {
-    // Whole once; then the engine restarted, and stopped partway through the count.
-    let had = followOutput(feed([[SIZE, 1]]), record(1_000, 1)).output;
-    had = followOutput(had, record(1_000, 1, stop)).output;
-    expect(had.done).toBe(true);
-    // It restarts once more, and counts to the end.
-    const resumed = record(2_000, 1);
-    had = madeAgain(followOutput(had, resumed).output, resumed);
-    expect(had.done).toBe(false);
-    expect(followOutput(had, record(SIZE, 1))).toMatchObject({
+  const count = { aggregate: true as const };
+  /** A stop under the count, before its engine's first slice. */
+  const early = record(0, 0, { ...count, ...stop });
+
+  it('has a partial count to hide after a stop, whatever the stop’s record has made', () => {
+    const had = feed([[1_000, 1]], NO_OUTPUT, count);
+    // Nothing changes while the count runs.
+    expect(isPartial(had)).toBe(false);
+    // The engine that counted stopped, before the next plan's first slice or partway.
+    expect(isPartial(followOutput(had, record(1_000, 1, { ...count, ...stop })).output)).toBe(true);
+    // One that restarted stopped before its first slice.
+    const next = followOutput(had, early);
+    expect(next.drop).toBe(false);
+    expect(isPartial(next.output)).toBe(true);
+    // An editor that starts after the stop, its first record.
+    const fresh = followOutput(NO_OUTPUT, record(1_000, 1, { ...count, ...stop }));
+    expect(isPartial(fresh.output)).toBe(true);
+  });
+
+  it('hides no plain lines, no count that was whole, and no output with no lines', () => {
+    const plain = feed([[1_000, 10]]);
+    expect(isPartial(followOutput(plain, record(1_000, 10, stop)).output)).toBe(false);
+    expect(isPartial(followOutput(plain, record(0, 0, stop)).output)).toBe(false);
+    const whole = feed([[SIZE, 1]], NO_OUTPUT, count);
+    expect(isPartial(followOutput(whole, record(SIZE, 1, { ...count, ...stop })).output)).toBe(
+      false,
+    );
+    expect(isPartial(followOutput(whole, early).output)).toBe(false);
+    // No count to hide: "0 lines", as for any plan that stopped before its first slice.
+    expect(isPartial(followOutput(NO_OUTPUT, early).output)).toBe(false);
+  });
+
+  it('starts again for another file or plan after a partial count was hidden', () => {
+    const had = followOutput(feed([[1_000, 1]], NO_OUTPUT, count), early).output;
+    for (const opts of [{ id: 'g', ...count }, { planId: 'q' }]) {
+      const next = followOutput(had, record(0, 0, { ...opts, ...stop }));
+      expect(next).toMatchObject({ drop: true, turned: 'stopped', output: { count: 0 } });
+      expect(isPartial(next.output)).toBe(false);
+    }
+  });
+
+  it('asks for a hidden count’s lines again once an engine counts again, and at its end', () => {
+    const had = followOutput(feed([[1_000, 1]], NO_OUTPUT, count), early).output;
+    const next = followOutput(had, record(500, 1, count));
+    expect(next).toMatchObject({ turned: 'resumed', refresh: true, output: { done: false } });
+    expect(isPartial(next.output)).toBe(false);
+    expect(followOutput(next.output, record(700, 1, count)).refresh).toBe(false);
+    expect(followOutput(next.output, record(SIZE, 1, count))).toMatchObject({
       refresh: true,
       output: { done: true },
     });
-    // The first record after the restart may be the last.
-    expect(madeAgain(had, record(SIZE, 1)).done).toBe(true);
+  });
+
+  it('has a partial count again while an engine counts again after a count that was whole', () => {
+    const whole = feed([[SIZE, 1]], NO_OUTPUT, count);
+    const again = followOutput(whole, record(1_000, 1, count));
+    // The lines in view stay until the count is whole again, and are asked again then.
+    expect(again).toMatchObject({ refresh: false, drop: false, output: { done: false } });
+    expect(followOutput(again.output, record(SIZE, 1, count))).toMatchObject({
+      refresh: true,
+      output: { done: true },
+    });
+    expect(isPartial(followOutput(again.output, early).output)).toBe(true);
+    // A plain output's lines don't change, so it stays whole.
+    expect(followOutput(feed([[SIZE, 10]]), record(1_000, 5)).output.done).toBe(true);
   });
 });
 
@@ -548,7 +600,7 @@ describe('output pages', () => {
     expect(pages.unavailable).toBe('incomplete_aggregate');
     pages.show(0, 0, 0);
     // A restarted engine counts again, under the same file and plan.
-    expect(pages.resume()).toBe(true);
+    pages.resume();
     expect(pages.unavailable).toBeUndefined();
     expect(pages.line(0)).toBeUndefined();
     pages.show(0, 1, 1);
@@ -556,7 +608,7 @@ describe('output pages', () => {
     await settle();
     expect(pages.line(0)?.text).toBe('{"count":400000}');
     // Lines that were never dropped stay on the page.
-    expect(pages.resume()).toBe(false);
+    pages.resume();
     expect(pages.line(0)?.text).toBe('{"count":400000}');
     expect(pending).toHaveLength(0);
   });
@@ -566,7 +618,26 @@ describe('output pages', () => {
     pages.probe();
     pending.splice(0)[0]?.resolve({ ...reply([]), unavailable: 'over_memory_cap' });
     await settle();
-    expect(pages.resume()).toBe(false);
+    pages.resume();
     expect(pages.unavailable).toBe('over_memory_cap');
+  });
+
+  it('ignores a code that comes late, once the parse goes on', async () => {
+    const { pages, pending } = await counted();
+    // A page of the view and the stop's probe are on the way when the parse goes on.
+    pages.show(0, 2, 2);
+    pages.probe();
+    const [lines, probe] = pending.splice(0);
+    pages.resume();
+    lines?.resolve(incomplete);
+    probe?.resolve(incomplete);
+    await settle();
+    expect(pages.unavailable).toBeUndefined();
+    expect(pages.line(0)?.text).toBe('{"count":9344}');
+    // The line the view still needs is asked for again.
+    expect(pending.map((p) => p.ask)).toEqual([{ of: 'output', from: 1, count: 1 }]);
+    pending.splice(0)[0]?.resolve({ ...reply(['{"count":2}']), from: 1, total: 2 });
+    await settle();
+    expect(pages.line(1)?.text).toBe('{"count":2}');
   });
 });

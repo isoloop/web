@@ -51,8 +51,14 @@ export interface OutputLines {
    * own height.
    */
   marks?: readonly Mark[];
-  /** The output is made from the whole file. */
+  /**
+   * The output is made from the whole file. Stays once set, except for an
+   * aggregate that is counted again, as by an engine that restarted: its
+   * lines are partial again until that count is whole.
+   */
   done: boolean;
+  /** The plan has an aggregate, as its records say: its lines are partial until {@link done}. */
+  aggregate: boolean;
   /** The newest record says the parse stopped (`blocked`, decision 78). */
   stopped: boolean;
 }
@@ -62,8 +68,21 @@ export const NO_OUTPUT: OutputLines = {
   count: 0,
   last: { bytes: 0, lines: 0 },
   done: false,
+  aggregate: false,
   stopped: false,
 };
+
+/**
+ * The lines in the viewer are partial counts nothing will finish: the parse
+ * stopped, and the aggregate they're from hadn't read the whole file
+ * (isoloop/web#508). None are shown then. Worked out from the records, so it
+ * holds whatever the engine can still say of them: a stop before the next
+ * plan's first slice names the plan before, and a restarted engine that stops
+ * before its first slice has made no output. An output with no lines yet has
+ * no partial count to hide.
+ */
+export const isPartial = (output: OutputLines): boolean =>
+  output.stopped && output.aggregate && !output.done && output.count > 0;
 
 /** The anchor's byte and the span of input bytes the second half covers. */
 function span(output: OutputLines): { from: number; bytes: number } {
@@ -90,9 +109,10 @@ export interface Followed {
   drop: boolean;
   /**
    * Lines may have changed in place: the output was just made from the whole
-   * file (an aggregate's counts change until then), or it has fewer lines
-   * than before at a later byte (the engine dropped it over the memory cap,
-   * decision 79).
+   * file (an aggregate's counts change until then), it has fewer lines than
+   * before at a later byte (the engine dropped it over the memory cap,
+   * decision 79), or its partial counts were hidden ({@link isPartial}) and
+   * are being counted again.
    */
   refresh: boolean;
   /**
@@ -137,11 +157,13 @@ export function followOutput(output: OutputLines, progress: Progress | undefined
     if (before) marks = [...marks, markAt({ ...had, size }, pair.bytes, pair.lines, before)];
   }
   const count = Math.max(had.count, pair.lines);
-  // From the record itself: over the cap its line count drops to 0, so it isn't ahead.
-  const done = had.done || pair.bytes >= size;
-  const shrank = pair.bytes > had.last.bytes && pair.lines < had.last.lines;
-  const refresh = !fresh && ((done && !had.done) || shrank);
   const stopped = progress.blocked !== undefined;
+  const aggregate = had.aggregate || progress.aggregate === true;
+  // From the record itself: over the cap its line count drops to 0, so it isn't ahead.
+  // A stop's record made no output, so it never takes back a count that was whole.
+  const done = pair.bytes >= size || (had.done && (stopped || !aggregate));
+  const shrank = pair.bytes > had.last.bytes && pair.lines < had.last.lines;
+  const refresh = !fresh && ((done && !had.done) || shrank || (isPartial(had) && !stopped));
   if (
     !fresh &&
     last === had.last &&
@@ -149,6 +171,7 @@ export function followOutput(output: OutputLines, progress: Progress | undefined
     count === had.count &&
     size === had.size &&
     done === had.done &&
+    aggregate === had.aggregate &&
     stopped === had.stopped
   )
     return { ...same, refresh };
@@ -159,6 +182,7 @@ export function followOutput(output: OutputLines, progress: Progress | undefined
       last,
       count,
       done,
+      aggregate,
       stopped,
       ...(marks === undefined ? {} : { marks }),
     },
@@ -168,18 +192,6 @@ export function followOutput(output: OutputLines, progress: Progress | undefined
   };
 }
 
-/**
- * The output of an aggregate the parse stopped in the middle of, once an
- * engine that restarted makes it again: whole only if `progress`, the record
- * that says so, is. An earlier count of the same file and plan may have been
- * whole, and the lines are asked again only when the output turns whole
- * ({@link Followed.refresh}), so the partial count on the way would stay.
- */
-export const madeAgain = (output: OutputLines, progress: Progress | undefined): OutputLines => ({
-  ...output,
-  done: progress !== undefined && progress.outputBytes >= (output.size ?? 0),
-});
-
 /** What the viewer does with its pages after a record. */
 export type PagesAfter = 'reset' | 'refresh' | 'keep';
 
@@ -188,9 +200,9 @@ export type PagesAfter = 'reset' | 'refresh' | 'keep';
  * another output, ask the view again where lines changed in place, or keep
  * them. And whether to ask one page anyway: an output with no lines that is
  * new or whole may have been dropped over the memory cap, as for an editor
- * that restarts after it was, and a page's reply says so. So does the reply
- * after a stop, when the output is an aggregate's that hadn't read the whole
- * file: its lines in the viewer are partial counts (isoloop/web#508). The
+ * that restarts after it was, and a page's reply says so. A stop asks too: its
+ * record can still name the plan before, when the engine was already partway
+ * through an aggregate, and only a reply says that (isoloop/web#508). The
  * lines aren't dropped to ask, since a plain query's stay.
  */
 export function pagesAfter(next: Followed): { pages: PagesAfter; probe: boolean } {

@@ -92,10 +92,10 @@ export interface Pages {
    * The parse goes on after a stop, as when its engine restarted: an
    * aggregate that was incomplete is being made again, so its lines are asked
    * for again. Any other output's pages, and one over the memory cap, stay
-   * as they are.
-   * @returns Whether it was an incomplete aggregate's.
+   * as they are. Replies on the way are ignored: one from before the restart
+   * could still say the aggregate is incomplete.
    */
-  resume(): boolean;
+  resume(): void;
   /** Stops asking; replies on the way are ignored. */
   stop(): void;
   readonly reads: Readonly<PageReads>;
@@ -127,7 +127,7 @@ export function createPages(options: PagesOptions): Pages {
   const asking = new Set<number>();
   const reads: PageReads = { replies: 0, failed: 0, maxBytes: 0, maxCount: 0 };
   let view = { first: 0, end: 0, total: 0 };
-  /** Bumped by `reset`, so replies to an earlier generation are dropped. */
+  /** Bumped by `reset`, `refresh` and `resume`, so replies to an earlier generation are dropped. */
   let generation = 0;
   let stopped = false;
   /** When the soonest wake-up already set fires (`now()` time), or Infinity for none. */
@@ -324,10 +324,14 @@ export function createPages(options: PagesOptions): Pages {
     },
     resume() {
       probing = undefined;
-      if (unavailable !== 'incomplete_aggregate') return false;
-      unavailable = undefined;
-      refresh();
-      return true;
+      if (unavailable === 'incomplete_aggregate') {
+        unavailable = undefined;
+        refresh();
+        return;
+      }
+      generation += 1;
+      asking.clear();
+      pump();
     },
     refresh,
     stop() {

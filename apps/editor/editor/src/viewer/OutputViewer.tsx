@@ -10,7 +10,7 @@ import type { Progress } from 'editor-contracts';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   followOutput,
-  madeAgain,
+  isPartial,
   NO_OUTPUT,
   outputHeight,
   outputTopLine,
@@ -51,19 +51,26 @@ export function OutputViewer({ progress, request }: OutputViewerProps) {
     // output over the memory cap is dropped: the lines in view are asked
     // again then, so the counts are the final ones, or the page says why
     // there are none (pagesAfter). A stop asks one page for the same reason.
+    // A record of a running parse also ends an aggregate's code when the stop
+    // itself wasn't seen: only the newest record comes.
     const after = pagesAfter(next);
     if (after.pages === 'reset') pages.reset();
     if (after.pages === 'refresh') pages.refresh();
-    const again = next.turned === 'resumed' && pages.resume();
+    if (
+      next.turned === 'resumed' ||
+      (!next.output.stopped && pages.unavailable === 'incomplete_aggregate')
+    )
+      pages.resume();
     if (after.probe) pages.probe();
-    const now = again ? madeAgain(next.output, progress) : next.output;
-    if (now !== seen.current) {
-      seen.current = now;
-      setOutput(now);
+    if (next.output !== seen.current) {
+      seen.current = next.output;
+      setOutput(next.output);
     }
   }, [progress, pages]);
   const listKey = keyOf(output);
-  const unavailable = pages.unavailable;
+  // A reply's code, or what the records say by themselves: a partial count
+  // goes even when the engine has no code for it.
+  const unavailable = pages.unavailable ?? (isPartial(output) ? 'incomplete_aggregate' : undefined);
   return (
     <ViewerList
       of="output"

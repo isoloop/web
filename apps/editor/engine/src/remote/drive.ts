@@ -6,7 +6,8 @@
 //
 // - progress names the open file's `id` and `size` (decisions 85 and 86) and
 //   carries `outputLines`, `outputBytes` and the plan's `planId` (decision
-//   88);
+//   88), with `aggregate` when that plan has one, so a reader knows which
+//   lines a stop leaves partial;
 // - each error names the open file's `id` (decision 89), and only the errors
 //   of a file's first ERRORS_PER_FILE lines with errors go out (decision 91);
 // - the parse runs in slices of at most 10 ms, one engine call at a time, so
@@ -174,14 +175,17 @@ export interface Driver {
 /** What the crash control throws in the engine. */
 export const CRASH_MESSAGE = 'the crash control threw in the engine';
 
-/** A step with what the driver adds to its progress: the output's line count and the plan's id. */
-type Stamped = ParseStep & { outputLines: number; planId: string | undefined };
+/** What a progress record says of the plan its output is made under: its id, and whether it has an aggregate. */
+type PlanStamp = Pick<Progress, 'planId' | 'aggregate'>;
+
+/** A step with what the driver adds to its progress: the output's line count and the plan's stamp. */
+type Stamped = ParseStep & { outputLines: number; plan: PlanStamp };
 
 /** A step's progress, before the file's id and size. */
-const progressOf = ({ progress, outputLines, planId }: Stamped): Progress => ({
+const progressOf = ({ progress, outputLines, plan }: Stamped): Progress => ({
   ...progress,
   outputLines,
-  ...(planId === undefined ? {} : { planId }),
+  ...plan,
 });
 
 /** Starts driving `options.engine`. Nothing parses until a file is opened. */
@@ -278,6 +282,9 @@ export function driveEngine(options: DriverOptions): Driver {
    * never one that arrived since.
    */
   let planId: string | undefined;
+  /** The stamp of the plan the engine runs; empty before one is applied. */
+  const planStamp = (): PlanStamp =>
+    planId === undefined ? {} : { planId, ...(aggregates ? { aggregate: true } : {}) };
   const withId = (progress: Progress): Progress =>
     openId === undefined
       ? progress
@@ -369,7 +376,7 @@ export function driveEngine(options: DriverOptions): Driver {
             const { total } = await engine.page({ of: 'output', from: PAST_END, count: 1 });
             made = true;
             whole = parsed.done;
-            return { ...parsed, outputLines: total, planId };
+            return { ...parsed, outputLines: total, plan: planStamp() };
           }),
         );
         // A crash queued behind this slice may have run already: its code is
@@ -448,11 +455,9 @@ export function driveEngine(options: DriverOptions): Driver {
       held = [];
       openId = file.id;
       openSize = undefined;
-      shown = withId({
-        ...(from ? { ...EMPTY_PROGRESS, bytes: from.offset, lines: from.line } : EMPTY_PROGRESS),
-        // The plan applied so far, so a blocked record names the plan the output is under.
-        ...(planId === undefined ? {} : { planId }),
-      });
+      shown = withId(
+        from ? { ...EMPTY_PROGRESS, bytes: from.offset, lines: from.line } : EMPTY_PROGRESS,
+      );
       at = from;
       void run(async () => {
         if (mine !== generation) return;
@@ -467,11 +472,13 @@ export function driveEngine(options: DriverOptions): Driver {
         if (plan)
           try {
             apply(plan.plan, plan.id);
-            // Its id only now that it's applied, on the records from here on.
-            shown = { ...shown, planId: plan.id };
           } catch (e) {
             console.error('The engine refused a plan:', e);
           }
+        // The plan the file opens under, so a stop before the first slice
+        // names it. Read here, in the queue: a restarted engine gets its plan
+        // and its file together, and the plan is applied only now.
+        shown = { ...shown, ...planStamp() };
         const blob = await readFile(file);
         // Another open or a stop may have come while the file was read.
         if (mine !== generation || stopped) return;
