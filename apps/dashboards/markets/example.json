@@ -259,46 +259,43 @@
           {
             "a": "Subscriptions",
             "b": "Watchers",
-            "label": "Placement own"
-          },
-          {
-            "a": "Subscriptions",
-            "b": "Watchers",
-            "label": "Placement one"
-          },
-          {
-            "a": "Subscriptions",
-            "b": "Watchers",
-            "label": "Placement teams (the two-team build)"
+            "label": "Messages a second between the page and its workers"
           }
         ],
         "groups": [
           {
-            "heading": "Messages a second between the page and its workers",
+            "heading": "Placement own",
+            "rows": [
+              { "label": "Chromium", "cells": [["1,974", "1,968", ["−5 (−11 to +13)", "same"]]] },
+              { "label": "Firefox", "cells": [["1,984", "1,988", ["+9 (−15 to +28)", "same"]]] },
+              { "label": "WebKit", "cells": [["1,916", "1,910", ["−11 (−18 to +6)", "same"]]] }
+            ]
+          },
+          {
+            "heading": "Placement one",
+            "rows": [
+              { "label": "Chromium", "cells": [["1,260", "1,239", ["−22 (−71 to +15)", "same"]]] },
+              {
+                "label": "Firefox",
+                "cells": [["1,158", "1,125", ["−33, −2.9% (−47 to −26)", "better"]]]
+              },
+              { "label": "WebKit", "cells": [["563", "538", ["−40 (−93 to +24)", "same"]]] }
+            ]
+          },
+          {
+            "heading": "Placement teams (the two-team build)",
             "rows": [
               {
                 "label": "Chromium",
-                "cells": [
-                  ["1,974", "1,968", ["−5 (−11 to +13)", "same"]],
-                  ["1,260", "1,239", ["−22 (−71 to +15)", "same"]],
-                  ["1,615", "1,553", ["−62, −3.8% (−67 to −51)", "better"]]
-                ]
+                "cells": [["1,615", "1,553", ["−62, −3.8% (−67 to −51)", "better"]]]
               },
               {
                 "label": "Firefox",
-                "cells": [
-                  ["1,984", "1,988", ["+9 (−15 to +28)", "same"]],
-                  ["1,158", "1,125", ["−33, −2.9% (−47 to −26)", "better"]],
-                  ["1,689", "1,561", ["−144, −8.5% (−150 to −108)", "better"]]
-                ]
+                "cells": [["1,689", "1,561", ["−144, −8.5% (−150 to −108)", "better"]]]
               },
               {
                 "label": "WebKit",
-                "cells": [
-                  ["1,916", "1,910", ["−11 (−18 to +6)", "same"]],
-                  ["563", "538", ["−40 (−93 to +24)", "same"]],
-                  ["1,527", "1,315", ["−210, −13.7% (−233 to −201)", "better"]]
-                ]
+                "cells": [["1,527", "1,315", ["−210, −13.7% (−233 to −201)", "better"]]]
               }
             ]
           }

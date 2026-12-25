@@ -315,7 +315,7 @@ describe('the pages', () => {
     const html = renderDocument(named('features'), data, { csp: CSP });
     expect(html).toContain('ui-delta-wide');
     expect(html).toContain('ui-delta-narrow');
-    expect(html.match(/<table class="ui-table ui-delta-table">/g)).toHaveLength(3);
+    expect(html.match(/<table class="ui-table ui-delta-table"/g)).toHaveLength(3);
     const deltas = [...html.matchAll(/<td class="ui-delta"( data-verdict="(\w+)")?>(.*?)<\/td>/g)];
     expect(deltas.length).toBeGreaterThan(0);
     for (const [, , verdict, body] of deltas) {
@@ -338,7 +338,7 @@ describe('the pages', () => {
     expect(html).toContain('Block a widget.');
     expect(html).toContain('Main thread freed.');
     expect(html).toContain('Not measured.');
-    expect(html.match(/<table class="ui-table ui-delta-table">/g)).toHaveLength(3);
+    expect(html.match(/<table class="ui-table ui-delta-table"/g)).toHaveLength(3);
   });
 
   it('refuse an example that shows a feature that doesn’t exist', () => {

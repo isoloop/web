@@ -167,6 +167,24 @@ test('the header fits six links at 360px, with no sideways scroll', async ({ pag
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
 
+// The narrow form's tightest widths: a phone's, and just above 760px, where the
+// cells don't wrap. The watchers table has the longest Δ cells.
+for (const width of [390, 761]) {
+  test(`the markets tables fit their panels at ${String(width)}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/examples/#markets');
+    const regions = page.locator('#markets .ui-delta-narrow .ui-table-wrap');
+    await expect(regions.first()).toBeVisible();
+    const over = await regions.evaluateAll((wraps) =>
+      wraps.map((wrap) => {
+        const table = wrap.querySelector('table');
+        return Math.max(wrap.scrollWidth, table?.scrollWidth ?? 0) - wrap.clientWidth;
+      }),
+    );
+    expect(Math.max(...over)).toBeLessThanOrEqual(0);
+  });
+}
+
 // /benchmarks/: the charts are static SVG, the tables fold open, and the
 // figures carry what they were measured on (ADR 0002, amended 2026-11-24).
 test('/benchmarks/ shows its charts, then the tables when unfolded', async ({ page }) => {

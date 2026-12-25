@@ -39,9 +39,10 @@ function PairTable({
   pair: DeltaTableProps['pairs'][number];
   index: number;
 }): VNode {
+  const shortNames = groups.every((g) => g.rows.every((r) => !r.label.includes(' ')));
   return (
     <div class="ui-table-wrap" tabindex={0} role="region" aria-label={pair.label}>
-      <table class="ui-table ui-delta-table">
+      <table class="ui-table ui-delta-table" data-short-names={shortNames ? '' : undefined}>
         <caption>{pair.label}</caption>
         <colgroup />
         <colgroup span={3} />
