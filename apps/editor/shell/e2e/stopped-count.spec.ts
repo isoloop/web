@@ -104,58 +104,19 @@ for (const [build, path] of [
     await expect(heading(page)).toHaveText('1 lines');
   });
 
-test('native: a count stopped before the page hears of it leaves none of the last query’s lines', async ({
-  page,
-}) => {
-  test.setTimeout(120_000);
-  await open(page, './native/');
-  await slowReads(page, true);
-  await openMade(page, 'long', LINES);
-  await expect(lineOne(page)).toHaveText(/^\{"n":1,/);
-  // The next read waits until the query is sent, so its plan takes over right
-  // after a record of the plan before. The count's first read presses Crash:
-  // the parse stops within the 100 ms before the count's first record is due.
-  const crash = page.getByRole('group', { name: 'Engine' }).locator('button[name="crash"]');
-  const release = await crash.evaluateHandle((button) => {
-    const read = Blob.prototype.arrayBuffer;
-    let letGo = (): void => {};
-    const held = new Promise<void>((resolve) => {
-      letGo = resolve;
-    });
-    let reads = 0;
-    Blob.prototype.arrayBuffer = async function arrayBuffer(this: Blob) {
-      reads += 1;
-      if (reads === 1) await held;
-      if (reads === 2 && button instanceof HTMLElement) button.click();
-      return read.call(this);
-    };
-    delete document.documentElement.dataset['slowReads'];
-    return letGo;
-  });
-  const plan = await typeQuery(page, '| count');
-  await expect(heading(page)).toHaveText(/^[1-9][\d,]* lines$/);
-  await release.evaluate((letGo) => letGo());
-  await stopped(page);
-  // The record of the stop names the plan before.
-  await expect(output(page)).not.toHaveAttribute('data-plan', plan);
-  await expect(heading(page)).toHaveText('Lines not shown');
-  await expect(output(page)).toHaveAttribute('data-unavailable', 'incomplete_aggregate');
-  await expect(output(page).locator('.viewer-row')).toHaveCount(0);
-});
-
 test('native: output over the memory cap draws no rows while the file is still being parsed', async ({
   page,
 }) => {
   test.setTimeout(180_000);
   await open(page, './native/');
   await typeQuery(page, '| count by msg');
-  // The reads slow down once the output is over the cap, about three quarters
-  // of the way through, so the parse is still going on for the checks.
-  const over = output(page).evaluate(
+  // The reads slow down at 200,000 lines, well before the cap, so the parse is
+  // still going on when the page says the output is over it, and for the checks.
+  const slowed = output(page).evaluate(
     (el) =>
       new Promise<void>((resolve) => {
         const seen = new MutationObserver(() => {
-          if (el.getAttribute('data-unavailable') !== 'over_memory_cap') return;
+          if (Number(el.getAttribute('data-total')) < 200_000) return;
           seen.disconnect();
           document.documentElement.dataset['slowReads'] = '';
           resolve();
@@ -164,7 +125,10 @@ test('native: output over the memory cap draws no rows while the file is still b
       }),
   );
   await openMade(page, 'long', 350_000);
-  await over;
+  await slowed;
+  await expect(output(page)).toHaveAttribute('data-unavailable', 'over_memory_cap', {
+    timeout: 60_000,
+  });
   await expect(heading(page)).toHaveText('Lines not shown');
   expect(await output(page).locator('.viewer-row').count()).toBe(0);
   await expect(output(page)).not.toHaveAttribute('data-done');

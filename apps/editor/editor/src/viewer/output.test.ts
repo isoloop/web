@@ -498,6 +498,26 @@ describe('output pages', () => {
     expect(pending).toHaveLength(0);
   });
 
+  it('has none of the last plan’s lines left when the record of a stop still names that plan', async () => {
+    // The last plan's output, whole and loaded; the count that came after it sent no record.
+    const had = feed([[SIZE, 2]]);
+    const { pages, pending } = harness();
+    pages.show(0, 2, had.count);
+    pending.splice(0)[0]?.resolve(reply(['{"n":1}', '{"n":2}']));
+    await settle();
+    const next = followOutput(had, record(SIZE, 2, { blocked: 'failed' }));
+    expect(next.output.planId).toBe(had.planId);
+    expect(pagesAfter(next)).toEqual({ pages: 'keep', probe: true });
+    pages.probe();
+    expect(pages.line(0)?.text).toBe('{"n":1}');
+    pending.splice(0)[0]?.resolve(incomplete);
+    await settle();
+    // The viewer draws no line and no height while there is a code, whatever plan it's under.
+    expect(pages.unavailable).toBe('incomplete_aggregate');
+    pages.show(0, 2, had.count);
+    expect(pending).toHaveLength(0);
+  });
+
   it('sends a probe once a slot is free, and again after a failure', async () => {
     const { pages, pending, tick } = harness();
     pages.show(0, 400, 400);
