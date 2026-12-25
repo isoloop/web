@@ -49,7 +49,7 @@ test('a page counts the mf: messages of its own workers, not of another tab’s'
 }) => {
   await open(page);
   await expect(count(page)).toHaveAttribute('data-mf-messages', '0');
-  await expect(count(page)).toHaveText('No mf: messages');
+  await expect(count(page)).toHaveText('No mf: warnings');
 
   const built = { version: '0.0.1' };
   await rebuildEditor(context, built);
@@ -67,5 +67,6 @@ test('a page counts the mf: messages of its own workers, not of another tab’s'
   await expect.poll(() => naming(page, '0.0.2')).toBe(SHARED);
   expect(await naming(page, '0.0.1')).toBe(0);
   await expect(count(page)).toHaveAttribute('data-mf-messages', String(SHARED));
+  await expect(count(page)).toHaveText(`${SHARED} mf: warnings`);
   expect(await naming(other, '0.0.2')).toBe(0);
 });

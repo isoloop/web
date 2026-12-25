@@ -197,7 +197,7 @@ export function Shell({
           <span data-degraded={degraded}>Topics kept in memory only: {DEGRADED[degraded]}</span>
         )}
         <span data-mf-messages={mfMessages.length} title={mfMessages.join('\n')}>
-          {mfMessages.length === 0 ? 'No mf: messages' : `${mfMessages.length} mf: messages`}
+          {mfMessages.length === 0 ? 'No mf: warnings' : `${mfMessages.length} mf: warnings`}
         </span>
         {PARTS.map(
           (part) =>
