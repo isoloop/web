@@ -45,6 +45,7 @@ import { fileURLToPath } from 'node:url';
 import { cpus, readArgs, rotated, type Args } from './args.ts';
 import { figuresOf, rejections } from './figures.ts';
 import { logFile, requireDisk, SEED, warm } from './files.ts';
+import { stoppedLabel } from 'compare/stopped';
 import { sized, topicCode, type Script } from './loaded.ts';
 import { COMPARE_DIST } from '../scripts/builds.ts';
 import { PORTS } from '../src/remotes.ts';
@@ -61,11 +62,12 @@ import {
   type Pass,
   type PassOptions,
 } from './passes.ts';
+import { policyOf, policyProblem, READERS, type Policies } from './policies.ts';
 import { summarize, type Rejected, type Result } from './summary.ts';
 
 const DIR = fileURLToPath(new URL('..', import.meta.url));
 
-type Recorded = Result & { rejected?: string[]; order: number; raw: Measured };
+type Recorded = Result & { rejected?: string[]; attempt: number; order: number; raw: Measured };
 
 const writeJson = (path: string, value: unknown): void => {
   mkdirSync(dirname(path), { recursive: true });
@@ -117,22 +119,13 @@ const serveCompare = () =>
     String(PORTS.devShell),
   ]);
 
-/** The policy each build's page is served with, and its scripts, which a worker's comes from. */
-async function policies(): Promise<Record<string, string | null>> {
-  const out: Record<string, string | null> = {};
-  for (const path of ['', 'native/', 'native-workers/']) {
-    // oxlint-disable-next-line no-await-in-loop -- three requests
-    const page = await fetch(SHELL + path);
-    out[`/${path}`] = page.headers.get('content-security-policy');
-    // oxlint-disable-next-line no-await-in-loop -- three requests
-    const src = /<script[^>]+src="([^"]+)"/.exec(await page.text())?.[1];
-    if (!src) continue;
-    // oxlint-disable-next-line no-await-in-loop -- three requests
-    const script = await fetch(new URL(src, SHELL + path));
-    out[`/${path} scripts`] = script.headers.get('content-security-policy');
-  }
-  return out;
-}
+/** The policy each page of the run is served with, the comparison's own build's too when it's used. */
+const policies = async (readers: boolean): Promise<Policies> => ({
+  '/': await policyOf(SHELL),
+  '/native/': await policyOf(`${SHELL}native/`),
+  '/native-workers/': await policyOf(`${SHELL}native-workers/`),
+  ...(readers ? { [READERS]: await policyOf(COMPARE_SHELL) } : {}),
+});
 
 const git = (...args: string[]): string =>
   execFileSync('git', args, { cwd: DIR, encoding: 'utf8' }).trim();
@@ -156,7 +149,7 @@ const pathOf = (r: Pick<Result, 'pass' | 'engine' | 'build' | 'mib' | 'round'>):
 
 const say = (r: Recorded): void => {
   const { parseMs } = r.figures;
-  const what = r.stopped
+  const what = r.stopped // the build's own stop, kept
     ? `stopped: ${r.error ?? ''}`
     : r.rejected
       ? `left out: ${r.rejected.join('; ')}`
@@ -182,6 +175,7 @@ async function runSet(
         ...rest,
         build,
         order: order + 1,
+        attempt: attempt + 1,
         stopped: raw.stopped,
         ...(raw.stage === undefined ? {} : { stage: raw.stage }),
         ...(raw.error === undefined ? {} : { error: raw.error }),
@@ -216,10 +210,16 @@ function readResults(dir: string): Recorded[] {
 
 function writeSummary(out: string): void {
   const passes = Object.keys(BUILDS_OF).flatMap((p) => readResults(join(out, p)));
-  const rejected: Rejected[] = readResults(join(out, 'rejected')).flatMap((r) =>
-    r.rejected ? [{ ...r, why: r.rejected }] : [],
-  );
-  writeFileSync(join(out, 'summary.md'), summarize(passes, rejected));
+  const rejected: Rejected[] = readResults(join(out, 'rejected')).flatMap((r) => {
+    if (r.rejected) return [{ ...r, why: r.rejected }];
+    // A stop is never dropped without a word, even when its round goes for another build's sake.
+    return r.stopped ? [{ ...r, why: [`${stoppedLabel(r)}, left out with its round`] }] : [];
+  });
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a file this runner wrote
+  const run = JSON.parse(readFileSync(join(out, 'run.json'), 'utf8')) as {
+    args: { rounds: number };
+  };
+  writeFileSync(join(out, 'summary.md'), summarize(passes, rejected, run.args.rounds));
 }
 
 /** What each build's page loaded in one undisturbed run, and the code behind the topics, which the native pages load and never use. */
@@ -269,6 +269,9 @@ async function main(): Promise<void> {
       memoryMs: args.memoryMs,
       timeoutMs: args.timeoutMs,
     };
+    const served = await policies(readers);
+    const wrong = policyProblem(served);
+    if (wrong) throw new Error(wrong);
     const { profiles: _where, ...recorded } = args;
     writeJson(join(out, 'run.json'), {
       date: new Date().toISOString(),
@@ -282,7 +285,7 @@ async function main(): Promise<void> {
       seed: SEED,
       typed: TYPED,
       viewport: VIEWPORT,
-      policies: await policies(),
+      policies: served,
     });
     const sizes = [...new Set(args.passes.flatMap((p) => args.sizes[p]))];
     const files = new Map<number, string>();

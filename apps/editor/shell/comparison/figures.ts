@@ -13,6 +13,9 @@ export const MIN_P95_SAMPLES = 60;
 
 export type Figures = Record<string, number>;
 
+/** Starts the reason a round is left out when the feed and the counting script disagree. */
+export const DISAGREE = 'the feed counts';
+
 /** What the `readers` pass's figures by message type start with. */
 export const MESSAGE = 'message:';
 
@@ -139,7 +142,8 @@ const lasted = (s: Snapshot, label: string): number | undefined => {
 /** The pass's figures from one page; a figure the page couldn't give is left out. */
 export function figuresOf(pass: Pass, m: Measured): Figures {
   const s = m.snapshot;
-  if (!s) return {};
+  // A page that stopped has no figures: its half would go in the finished ones' median.
+  if (!s || m.stopped || m.failed) return {};
   const all: Record<string, number | undefined> = { parseMs: since(s, s.parsed) };
   if (pass === 'undisturbed')
     Object.assign(all, {
@@ -192,12 +196,14 @@ export function crashProblem(s: Snapshot, crashAt: number): string | undefined {
 const OWN_WORKERS: Readonly<Partial<Record<Pass, number>>> = { crash: 1, files: 1 };
 
 /**
- * Why a page's run doesn't count, if it doesn't: something the pass didn't do
- * happened to it. A page that stopped isn't rejected: that is a result.
+ * Why a page's run doesn't count, if it doesn't: the browser or the runner
+ * failed, or something the pass didn't do happened to it. A page that stopped
+ * isn't rejected: that is a result (`settle`, passes.ts).
  */
 export function rejections(pass: Pass, m: Measured): string[] {
   const s = m.snapshot;
-  if (m.stopped || !s) return [];
+  if (m.stopped) return [];
+  if (m.failed || !s) return [`not measured, at ${m.stage ?? '?'}: ${m.error ?? 'no readings'}`];
   const why = [...s.problems, ...m.errors];
   const restarts = pass === 'crash' && s.crash ? 1 : 0;
   if (pass === 'crash') {
@@ -225,7 +231,7 @@ export function rejections(pass: Pass, m: Measured): string[] {
     const { received } = reading(m, s);
     const seen = m.messages?.stats.values;
     if (received !== seen)
-      why.push(`the feed counts ${received} values and the counting script ${seen}`);
+      why.push(`${DISAGREE} ${received} values and the counting script ${seen}`);
   }
   if (pass === 'files') {
     const keep = s.actions.find((a) => a.label === 'keep');

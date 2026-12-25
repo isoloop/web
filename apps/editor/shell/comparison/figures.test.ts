@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { crashProblem, figuresOf, median, quantile, rejections } from './figures.ts';
-import type { Measured } from './passes.ts';
+import { Overran, settle, type Measured } from './passes.ts';
 import type { Snapshot } from './probe.ts';
 
 const snapshot = (over: Partial<Snapshot> = {}): Snapshot => ({
@@ -155,8 +155,62 @@ describe('rejections', () => {
       'not generated: no answer',
     ]);
   });
-  it('keeps a page that stopped: that is a result', () => {
-    expect(rejections('typing', { stopped: true, errors: ['the page crashed'] })).toEqual([]);
+});
+
+/** What becomes of a page at `stage`, and why its round would run again. */
+const after = (m: Partial<Measured>, crashed: boolean, thrown?: unknown) => {
+  const out: Measured = { stopped: false, stage: 'parse', errors: [], ...m };
+  settle(out, crashed, thrown);
+  return { out, why: rejections('undisturbed', out), figures: figuresOf('undisturbed', out) };
+};
+
+describe('a run that ended early', () => {
+  it('is a result when the page says it stopped, and gives no figures', () => {
+    const stopped = snapshot({
+      stop: 'The engine stopped: too many crashes',
+      firstProgress: 1_020,
+    });
+    for (const thrown of [undefined, new Error('no totals in 10 s')]) {
+      const { out, why, figures } = after({ snapshot: stopped }, false, thrown);
+      expect(out).toMatchObject({ stopped: true, error: stopped.stop, stage: 'parse' });
+      expect(why).toEqual([]);
+      expect(figures).toEqual({});
+    }
+  });
+  it('is a result when the page crashed', () => {
+    const { out, why } = after({}, true, new Error('Target crashed'));
+    expect(out).toMatchObject({ stopped: true, error: 'the page crashed' });
+    expect(why).toEqual([]);
+  });
+  it('is a result when the parse ran over the time every build gets', () => {
+    const late = new Overran('no end to the parse in 300 s');
+    // With the page still answering, and without.
+    for (const m of [{ snapshot: snapshot() }, {}]) {
+      const { out, why } = after(m, false, late);
+      expect(out).toMatchObject({ stopped: true, error: 'no end to the parse in 300 s' });
+      expect(why).toEqual([]);
+    }
+  });
+  it('runs again when the browser didn’t launch', () => {
+    const { out, why } = after({ stage: 'launch' }, false, new Error('spawn failed'));
+    expect(out).toMatchObject({ stopped: false, failed: true });
+    expect(why).toEqual(['not measured, at launch: spawn failed']);
+  });
+  it('runs again on any other error, and when the page never had the file', () => {
+    expect(after({ snapshot: snapshot() }, false, new Error('no answer')).why).toEqual([
+      'not measured, at parse: no answer',
+    ]);
+    const unopened = snapshot();
+    delete unopened.opened;
+    expect(after({ snapshot: unopened }, false, new Overran('no end')).why).toEqual([
+      'not measured, at parse: no end',
+    ]);
+  });
+  it('leaves a page that finished as it is', () => {
+    const { out, why } = after({ snapshot: snapshot() }, false);
+    expect(out).toMatchObject({ stopped: false });
+    expect(out.stage).toBeUndefined();
+    expect(why).toEqual([]);
   });
 });
 

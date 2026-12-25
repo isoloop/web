@@ -3,7 +3,14 @@
 // difference from each native build in the same round (the median of the
 // rounds' differences, with the lowest and the highest).
 import { cellOr, stoppedLabel } from 'compare/stopped';
-import { MESSAGE, MIN_P95_SAMPLES, MIN_SAMPLES, median, type Figures } from './figures.ts';
+import {
+  DISAGREE,
+  MESSAGE,
+  MIN_P95_SAMPLES,
+  MIN_SAMPLES,
+  median,
+  type Figures,
+} from './figures.ts';
 import { BUILDS_OF, PASSES, type Build, type EngineName, type Pass } from './passes.ts';
 
 export interface Result {
@@ -24,6 +31,8 @@ export interface Rejected {
   build: Build;
   mib: number;
   round: number;
+  /** Which try at the round this was, from 1. */
+  attempt: number;
   why: string[];
 }
 
@@ -114,11 +123,19 @@ const show = (v: number | undefined, digits = 0): string =>
   v === undefined ? '–' : v.toFixed(digits);
 const signed = (v: number, digits: number): string => (v > 0 ? '+' : '') + v.toFixed(digits);
 
+/** A run's figure. A message type nobody posted is 0, not a figure the page couldn't give. */
+const figureOf = (r: Result, key: string): number | undefined =>
+  r.figures[key] ?? (key.startsWith(MESSAGE) && !r.stopped ? 0 : undefined);
+
+/** How many rounds a cell holds, when that's fewer than the run asked for. */
+const held = (n: number, asked: number): string => (n < asked ? `, ${n} of ${asked}` : '');
+
 /** `b` minus `a` in each round that has both. */
 export function differences(a: readonly Result[], b: readonly Result[], key: string): number[] {
   return b.flatMap((r) => {
-    const x = a.find((o) => o.round === r.round)?.figures[key];
-    const y = r.figures[key];
+    const other = a.find((o) => o.round === r.round);
+    const x = other && figureOf(other, key);
+    const y = figureOf(r, key);
     return x === undefined || y === undefined ? [] : [y - x];
   });
 }
@@ -130,44 +147,77 @@ const messageRows = (runs: readonly Result[]): Row[] =>
     .toSorted()
     .map((k): Row => [k, `… of type \`${k.slice(MESSAGE.length)}\``]);
 
-function cell(runs: readonly Result[], [key, , digits]: Row): string {
-  const value = median(runs.flatMap((r) => r.figures[key] ?? []));
-  if (value !== undefined) return show(value, digits);
+function cell(runs: readonly Result[], [key, , digits]: Row, asked: number): string {
+  const values = runs.flatMap((r) => figureOf(r, key) ?? []);
+  const value = median(values);
+  if (value !== undefined) return show(value, digits) + held(values.length, asked);
   const count = NEEDS.find(([prefix]) => key.startsWith(prefix))?.[1];
   const samples = count && runs.flatMap((r) => r.figures[count] ?? []);
   if (samples && samples.length > 0 && key !== count) return 'too few';
-  return cellOr('–', runs);
+  const none = cellOr('–', runs);
+  return none === '–' ? none : none + held(runs.length, asked);
 }
 
-function diffCell(a: readonly Result[], b: readonly Result[], [key, , digits = 0]: Row): string {
+function diffCell(
+  a: readonly Result[],
+  b: readonly Result[],
+  [key, , digits = 0]: Row,
+  asked: number,
+): string {
   const ds = differences(a, b, key);
   const mid = median(ds);
   if (mid === undefined) return '–';
   const range = `${signed(Math.min(...ds), digits)} to ${signed(Math.max(...ds), digits)}`;
-  return ds.length === 1 ? signed(mid, digits) : `${signed(mid, digits)} (${range})`;
+  const text = ds.length === 1 ? signed(mid, digits) : `${signed(mid, digits)} (${range})`;
+  return text + held(ds.length, asked);
 }
 
-/** The whole summary, as Markdown. */
-export function summarize(results: readonly Result[], rejected: readonly Rejected[]): string {
+/** How often a round ran again because the readers' two sources disagreed: once for each try. */
+const disagreed = (rejected: readonly Rejected[]): number =>
+  new Set(
+    rejected
+      .filter((r) => r.why.some((w) => w.startsWith(DISAGREE)))
+      .map((r) => `${r.round} ${r.attempt}`),
+  ).size;
+
+/** The whole summary, as Markdown. `asked` is the number of rounds the run was to have. */
+export function summarize(
+  results: readonly Result[],
+  rejected: readonly Rejected[],
+  asked: number,
+): string {
   const out = ['# The editor’s three builds: summary', ''];
   out.push(
-    `Medians over the rounds. A difference is the Isoloop build’s figure minus the other’s in the same round: the median, then the lowest and the highest. "Too few" is under ${MIN_SAMPLES} samples in every round, or ${MIN_P95_SAMPLES} for a 95th percentile.`,
+    `Medians over the rounds. A difference is the Isoloop build’s figure minus the other’s in the same round: the median, then the lowest and the highest. "Too few" is under ${MIN_SAMPLES} samples in every round, or ${MIN_P95_SAMPLES} for a 95th percentile. "3 of 5" after a figure: only 3 of the 5 rounds gave one, since the others stopped, were left out or had too few samples.`,
     '',
   );
   for (const pass of PASSES) {
     const ofPass = results.filter((r) => r.pass === pass);
-    if (ofPass.length === 0) continue;
+    const outOfPass = rejected.filter((r) => r.pass === pass);
+    const all = [...ofPass, ...outOfPass];
+    if (all.length === 0) continue;
     out.push(`## ${TITLES[pass]}`, '');
     const builds = BUILDS_OF[pass];
     const last = builds.at(-1);
     const others = builds.slice(0, -1);
-    for (const engine of new Set(ofPass.map((r) => r.engine)))
-      for (const mib of [...new Set(ofPass.map((r) => r.mib))].toSorted((a, b) => a - b)) {
+    for (const engine of new Set(all.map((r) => r.engine)))
+      for (const mib of [...new Set(all.map((r) => r.mib))].toSorted((a, b) => a - b)) {
         const here = ofPass.filter((r) => r.engine === engine && r.mib === mib);
-        if (here.length === 0) continue;
+        const outHere = outOfPass.filter((r) => r.engine === engine && r.mib === mib);
+        if (here.length === 0 && outHere.length === 0) continue;
         const of = (b: Build | undefined): Result[] => here.filter((r) => r.build === b);
         const rounds = new Set(here.map((r) => r.round)).size;
-        out.push(`### ${engine}, ${mib} MiB, ${rounds} ${rounds === 1 ? 'round' : 'rounds'}`, '');
+        const many = rounds < asked ? `${rounds} of ${asked}` : `${rounds}`;
+        out.push(`### ${engine}, ${mib} MiB, ${many} ${many === '1' ? 'round' : 'rounds'}`, '');
+        if (pass === 'readers')
+          out.push(
+            `Tries left out because the feed and the counting script disagreed: ${disagreed(outHere)}.`,
+            '',
+          );
+        if (here.length === 0) {
+          out.push('Every round was left out.', '');
+          continue;
+        }
         const heads = [
           'Figure',
           ...builds.map((b) => NAMES[b]),
@@ -175,9 +225,9 @@ export function summarize(results: readonly Result[], rejected: readonly Rejecte
         ];
         out.push(`| ${heads.join(' | ')} |`, `| --- |${' ---: |'.repeat(heads.length - 1)}`);
         for (const row of [...ROWS[pass], ...messageRows(here)]) {
-          const cells = builds.map((b) => cell(of(b), row));
+          const cells = builds.map((b) => cell(of(b), row, asked));
           if (cells.every((c) => c === '–')) continue;
-          cells.push(...others.map((b) => diffCell(of(b), of(last), row)));
+          cells.push(...others.map((b) => diffCell(of(b), of(last), row, asked)));
           out.push(`| ${row[1]} | ${cells.join(' | ')} |`);
         }
         out.push('');
@@ -190,7 +240,7 @@ export function summarize(results: readonly Result[], rejected: readonly Rejecte
   if (rejected.length === 0) out.push('None.');
   for (const r of rejected)
     out.push(
-      `- ${r.pass}, ${r.engine}, ${r.mib} MiB, ${NAMES[r.build]}, round ${r.round}: ${r.why.join('; ')}`,
+      `- ${r.pass}, ${r.engine}, ${r.mib} MiB, ${NAMES[r.build]}, round ${r.round}, try ${r.attempt}: ${r.why.join('; ')}`,
     );
   return `${out.join('\n')}\n`;
 }

@@ -100,6 +100,8 @@ export interface Snapshot {
   feed: FeedSample[];
   statsShown?: number;
   records?: number;
+  /** What the page says when its engine is down for good, or its parse was refused or gave up. */
+  stop?: string;
   /** What makes the page's figures unfit to use, each once. */
   problems: string[];
 }
@@ -237,7 +239,7 @@ export function installProbe(): void {
       if (degraded) problem(`the bus kept its topics in memory: ${degraded}`);
       const failure = status.querySelector('[data-failure]');
       if (failure) {
-        problem(`stopped: ${failure.textContent}`);
+        s.stop = failure.textContent;
         end();
       }
     };
@@ -252,7 +254,7 @@ export function installProbe(): void {
     new MutationObserver(() => {
       const code = blocked.getAttribute('data-blocked');
       if (!code) return;
-      problem(`the parse was blocked: ${code}`);
+      s.stop ??= `the parse was blocked: ${code}`;
       end();
     }).observe(blocked, { attributes: true, attributeFilter: ['data-blocked'] });
     const query = need(root, '[data-query]');
@@ -332,7 +334,8 @@ export function installProbe(): void {
       step += 1;
       return (step * 0.618_033_988_75) % 1;
     };
-    const over = (): boolean => s.parsed !== undefined || s.problems.length > 0;
+    const over = (): boolean =>
+      s.parsed !== undefined || s.stop !== undefined || s.problems.length > 0;
     // The place as the browser took it: Firefox rounds one past a million px to an eighth of a px.
     const full = (): boolean =>
       num(viewer, 'data-scroll-top') === port().scrollTop &&

@@ -40,6 +40,8 @@ function number(option: string, text: string, min: number, max = Infinity): numb
 /** The passes whose sizes have no default: they need a parse long enough for their samples. */
 const DURING: ReadonlySet<Pass> = new Set(['typing', 'scroll', 'crash', 'readers']);
 
+const isOffered = (n: number): boolean => SIZES_MIB.some((s) => s === n);
+
 /** The sizes a pass runs at when none are given. */
 const own = (p: Pass): number[] => (DURING.has(p) ? [] : [...SIZES_MIB]);
 
@@ -106,6 +108,12 @@ export function readArgs(argv: string[]): Args {
     for (const p of passes)
       if (sizes[p].length === 0)
         throw new Error(`give the ${p} pass its sizes: --sizes ${p}=60,200`);
+  // It picks the size in the page's own list.
+  const odd = passes.includes('files') ? sizes.files.filter((n) => !isOffered(n)) : [];
+  if (!args.summaryOnly && odd.length > 0)
+    throw new Error(
+      `the files pass generates a file with the page's control, which offers ${SIZES_MIB.join(', ')} MiB, not ${odd.join(', ')}: give it one with --sizes files=60, after any --sizes for every pass`,
+    );
   return args;
 }
 
