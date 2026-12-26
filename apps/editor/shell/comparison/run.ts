@@ -37,7 +37,6 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
-  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -218,9 +217,6 @@ async function main(): Promise<void> {
     const built = spawnSync('pnpm', ['build'], { cwd: DIR, stdio: 'inherit' });
     if (built.status !== 0) throw new Error('the build failed');
   }
-  // For loaded.json, from the pages of this pass.
-  const maps = args.passes.includes('undisturbed') ? buildMaps(args.build) : undefined;
-  if (maps !== undefined) cleanup.add(() => rmSync(maps, { recursive: true, force: true }));
   const readers = args.passes.includes('readers');
   // Always built again: it takes a second, and an old one would be another commit's.
   if (readers && spawnSync('pnpm', ['build:compare'], { cwd: DIR, stdio: 'inherit' }).status !== 0)
@@ -234,7 +230,11 @@ async function main(): Promise<void> {
   // A folder of its own: the only one this run removes.
   const profiles = mkdtempSync(join(parent, 'editor-compare-'));
   cleanup.add(() => removeFolder(profiles));
+  // For loaded.json, from the pages of this pass.
+  const maps = args.passes.includes('undisturbed') ? join(profiles, 'maps') : undefined;
   try {
+    // Before the servers: it may build what they serve again.
+    if (maps !== undefined) await buildMaps(maps, args.build);
     servers.push(await servePublished());
     if (readers) servers.push(await serveCompare());
     const options: PassOptions = {

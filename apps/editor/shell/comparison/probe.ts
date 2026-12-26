@@ -7,6 +7,9 @@
 // at the file input's `change` event, so it includes the hand-off of the file,
 // unlike the strip's "Parse time", which starts at the first progress record.
 //
+// A change on the page has two times, in every build by the same code: when the
+// page's DOM changed, and when the browser paints it (`onPaint`).
+//
 // Playwright sends `installProbe` to the page as text, so everything it uses
 // is inside it.
 
@@ -55,11 +58,18 @@ export interface Seen {
   again: number;
 }
 
-export interface Jump {
+/** One change on the page. */
+export interface Change {
+  /** When the page's DOM had it. */
+  changed?: number;
+  /** When the browser was about to paint it: at the end of that frame's scripts and layout. */
+  painted?: number;
+}
+
+/** Changed once every row in view had its text; never, when they never did. */
+export interface Jump extends Change {
   /** When the jump was due: a late timer counts against the page. */
   due: number;
-  /** When every row in view had its text; undefined when it never did. */
-  filled?: number;
   /** Page replies that came in between; 0 means the rows were kept from before. */
   replies: number;
 }
@@ -80,15 +90,20 @@ export interface Snapshot {
   /** The first progress record that names the file. */
   firstProgress?: number;
   /** The first output row with its text. */
-  firstOutputRow?: number;
+  firstOutputRow?: Change;
   /** The page shows the whole file parsed. */
   parsed?: number;
   /** The strip's own "Parse time" at the end, ms. */
   stripParseMs?: number;
   progress: Seen[];
   frames: number[];
-  /** Key presses in the query box, as the page heard them. */
-  keys: { stamp: number; heard: number; frame?: number; echo?: number }[];
+  /** Key presses in the query box, as the page heard them, and the change of the text each one makes. */
+  keys: (Change & {
+    stamp: number;
+    heard: number;
+    /** When the browser was about to paint the first frame after the key, whatever is in it. */
+    frame?: number;
+  })[];
   /** Stretches of continuous scrolling, from and to. */
   scrolls: [number, number][];
   jumps: Jump[];
@@ -158,6 +173,30 @@ export function installProbe(): void {
   const num = (el: Element | null | undefined, name: string): number | undefined => {
     const v = el?.getAttribute(name);
     return v === null || v === undefined || v === '' ? undefined : Number(v);
+  };
+
+  /**
+   * Calls `done` when the browser is about to paint the page as it is now. A
+   * new `ResizeObserver` always gives its first size after the frame's
+   * scripts and layout, before the paint: in this frame for a change made by
+   * one of its callbacks, and in the next for one made before it. An
+   * animation frame asked for from inside a frame would be the one after.
+   * @param el A box in view that stays on the page.
+   */
+  const onPaint = (el: Element, done: (at: number) => void): void => {
+    const observer = new ResizeObserver(() => {
+      observer.disconnect();
+      done(performance.now());
+    });
+    observer.observe(el);
+  };
+  /** Stamps a change just seen in `el`, now and when it's painted. */
+  const stamp = (el: Element, changes: readonly Change[]): void => {
+    const changed = performance.now();
+    for (const c of changes) c.changed = changed;
+    onPaint(el, (at) => {
+      for (const c of changes) c.painted = at;
+    });
   };
 
   const frame = (): void => {
@@ -270,7 +309,8 @@ export function installProbe(): void {
       if (s.opened === undefined) return;
       const row = viewer.querySelector('.viewer-row[data-line]:not([data-pending]) .viewer-text');
       if (!row?.textContent) return;
-      s.firstOutputRow = performance.now();
+      s.firstOutputRow = {};
+      stamp(viewer, [s.firstOutputRow]);
       observer.disconnect();
     });
     observer.observe(viewer, { subtree: true, childList: true, characterData: true });
@@ -297,8 +337,8 @@ export function installProbe(): void {
         if (e.composedPath()[0] !== input || !(input instanceof HTMLInputElement) || !last) return;
         const key = last;
         pending.push({ key, text: input.value });
-        requestAnimationFrame(() => {
-          key.frame = performance.now();
+        onPaint(query, (at) => {
+          key.frame = at;
         });
       },
       true,
@@ -316,9 +356,10 @@ export function installProbe(): void {
       // A redraw that skipped some keys' texts shows them all.
       const done = pending.slice(0, i + 1);
       pending = pending.slice(i + 1);
-      requestAnimationFrame(() => {
-        for (const { key } of done) key.echo = performance.now();
-      });
+      stamp(
+        query,
+        done.map(({ key }) => key),
+      );
     }).observe(query, { subtree: true, childList: true, characterData: true });
   };
 
@@ -359,7 +400,7 @@ export function installProbe(): void {
       const observer = new MutationObserver(() => {
         if (!full()) return;
         observer.disconnect();
-        j.filled = performance.now();
+        stamp(viewer, [j]);
         j.replies = replies() - before;
         next();
       });

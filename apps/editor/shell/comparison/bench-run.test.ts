@@ -310,7 +310,8 @@ describe.skipIf(process.platform !== 'linux')('bench-run.sh', { timeout: 90_000 
   });
   it('stops the run and turns it off when the overall limit is reached', async () => {
     const from = Date.now();
-    expect(await run('measured', { BENCH_LIMIT: '1s', STUB_WAIT: '25' })).toBe(124);
+    // Counted in whole seconds: 1 can be over before there's a container.
+    expect(await run('measured', { BENCH_LIMIT: '3s', STUB_WAIT: '25' })).toBe(124);
     expect(Date.now() - from).toBeLessThan(10_000);
     expect([isOff(), containerRuns()]).toEqual([true, false]);
   });
@@ -320,9 +321,9 @@ describe.skipIf(process.platform !== 'linux')('bench-run.sh', { timeout: 90_000 
     expect(args).toContain('-e\nNODE_OPTIONS=--dns-result-order=ipv4first\n');
   });
   it('switches nothing when the image takes longer than the limit', async () => {
-    expect(await run('measured', { BENCH_LIMIT: '1s', STUB_IMAGE: '20' })).toBe(124);
+    expect(await run('measured', { BENCH_LIMIT: '3s', STUB_IMAGE: '20' })).toBe(124);
     expect(calls()).toEqual(['docker build']);
-    expect(log()).toContain('stopped at the limit of 1 s');
+    expect(log()).toContain('stopped at the limit of 3 s');
     expect(() => process.kill(idOf('build'), 0)).toThrow('ESRCH');
   });
   it('gives up on a switch that hangs, and undoes it if it comes late', async () => {
