@@ -16,17 +16,20 @@
 #   bench mode on, the container, and then always the container's end and bench
 #   mode off. It's in a session of its own and has no cleanup to interrupt.
 # - The front, the script you start, does nothing but show the log and hold a
-#   pipe to the guard. However the front ends (done, Ctrl+C, a kill, `kill -9`),
-#   the pipe closes, and the guard ends the run. After Ctrl+C or a kill the
-#   front waits for that, unless it was `kill -9`.
+#   pipe to the guard. However the front ends, `kill -9` included, the pipe
+#   closes, and the guard ends the run. After Ctrl+C or a plain `kill` the front
+#   waits for that; after any other signal that ends it, the guard finishes
+#   alone, and the log says when. A hangup (a closed SSH session) ends neither:
+#   the run goes on.
 #
 # BENCH_LIMIT (default 8h; s, m or h) ends a longer run the same way. A switch
 # gets BENCH_SWITCH_LIMIT (default 2m). One that takes longer can't be ended
 # from here, as it runs as root: the log says so, and ~/bench/.lock, which
 # keeps two bench runs from overlapping, stays taken until it's done.
 #
-# Docker gets BENCH_STOP_LIMIT (default 2m) to stop the container. After that
-# bench mode goes off all the same, and the log says the container may still run.
+# Docker gets about BENCH_STOP_LIMIT (default 2m, and up to a minute more) to
+# stop the container. After that bench mode goes off all the same, and the log
+# names the container that may still run: `docker rm -f <name>`.
 #
 # Bench mode stays on only when `bench-mode off` itself fails or hangs, or the
 # guard is ended by `kill -9` or a power cut: run `sudo -n bench-mode off` then.
@@ -35,6 +38,7 @@
 # where each page is written as it ends and the summary after each set of builds.
 set -u
 RESULTS=apps/editor/shell/comparison-results
+STILL_ON='BENCH MODE IS STILL ON: run sudo -n bench-mode off'
 
 say() { echo "== $* $(date -Is)"; }
 
@@ -80,7 +84,9 @@ switch() {
     # Not before the switch, which would inherit it. Nobody reading makes `echo` fail.
     trap '' PIPE
     if ! echo "$code" 2>/dev/null && [ "$1" = on ]; then
-      sudo -n bench-mode off >&2 </dev/null && say "bench mode off again, after a late on"
+      # To the log: nobody reads the pipe any more.
+      if sudo -n bench-mode off >&2 </dev/null; then say "bench mode off again, after a late on" >&2
+      else say "$STILL_ON" >&2; fi
     fi
   )
   while [ -z "$code" ] && [ "$SECONDS" -lt "$until" ]; do
@@ -175,7 +181,7 @@ guard() {
     if switch off; then
       say "bench mode off"
     else
-      say "BENCH MODE IS STILL ON: run sudo -n bench-mode off"
+      say "$STILL_ON"
       code=1
     fi
   fi

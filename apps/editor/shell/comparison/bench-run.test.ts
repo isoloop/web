@@ -25,8 +25,8 @@ case "$1" in
     if [ -n "\${STUB_WAIT:-}" ]; then
       echo $PPID > "$STUB_DIR/guard"
       touch "$STUB_DIR/client"
-      sleep "\${STUB_CREATE:-0}"
-      setsid -f bash -c 'echo $$ > "$STUB_DIR/new"; mv "$STUB_DIR/new" "$STUB_DIR/container"; exec sleep "$STUB_WAIT"'
+      # Docker's service creates it, whatever happens to this client.
+      setsid -f bash -c 'sleep "\${STUB_CREATE:-0}"; echo $$ > "$STUB_DIR/new"; mv "$STUB_DIR/new" "$STUB_DIR/container"; exec sleep "$STUB_WAIT"'
       until [ -n "$(id)" ]; do sleep 0.02; done
       while kill -0 "$(id)" 2>/dev/null; do sleep 0.05; done
       exit 137
@@ -147,7 +147,7 @@ const creating = (): boolean => existsSync(join(dir, 'client'));
 const switching = (): boolean => calls().includes(ON);
 
 // `flock` and the clocks' files are Linux's, as the bench machine is.
-describe.skipIf(process.platform !== 'linux')('bench-run.sh', { timeout: 30_000 }, () => {
+describe.skipIf(process.platform !== 'linux')('bench-run.sh', { timeout: 90_000 }, () => {
   it('turns bench mode on after the image is built, and off after the run', async () => {
     expect(await run('measured')).toBe(0);
     expect(calls()).toEqual([
@@ -265,14 +265,22 @@ describe.skipIf(process.platform !== 'linux')('bench-run.sh', { timeout: 30_000 
     expect(calls()).toEqual(['docker build']);
   });
   it('gives up on a switch that hangs, and undoes it if it comes late', async () => {
-    expect(await run('measured', { BENCH_SWITCH_LIMIT: '1', STUB_SWITCH: '3' })).toBe(1);
+    expect(await run('measured', { BENCH_SWITCH_LIMIT: '1', STUB_SWITCH: '6' })).toBe(1);
     expect(calls()).toEqual(['docker build', ON, OFF, 'switched off']);
     expect(isFree()).toBe(false);
     await vi.waitFor(() => expect(isFree()).toBe(true), 10_000);
     expect(calls().slice(-3)).toEqual(['switched on', OFF, 'switched off']);
+    expect(log()).toContain('bench mode off again, after a late on');
+  });
+  it('says so when a late switch can’t be undone', async () => {
+    const env = { BENCH_SWITCH_LIMIT: '1', STUB_SWITCH: '6', STUB_REFUSE: 'off' };
+    expect(await run('measured', env)).toBe(1);
+    await vi.waitFor(() => expect(isFree()).toBe(true), 10_000);
+    // Once for the `off` in its turn, and once for the one after the late `on`.
+    expect(log().match(/BENCH MODE IS STILL ON/g)).toHaveLength(2);
   });
   it('gives up on an `off` that hangs, says so, and keeps the lock until it’s done', async () => {
-    expect(await run('measured', { BENCH_SWITCH_LIMIT: '1', STUB_SWITCH_OFF: '3' })).toBe(1);
+    expect(await run('measured', { BENCH_SWITCH_LIMIT: '1', STUB_SWITCH_OFF: '6' })).toBe(1);
     expect(log()).toContain('BENCH MODE IS STILL ON');
     expect(isFree()).toBe(false);
     await vi.waitFor(() => expect(isFree()).toBe(true), 10_000);

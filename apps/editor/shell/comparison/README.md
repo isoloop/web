@@ -42,4 +42,8 @@ Native isn't in `crash`, since nothing restarts an engine on the main thread, an
 
 ## On the bench machine
 
-[bench-run.sh](bench-run.sh) runs it in a container. A guard process in a session of its own does the work, and the script you start only shows its log and holds a pipe to it. When the script ends in any way, `kill -9` included, or after 8 hours (`BENCH_LIMIT`), the guard stops the container and turns bench mode off. Two things are outside its reach: a `bench-mode off` that fails or hangs, which the log says, and the guard itself ended by `kill -9` or a power cut. Then run `sudo -n bench-mode off` by hand.
+[bench-run.sh](bench-run.sh) runs it in a container. A guard process in a session of its own does the work, and the script you start only shows its log and holds a pipe to it. When the script ends in any way, `kill -9` included, or after 8 hours (`BENCH_LIMIT`), the guard stops the container and turns bench mode off. A closed SSH session doesn't end the script. Three things are outside the guard's reach:
+
+- A `bench-mode off` that fails or hangs. The log says "BENCH MODE IS STILL ON": run `sudo -n bench-mode off`.
+- A Docker that doesn't stop the container in about 2 minutes. Bench mode goes off, and the log names the container: `docker rm -f <name>`.
+- The guard itself ended by `kill -9` or a power cut. Nothing says so: run `sudo -n bench-mode off`, and `docker rm -f` for any `editor-compare-…` container.
