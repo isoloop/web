@@ -36,7 +36,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  rmSync,
+  renameSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -45,6 +45,7 @@ import { fileURLToPath } from 'node:url';
 import { cpus, readArgs } from './args.ts';
 import { logFile, requireDisk, SEED, warm } from './files.ts';
 import { stoppedLabel } from 'compare/stopped';
+import { Cleanup, removeFolder } from './cleanup.ts';
 import { sized, topicCode, type Script } from './loaded.ts';
 import { COMPARE_DIST } from '../scripts/builds.ts';
 import { PORTS } from '../src/remotes.ts';
@@ -58,9 +59,9 @@ import {
   type Build,
   type PassOptions,
 } from './passes.ts';
-import { policyOf, policyProblem, READERS, type Policies } from './policies.ts';
-import { runSet, type Recorded } from './rounds.ts';
-import { summarize, type Rejected } from './summary.ts';
+import { servedPolicies } from './policies.ts';
+import { runSet, type Recorded, type Store } from './rounds.ts';
+import { summarize, type Asked, type Rejected } from './summary.ts';
 
 const DIR = fileURLToPath(new URL('..', import.meta.url));
 
@@ -75,8 +76,14 @@ const answers = (url: string): Promise<boolean> =>
     () => false,
   );
 
-/** Runs a server until the returned function is called. */
-async function serve(url: string, command: string, args: string[]): Promise<() => Promise<void>> {
+const cleanup = new Cleanup();
+
+/** Runs a server until the cleanup. What it gives settles when the server has ended. */
+async function serve(
+  url: string,
+  command: string,
+  args: string[],
+): Promise<{ gone: Promise<void> }> {
   if (await answers(url)) throw new Error(`something already answers at ${url}: stop it first`);
   const server: ChildProcess = spawn(command, args, {
     cwd: DIR,
@@ -85,18 +92,14 @@ async function serve(url: string, command: string, args: string[]): Promise<() =
   const gone = new Promise<void>((done) => {
     server.once('exit', () => done());
   });
-  const stop = async (): Promise<void> => {
-    server.kill('SIGTERM');
-    await gone;
-  };
+  cleanup.add(() => void server.kill('SIGTERM'));
   for (let i = 0; i < 100; i += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one try at a time
-    if (await answers(url)) return stop;
+    if (await answers(url)) return { gone };
     if (server.exitCode !== null) break;
     // oxlint-disable-next-line no-await-in-loop -- one try at a time
     await sleep(200);
   }
-  await stop();
   throw new Error(`the server at ${url} didn’t start`);
 }
 
@@ -113,14 +116,6 @@ const serveCompare = () =>
     '--port',
     String(PORTS.devShell),
   ]);
-
-/** The policy each page of the run is served with, the comparison's own build's too when it's used. */
-const policies = async (readers: boolean): Promise<Policies> => ({
-  '/': await policyOf(SHELL),
-  '/native/': await policyOf(`${SHELL}native/`),
-  '/native-workers/': await policyOf(`${SHELL}native-workers/`),
-  ...(readers ? { [READERS]: await policyOf(COMPARE_SHELL) } : {}),
-});
 
 const git = (...args: string[]): string =>
   execFileSync('git', args, { cwd: DIR, encoding: 'utf8' }).trim();
@@ -159,6 +154,7 @@ function readResults(dir: string): Recorded[] {
   );
 }
 
+/** Writes summary.md from the results so far. */
 function writeSummary(out: string): void {
   const passes = Object.keys(BUILDS_OF).flatMap((p) => readResults(join(out, p)));
   const rejected: Rejected[] = readResults(join(out, 'rejected')).flatMap((r) => {
@@ -166,11 +162,16 @@ function writeSummary(out: string): void {
     // A stop is never dropped without a word, even when its round goes for another build's sake.
     return r.stopped ? [{ ...r, why: [`${stoppedLabel(r)}, left out with its round`] }] : [];
   });
+  // Pages of a round that was under way when the run was cut short.
+  for (const r of readResults(join(out, 'unfinished'))) {
+    const what = r.rejected ?? [r.stopped ? stoppedLabel(r) : 'measured'];
+    rejected.push({ ...r, why: [...what, 'its round never finished'] });
+  }
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a file this runner wrote
   const run = JSON.parse(readFileSync(join(out, 'run.json'), 'utf8')) as {
-    args: { rounds: number };
+    args: Asked;
   };
-  writeFileSync(join(out, 'summary.md'), summarize(passes, rejected, run.args.rounds));
+  writeFileSync(join(out, 'summary.md'), summarize(passes, rejected, run.args));
 }
 
 /** What each build's page loaded in one undisturbed run, and the code behind the topics, which the native pages load and never use. */
@@ -207,11 +208,18 @@ async function main(): Promise<void> {
   // Always built again: it takes a second, and an old one would be another commit's.
   if (readers && spawnSync('pnpm', ['build:compare'], { cwd: DIR, stdio: 'inherit' }).status !== 0)
     throw new Error('the comparison’s own build failed');
-  const stops = [await servePublished()];
+  // The summary last, once nothing runs any more.
+  cleanup.add(() => {
+    if (existsSync(join(out, 'run.json'))) writeSummary(out);
+  });
+  cleanup.onSignals();
+  const servers: { gone: Promise<void> }[] = [];
   // A folder of its own: the only one this run removes.
   const profiles = mkdtempSync(join(parent, 'editor-compare-'));
+  cleanup.add(() => removeFolder(profiles));
   try {
-    if (readers) stops.push(await serveCompare());
+    servers.push(await servePublished());
+    if (readers) servers.push(await serveCompare());
     const options: PassOptions = {
       profiles,
       settleMs: args.settleMs,
@@ -220,10 +228,9 @@ async function main(): Promise<void> {
       memoryMs: args.memoryMs,
       timeoutMs: args.timeoutMs,
       answerMs: 10_000,
+      closeMs: 30_000,
     };
-    const served = await policies(readers);
-    const wrong = policyProblem(served);
-    if (wrong) throw new Error(wrong);
+    const served = await servedPolicies(SHELL, readers ? COMPARE_SHELL : undefined);
     const { profiles: _where, ...recorded } = args;
     writeJson(join(out, 'run.json'), {
       date: new Date().toISOString(),
@@ -243,6 +250,16 @@ async function main(): Promise<void> {
     const files = new Map<number, string>();
     // oxlint-disable-next-line no-await-in-loop -- one file at a time
     for (const mib of sizes) files.set(mib, await logFile(join(profiles, 'files'), mib));
+    const store: Store = {
+      write: (path, r) => {
+        say(r);
+        writeJson(join(out, path), r);
+      },
+      move: (from, to) => {
+        mkdirSync(dirname(join(out, to)), { recursive: true });
+        renameSync(join(out, from), join(out, to));
+      },
+    };
     for (let round = 1; round <= args.rounds; round += 1) {
       // oxlint-disable-next-line no-await-in-loop -- one file at a time
       for (const file of files.values()) await warm(file);
@@ -256,19 +273,18 @@ async function main(): Promise<void> {
               { pass, engine, mib, round, file },
               args.retries,
               (run) => runPage(run, options),
-              (path, r) => {
-                say(r);
-                writeJson(join(out, path), r);
-              },
+              store,
             );
+            // Between two rounds' pages, so a run cut short has one too.
+            writeSummary(out);
           }
     }
-    writeSummary(out);
     console.log(`written: ${join(args.out, 'summary.md')}`);
     writeLoaded(out);
   } finally {
-    rmSync(profiles, { recursive: true, force: true, maxRetries: 5 });
-    await Promise.all(stops.map((stop) => stop()));
+    cleanup.run();
+    // So the ports are free again; not for ever, if one doesn't end.
+    await Promise.race([Promise.all(servers.map((server) => server.gone)), sleep(10_000)]);
   }
 }
 

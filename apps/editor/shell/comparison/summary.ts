@@ -3,6 +3,7 @@
 // difference from each native build in the same round (the median of the
 // rounds' differences, with the lowest and the highest).
 import { cellOr, stoppedLabel } from 'compare/stopped';
+import type { Args } from './args.ts';
 import {
   DISAGREE,
   MESSAGE,
@@ -180,31 +181,36 @@ const disagreed = (rejected: readonly Rejected[]): number =>
       .map((r) => `${r.round} ${r.attempt}`),
   ).size;
 
-/** The whole summary, as Markdown. `asked` is the number of rounds the run was to have. */
+/** What the run was to measure: `args` in run.json. */
+export type Asked = Pick<Args, 'passes' | 'engines' | 'sizes' | 'rounds'>;
+
+/** The whole summary, as Markdown. */
 export function summarize(
   results: readonly Result[],
   rejected: readonly Rejected[],
-  asked: number,
+  { passes, engines, sizes, rounds: asked }: Asked,
 ): string {
   const out = ['# The editor’s three builds: summary', ''];
   out.push(
-    `Medians over the rounds. A difference is the Isoloop build’s figure minus the other’s in the same round: the median, then the lowest and the highest. "Too few" is under ${MIN_SAMPLES} samples in every round, or ${MIN_P95_SAMPLES} for a 95th percentile. "3 of 5" after a figure: only 3 of the 5 rounds gave one, since the others stopped, were left out or had too few samples.`,
+    `Medians over the rounds. A difference is the Isoloop build’s figure minus the other’s in the same round: the median, then the lowest and the highest. "Too few" is under ${MIN_SAMPLES} samples in every round, or ${MIN_P95_SAMPLES} for a 95th percentile. "3 of 5" after a figure: only 3 of the 5 rounds gave one, since the others stopped, were left out, weren’t reached or had too few samples. A build that stopped in a round that was left out for another reason is only under “Runs left out”, not by its figures.`,
     '',
   );
   for (const pass of PASSES) {
     const ofPass = results.filter((r) => r.pass === pass);
     const outOfPass = rejected.filter((r) => r.pass === pass);
     const all = [...ofPass, ...outOfPass];
-    if (all.length === 0) continue;
+    const wanted = passes.includes(pass);
+    if (all.length === 0 && !wanted) continue;
     out.push(`## ${TITLES[pass]}`, '');
     const builds = BUILDS_OF[pass];
     const last = builds.at(-1);
     const others = builds.slice(0, -1);
-    for (const engine of new Set(all.map((r) => r.engine)))
-      for (const mib of [...new Set(all.map((r) => r.mib))].toSorted((a, b) => a - b)) {
+    for (const engine of new Set([...(wanted ? engines : []), ...all.map((r) => r.engine)]))
+      for (const mib of [
+        ...new Set([...(wanted ? sizes[pass] : []), ...all.map((r) => r.mib)]),
+      ].toSorted((a, b) => a - b)) {
         const here = ofPass.filter((r) => r.engine === engine && r.mib === mib);
         const outHere = outOfPass.filter((r) => r.engine === engine && r.mib === mib);
-        if (here.length === 0 && outHere.length === 0) continue;
         const of = (b: Build | undefined): Result[] => here.filter((r) => r.build === b);
         const rounds = new Set(here.map((r) => r.round)).size;
         const many = rounds < asked ? `${rounds} of ${asked}` : `${rounds}`;
@@ -215,7 +221,12 @@ export function summarize(
             '',
           );
         if (here.length === 0) {
-          out.push('Every round was left out.', '');
+          out.push(
+            outHere.length === 0
+              ? 'No page was measured.'
+              : 'No round was kept: see “Runs left out”.',
+            '',
+          );
           continue;
         }
         const heads = [

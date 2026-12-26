@@ -9,8 +9,7 @@ import { DISAGREE } from './figures.ts';
 import { hwmKb, sampleMemory } from './memory.ts';
 import { countsBetween, PRELUDE } from './messages.ts';
 import { BUILDS_OF, keyAt, keyDue, plainError, TYPED } from './passes.ts';
-import { policyProblem } from './policies.ts';
-import { differences, summarize, type Rejected, type Result } from './summary.ts';
+import { differences, summarize, type Asked, type Rejected, type Result } from './summary.ts';
 
 /** The query box's text after each of the first `n` keys. */
 const texts = (n: number): string[] => {
@@ -77,22 +76,15 @@ describe('readArgs', () => {
     expect(readArgs(['--sizes', '100', '--sizes', 'files=60']).sizes.files).toEqual([60]);
     expect(readArgs(['--passes', 'typing', '--sizes', '100']).sizes.typing).toEqual([100]);
   });
+  it('takes whole numbers of rounds and tries only', () => {
+    expect(() => readArgs(['--sizes', '60', '--rounds', '1.5'])).toThrow('--rounds: not a whole');
+    expect(() => readArgs(['--sizes', '60', '--retries', '0.5'])).toThrow('--retries: not a whole');
+    expect(readArgs(['--sizes', '60', '--rounds', '3']).rounds).toBe(3);
+  });
   it('refuses what it doesn’t know', () => {
     expect(() => readArgs(['--passes', 'nap'])).toThrow('nap');
     expect(() => readArgs(['--engines', 'webkit'])).toThrow('webkit');
     expect(() => readArgs(['--sizes', 'x'])).toThrow('not a size');
-  });
-});
-
-describe('policyProblem', () => {
-  const same = { page: "default-src 'self'", scripts: "default-src 'self'" };
-  it('wants one everywhere, and the published build’s for the readers pass', () => {
-    expect(policyProblem({ '/': same, 'the readers pass': same })).toBeUndefined();
-    expect(policyProblem({ '/': same, '/native/': { ...same, scripts: null } })).toBe(
-      '/native/ is served without a policy',
-    );
-    const other = { ...same, scripts: "default-src 'none'" };
-    expect(policyProblem({ '/': same, 'the readers pass': other })).toContain('another policy');
   });
 });
 
@@ -154,6 +146,15 @@ describe('small readers', () => {
       'no file at <path>',
     );
   });
+});
+
+/** A run that was to have these rounds, and no pass, browser or size without a result unless `more` says so. */
+const asked = (rounds: number, more: Partial<Asked> = {}): Asked => ({
+  rounds,
+  passes: [],
+  engines: [],
+  sizes: { undisturbed: [], typing: [], scroll: [], crash: [], readers: [], files: [] },
+  ...more,
 });
 
 const run = (
@@ -219,7 +220,7 @@ describe('summarize', () => {
         run('isoloop', 2, { parseMs: 310 }),
       ],
       [],
-      2,
+      asked(2),
     );
     expect(text).toContain('chromium, 10 MiB, 2 rounds');
     expect(text).toContain('| 200 | – | 215 | +15 (+10 to +20) | – |');
@@ -234,7 +235,7 @@ describe('summarize', () => {
     // Medians: 2 and 5, 3 apart. In the same round: 9, -1 and -1.
     const native = [1, 2, 6].map((parseMs, i) => run('native', i + 1, { parseMs }));
     const isoloop = [10, 1, 5].map((parseMs, i) => run('isoloop', i + 1, { parseMs }));
-    expect(summarize([...native, ...isoloop], [], 3)).toContain(
+    expect(summarize([...native, ...isoloop], [], asked(3))).toContain(
       '| 2 | – | 5 | -1 (-1 to +9) | – |',
     );
   });
@@ -246,7 +247,7 @@ describe('summarize', () => {
         { ...run('isoloop', 1, { parseMs: 70 }), mib: 60 },
       ],
       [],
-      1,
+      asked(1),
     );
     for (const ms of [10, 30, 70]) expect(text).toContain(`| – | – | ${ms} | – | – |`);
   });
@@ -267,21 +268,27 @@ describe('summarize', () => {
           why: ['a plan was published'],
         },
       ],
-      1,
+      asked(1),
     );
     expect(text).toContain('page stopped during parse (no reply)');
     expect(text).toContain(
       '- typing, firefox, 60 MiB, Isoloop, round 2, try 3: a plan was published',
     );
-    expect(text).toContain('### firefox, 60 MiB, 0 of 1 rounds\n\nEvery round was left out.');
+    expect(text).toContain(
+      '### firefox, 60 MiB, 0 of 1 rounds\n\nNo round was kept: see “Runs left out”.',
+    );
   });
   it('says by each figure how many rounds it holds, when they’re fewer than asked', () => {
     const native = [1, 2, 3].map((n) => run('native', n, { parseMs: 100 }));
     const isoloop = [run('isoloop', 1, { parseMs: 90 }), run('isoloop', 2, {}, true)];
-    const text = summarize([...native, ...isoloop], [], 4);
+    const text = summarize([...native, ...isoloop], [], asked(4));
     expect(text).toContain('### chromium, 10 MiB, 3 of 4 rounds');
     expect(text).toContain('| 100, 3 of 4 | – | 90, 1 of 4 | -10, 1 of 4 | – |');
-    const gone = summarize([run('native', 1, { parseMs: 5 }), run('isoloop', 1, {}, true)], [], 2);
+    const gone = summarize(
+      [run('native', 1, { parseMs: 5 }), run('isoloop', 1, {}, true)],
+      [],
+      asked(2),
+    );
     expect(gone).toContain('| 5, 1 of 2 | – | stopped, 1 of 2 | – | – |');
   });
   describe('for the two readers', () => {
@@ -300,22 +307,41 @@ describe('summarize', () => {
           out(2, 'a plan was published'),
           out(3, `${DISAGREE} 38 values and the counting script 37`),
         ],
-        1,
+        asked(1),
       );
       expect(text).toContain('the feed and the counting script disagreed: 2.');
-      expect(summarize(kept, [], 1)).toContain('the counting script disagreed: 0.');
+      expect(summarize(kept, [], asked(1))).toContain('the counting script disagreed: 0.');
     });
     it('takes a message type nobody posted in a round as 0', () => {
       const text = summarize(
         [reader('isoloop:watch', 1, { 'message:view': 4 }), reader('isoloop:watch', 2, {})],
         [],
-        2,
+        asked(2),
       );
       expect(text).toContain('| … of type `view` | 2 | – | – |');
     });
   });
+  it('names what was asked for and has no page', () => {
+    const { sizes } = asked(1);
+    const all = asked(5, {
+      passes: ['undisturbed', 'scroll'],
+      engines: ['chromium', 'firefox'],
+      sizes: { ...sizes, undisturbed: [10], scroll: [60, 200], typing: [1] },
+    });
+    const text = summarize([run('isoloop', 1, { parseMs: 7 })], [], all);
+    expect(text).toContain('### chromium, 10 MiB, 1 of 5 rounds');
+    expect(text).toContain('### firefox, 10 MiB, 0 of 5 rounds\n\nNo page was measured.');
+    for (const engine of ['chromium', 'firefox'])
+      for (const mib of [60, 200])
+        expect(text).toContain(`### ${engine}, ${mib} MiB, 0 of 5 rounds\n\nNo page was measured.`);
+    expect(text).not.toContain('Typing during the parse');
+  });
   it('says there were too few samples', () => {
-    const text = summarize([{ ...run('isoloop', 1, { echoSamples: 4 }), pass: 'typing' }], [], 1);
+    const text = summarize(
+      [{ ...run('isoloop', 1, { echoSamples: 4 }), pass: 'typing' }],
+      [],
+      asked(1),
+    );
     expect(text).toContain('too few');
   });
 });

@@ -7,107 +7,228 @@
 #
 # `measured` runs `sudo -n bench-mode on`, which pauses the machine's other
 # containers and fixes every core at 2.0 GHz, and stops with no figures unless
-# every core is. Bench mode goes off again however the script ends: done, a
-# failure, Ctrl+C, a kill (not `kill -9`: then run `sudo -n bench-mode off`),
-# or BENCH_LIMIT reached (default 8h, as `timeout` takes it), whatever hangs.
-# The pages measured by then are kept: `run.ts --summary-only --out …`.
-# ~/bench/.lock keeps two bench runs from overlapping. The container uses 4
-# physical cores (2, 4, 6 and 8). The browser profiles go in the results
-# folder, on the machine's disk, not in the container's layers or /dev/shm.
+# every core is. The container uses 4 physical cores (2, 4, 6 and 8). The
+# browser profiles go in the results folder, on the machine's disk, not in the
+# container's layers or /dev/shm.
 #
-# Output: ~/bench/editor-compare-<mode>.log, and apps/editor/shell/comparison-results/<mode>-<time>/.
+# Two processes, so no signal can come between the run and its cleanup:
+# - The guard does all the work, one step after the other: the lock, the image,
+#   bench mode on, the container, and then always the container's end and bench
+#   mode off. It's in a session of its own and has no cleanup to interrupt.
+# - The front, the script you start, does nothing but show the log and hold a
+#   pipe to the guard. However the front ends (done, Ctrl+C, a kill, `kill -9`),
+#   the pipe closes, and the guard ends the run. After Ctrl+C or a kill the
+#   front waits for that, unless it was `kill -9`.
+#
+# BENCH_LIMIT (default 8h; s, m or h) ends a longer run the same way. A switch
+# gets BENCH_SWITCH_LIMIT (default 2m). One that takes longer can't be ended
+# from here, as it runs as root: the log says so, and ~/bench/.lock, which
+# keeps two bench runs from overlapping, stays taken until it's done.
+#
+# Bench mode stays on only when `bench-mode off` itself fails or hangs, or the
+# guard is ended by `kill -9` or a power cut: run `sudo -n bench-mode off` then.
+#
+# Output: ~/bench/editor-compare-<mode>.log, and apps/editor/shell/comparison-results/<mode>-<time>/,
+# where each page is written as it ends and the summary after each set of builds.
 set -u
-# A closed SSH session sends SIGHUP: ignored, here and in the container's client.
-trap '' HUP
-MODE="${1:?mode: smoke | measured}"
-shift
-case "$MODE" in smoke | measured) ;; *) echo "unknown mode: $MODE" >&2; exit 2 ;; esac
-BENCH="${BENCH_DIR:-$HOME/bench}"
-LIMIT="${BENCH_LIMIT:-8h}"
-CPUFREQ="${BENCH_CPUFREQ:-/sys/devices/system/cpu}"
-NAME="editor-compare-$$"
 RESULTS=apps/editor/shell/comparison-results
-# A folder for each run, relative to the shell, so no two runs' results mix.
-OUT="comparison-results/$MODE-$(date +%Y%m%d-%H%M%S)"
-# The repo root: the container mounts the whole workspace, as pnpm needs it.
-cd "$(dirname "$0")/../../../.." || exit 1
-mkdir -p "$BENCH" "$RESULTS/.home"
-# Ctrl+C and a kill can reach the whole group, and the log has to outlive them.
-exec > >(trap '' INT TERM; exec tee -a "$BENCH/editor-compare-$MODE.log") 2>&1
-trap '' PIPE
-COMMIT="$(git rev-parse HEAD)"
-if [ -n "$(git status --porcelain)" ]; then COMMIT="$COMMIT, with local changes"; fi
-echo "== start $(date -Is), $MODE, $COMMIT, results in $OUT"
-exec 9>"$BENCH/.lock"
-flock -n 9 || { echo "another bench run holds $BENCH/.lock"; exit 1; }
 
-DOCKER=
-BENCH_MODE=
-# In a session of its own, so a signal to this script's group can't end it halfway.
-switch() { setsid -w sudo -n bench-mode "$1"; }
-cleanup() {
-  code=$?
-  # Nothing may stop this half done.
-  trap '' INT TERM
-  if [ -n "$DOCKER" ]; then
-    # Again while the client runs: a kill can come before there's a container to stop.
-    for _ in $(seq 30); do
-      timeout -k 5 60 docker stop -t 10 "$NAME" >/dev/null 2>&1
-      kill -0 "$DOCKER" 2>/dev/null || break
-      sleep 0.5
-    done
-    kill "$DOCKER" 2>/dev/null
-    # One that was made and never started.
-    timeout -k 5 60 docker rm -f "$NAME" >/dev/null 2>&1
-  fi
-  if [ -n "$BENCH_MODE" ]; then
-    if switch off; then
-      echo "== bench mode off $(date -Is)"
-    else
-      echo "== BENCH MODE IS STILL ON: run sudo -n bench-mode off"
-      code=1
-    fi
-  fi
-  exit "$code"
+say() { echo "== $* $(date -Is)"; }
+
+# `90`, `90s`, `5m` or `8h` in seconds.
+seconds() {
+  [[ "$1" =~ ^([0-9]+)([smh]?)$ ]] || return 1
+  case "${BASH_REMATCH[2]}" in
+    h) echo $((BASH_REMATCH[1] * 3600)) ;;
+    m) echo $((BASH_REMATCH[1] * 60)) ;;
+    *) echo "${BASH_REMATCH[1]}" ;;
+  esac
 }
-trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
 
-# Playwright's image at the repo's version, with Node and pnpm: plant's.
-docker build -q -t editor-compare apps/dashboards/plant/comparison 9>&- || exit 1
+# --- The guard. Its input is the front's pipe, which only ever closes. ---
 
-if [ "$MODE" = measured ]; then
-  # Set before the switch, so a failure halfway through it is undone too.
-  BENCH_MODE=1
-  switch on || { echo "bench mode didn't go on"; exit 1; }
-  echo "== bench mode on $(date -Is)"
-  # The governor's limits, not the current clock, which lags after the switch.
-  cores=0
-  off=0
-  for c in "$CPUFREQ"/cpu[0-9]*/cpufreq; do
+# Whether the front has ended or was told to: a wait of $1 seconds for the pipe to close.
+front_gone() {
+  local code
+  read -r -t "$1" _
+  code=$?
+  # Over 128: nothing within the time, or a signal.
+  [ "$code" = 1 ]
+}
+
+# Waits for the program $1, and gives its exit code; 130 once the front is
+# gone and 124 at the limit, with the program still running.
+attend() {
+  while kill -0 "$1" 2>/dev/null; do
+    [ "$SECONDS" -lt "$END" ] || return 124
+    front_gone 0.3 && return 130
+  done
+  wait "$1"
+}
+
+# Switches bench mode, and waits for that no longer than the switch's limit.
+# An `on` that ends after the wait was given up is undone by its own shell,
+# which has the lock until then.
+switch() {
+  local pipe code='' until=$((SECONDS + SWITCH_LIMIT))
+  exec {pipe}< <(
+    sudo -n bench-mode "$1" >&2 </dev/null
+    code=$?
+    # Not before the switch, which would inherit it. Nobody reading makes `echo` fail.
+    trap '' PIPE
+    if ! echo "$code" 2>/dev/null && [ "$1" = on ]; then
+      sudo -n bench-mode off >&2 </dev/null && say "bench mode off again, after a late on"
+    fi
+  )
+  while [ -z "$code" ] && [ "$SECONDS" -lt "$until" ]; do
+    read -r -t 1 code <&"$pipe"
+    # The shell ended without a word.
+    [ $? = 1 ] && [ -z "$code" ] && code=1
+  done
+  exec {pipe}<&-
+  [ -n "$code" ] || say "bench-mode $1 hasn't ended in $SWITCH_LIMIT s"
+  return "${code:-124}"
+}
+
+# Whether every core is held at 2.0 GHz: the governor's limits, not the
+# current clock, which lags after the switch.
+clocks_fixed() {
+  local cores=0 off=0 c
+  for c in "${BENCH_CPUFREQ:-/sys/devices/system/cpu}"/cpu[0-9]*/cpufreq; do
     cores=$((cores + 1))
     [ "$(cat "$c/scaling_min_freq")" = 2000000 ] && [ "$(cat "$c/scaling_max_freq")" = 2000000 ] ||
       off=$((off + 1))
   done
-  if [ "$cores" = 0 ] || [ "$off" != 0 ]; then
-    echo "== $off of $cores cores aren't fixed at 2.0 GHz: stopping"
-    exit 1
-  fi
-fi
+  [ "$cores" != 0 ] && [ "$off" = 0 ] && return
+  say "$off of $cores cores aren't fixed at 2.0 GHz: stopping"
+  return 1
+}
 
-# In the background and waited for, so a signal reaches the trap at once.
-timeout -k 60 "$LIMIT" docker run --rm --init --sig-proxy=false --name "$NAME" \
-  --cpuset-cpus=2,4,6,8 --shm-size=2g \
-  --user "$(id -u):$(id -g)" -e "HOME=/work/$RESULTS/.home" \
-  -e COMPARE_MACHINE=bench-machine-1 -e "COMPARE_MODE=$MODE" -e "COMPARE_COMMIT=$COMMIT" \
-  -v "$PWD":/work -w /work editor-compare \
-  bash -lc 'pnpm install --frozen-lockfile && exec pnpm --filter editor compare "$@"' compare --out "$OUT" "$@" 9>&- &
-DOCKER=$!
-wait "$DOCKER"
-code=$?
-if [ "$code" = 124 ]; then echo "== stopped after $LIMIT (BENCH_LIMIT)"; fi
-# From 124 on the client was ended, not the container: the cleanup sees to that.
-if [ "$code" -lt 124 ]; then DOCKER=; fi
-echo "== container exit $code $(date -Is)"
-exit "$code"
+# Runs the container to its end, or ends it.
+container() {
+  local name="editor-compare-$$" client code until
+  docker run --rm --init --sig-proxy=false --name "$name" \
+    --cpuset-cpus=2,4,6,8 --shm-size=2g \
+    --user "$(id -u):$(id -g)" -e "HOME=/work/$RESULTS/.home" \
+    -e COMPARE_MACHINE=bench-machine-1 -e "COMPARE_MODE=$MODE" -e "COMPARE_COMMIT=$COMMIT" \
+    -v "$PWD":/work -w /work editor-compare \
+    bash -lc 'pnpm install --frozen-lockfile && exec pnpm --filter editor compare "$@"' compare --out "$OUT" "$@" \
+    9>&- </dev/null &
+  client=$!
+  attend "$client"
+  code=$?
+  # Again while the client runs: there may not be a container to stop yet. No
+  # longer than 2 minutes, so a Docker that hangs doesn't keep bench mode on.
+  until=$((SECONDS + 120))
+  while kill -0 "$client" 2>/dev/null && [ "$SECONDS" -lt "$until" ]; do
+    timeout -s KILL 30 docker stop -t 10 "$name" >/dev/null 2>&1 9>&-
+    sleep 0.3
+  done
+  kill -9 "$client" 2>/dev/null
+  # One its client left behind. After a run that ended by itself there's none.
+  timeout -s KILL 30 docker rm -f "$name" >/dev/null 2>&1 9>&-
+  return "$code"
+}
+
+guard() {
+  local code build
+  # Caught, so nothing but `kill -9` ends the guard, and not ignored, which its programs would inherit.
+  trap : HUP INT QUIT TERM PIPE USR1 USR2 ALRM VTALRM PROF XCPU XFSZ IO PWR
+  END=$((SECONDS + LIMIT))
+  exec 9>"$BENCH/.lock"
+  flock -n 9 || { say "another bench run holds $BENCH/.lock"; return 1; }
+  COMMIT="$(git rev-parse HEAD)"
+  if [ -n "$(git status --porcelain)" ]; then COMMIT="$COMMIT, with local changes"; fi
+  # A folder for each run, relative to the shell, so no two runs' results mix.
+  OUT="comparison-results/$MODE-$(date +%Y%m%d-%H%M%S)"
+  say "start, $MODE, $COMMIT, results in $OUT"
+
+  # Playwright's image at the repo's version, with Node and pnpm: plant's.
+  docker build -q -t editor-compare apps/dashboards/plant/comparison 9>&- </dev/null &
+  build=$!
+  attend "$build"
+  code=$?
+  if [ "$code" != 0 ]; then
+    kill -9 "$build" 2>/dev/null
+    say "no image (exit $code)"
+    return "$code"
+  fi
+
+  if [ "$MODE" = smoke ]; then
+    container "$@"
+    code=$?
+  else
+    if switch on; then
+      say "bench mode on"
+      if front_gone 0.01; then code=130; elif clocks_fixed; then
+        container "$@"
+        code=$?
+      else code=1; fi
+    else
+      say "bench mode didn't go on"
+      code=1
+    fi
+    # Reached from every line above: nothing in between returns or exits.
+    if switch off; then
+      say "bench mode off"
+    else
+      say "BENCH MODE IS STILL ON: run sudo -n bench-mode off"
+      code=1
+    fi
+  fi
+  # What a run that was cut short couldn't remove itself.
+  rm -rf "apps/editor/shell/$OUT"/editor-compare-*
+  case "$code" in
+    124) say "stopped at the limit of $LIMIT s (BENCH_LIMIT)" ;;
+    130) say "stopped with the script that started it" ;;
+  esac
+  say "exit $code"
+  return "$code"
+}
+
+# --- The front. ---
+
+front() {
+  local log="$BENCH/editor-compare-$MODE.log" from guard viewer code told=
+  touch "$log" || return 1
+  from=$(stat -c %s "$log")
+  exec 8> >(exec setsid "$SELF" --guard "$MODE" "$@" >>"$log" 2>&1)
+  guard=$!
+  # Shows the log until the guard is done, whoever else gets a signal.
+  (trap '' HUP INT TERM; exec tail -c "+$((from + 1))" -f -s 0.2 --pid="$guard" "$log") 8>&- &
+  viewer=$!
+  # Each only closes the pipe, so any number of them, at any moment, is one.
+  trap '' HUP
+  trap 'told=130; exec 8>&-' INT
+  trap 'told=143; exec 8>&-' TERM
+  # A signal ends a `wait` early.
+  while :; do
+    wait "$guard"
+    code=$?
+    kill -0 "$guard" 2>/dev/null || break
+  done
+  wait "$viewer"
+  return "${told:-$code}"
+}
+
+main() {
+  local as=front
+  if [ "${1:-}" = --guard ]; then as=guard; shift; fi
+  MODE="${1:-}"
+  case "$MODE" in
+    smoke | measured) shift ;;
+    *) echo "the mode is smoke or measured, not '$MODE'" >&2; return 2 ;;
+  esac
+  LIMIT=$(seconds "${BENCH_LIMIT:-8h}") && SWITCH_LIMIT=$(seconds "${BENCH_SWITCH_LIMIT:-2m}") ||
+    { echo "a limit is a number with s, m or h" >&2; return 2; }
+  SELF=$(realpath "$0")
+  BENCH="${BENCH_DIR:-$HOME/bench}"
+  # The repo root: the container mounts the whole workspace, as pnpm needs it.
+  cd "$(dirname "$SELF")/../../../.." || return 1
+  mkdir -p "$BENCH" "$RESULTS/.home" || return 1
+  "$as" "$@"
+}
+
+# Read whole before it runs, so a change to the file can't change a run.
+main "$@"
+exit $?

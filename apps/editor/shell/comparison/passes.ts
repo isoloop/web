@@ -17,7 +17,7 @@
 // the file. The typed text is never a valid query, so typing publishes no
 // plan, and each key changes the error line, which repeats the text: that is
 // the text whose change the typing figure waits for, in every build.
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -31,6 +31,7 @@ import {
 } from '@playwright/test';
 import { cpuDelta, cpuOf, pageMetrics, processes, type Proc } from 'compare/probes';
 import { PORTS } from '../src/remotes.ts';
+import { endProgramsOn } from './cleanup.ts';
 import { scriptOf, type Script } from './loaded.ts';
 import { sampleMemory, type Peak } from './memory.ts';
 import {
@@ -109,6 +110,8 @@ export interface PassOptions {
   timeoutMs: number;
   /** The longest the page may take over one small question, ms. */
   answerMs: number;
+  /** The longest a browser may take to close, ms: past it, it's ended. */
+  closeMs: number;
 }
 
 export interface Run {
@@ -398,8 +401,7 @@ export const plainError = (e: unknown): string =>
  *
  * - **A result:** the page said its engine or its parse stopped, the page
  *   crashed or stopped answering, or the build didn't finish in the time every
- *   build gets. Running
- *   that one again would drop the slowest build's rounds and keep the others'.
+ *   build gets. Running that one again would drop the slowest build's rounds and keep the others'.
  * - **No result, so the round runs again:** anything else thrown, such as a
  *   browser that didn't launch, a page that didn't load or the feed not answering.
  */
@@ -416,19 +418,6 @@ export function settle(out: Measured, crashed: boolean, thrown?: unknown): void 
   } else delete out.stage;
 }
 
-/** Ends the browser this run started on `profile`, a folder no other program has. */
-function endBrowser(profile: string): void {
-  if (!existsSync('/proc')) return;
-  for (const id of readdirSync('/proc').filter((d) => /^\d+$/.test(d))) {
-    try {
-      const args = readFileSync(`/proc/${id}/cmdline`, 'utf8');
-      if (Number(id) !== process.pid && args.includes(profile)) process.kill(Number(id), 'SIGKILL');
-    } catch {
-      // It ended by itself, or isn't this user's.
-    }
-  }
-}
-
 /** Opens a page of its own for `run`, and measures it. */
 export async function runPage(run: Run, options: PassOptions): Promise<Measured> {
   const out: Measured = { stopped: false, stage: 'launch', errors: [] };
@@ -439,7 +428,13 @@ export async function runPage(run: Run, options: PassOptions): Promise<Measured>
   /** What has to stop however the page ends, or it would keep this process alive. */
   const atEnd: (() => unknown)[] = [];
   try {
-    context = await ENGINES[run.engine].launchPersistentContext(profile, { viewport: VIEWPORT });
+    context = await ENGINES[run.engine].launchPersistentContext(profile, {
+      viewport: VIEWPORT,
+      // The run ends its browsers itself (cleanup.ts), and no page is measured after a signal.
+      handleSIGINT: false,
+      handleSIGTERM: false,
+      handleSIGHUP: false,
+    });
     const browser = context.browser();
     if (!browser) throw new Error('no browser behind the persistent context');
     const crash = (page: Page) => page.on('crash', () => (crashed = true));
@@ -467,8 +462,8 @@ export async function runPage(run: Run, options: PassOptions): Promise<Measured>
     for (const stop of atEnd) stop();
     // A browser that doesn't close would run beside the next page.
     if (context)
-      await timeLimit(30_000, 'end to the browser', context.close()).catch(() =>
-        endBrowser(profile),
+      await timeLimit(options.closeMs, 'end to the browser', context.close()).catch(() =>
+        endProgramsOn(profile),
       );
     rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
   }

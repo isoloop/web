@@ -22,6 +22,23 @@ export async function policyOf(url: string): Promise<Policy> {
   return { page: page.headers.get(HEADER), scripts: script.headers.get(HEADER) };
 }
 
+/**
+ * The policy each page of the run is served with: the three builds behind
+ * `shell`, and the readers' own build behind `readers` when it's used. Throws
+ * when one is wrong ({@link policyProblem}), so nothing is measured.
+ */
+export async function servedPolicies(shell: string, readers?: string): Promise<Policies> {
+  const all: Policies = {
+    '/': await policyOf(shell),
+    '/native/': await policyOf(`${shell}native/`),
+    '/native-workers/': await policyOf(`${shell}native-workers/`),
+    ...(readers === undefined ? {} : { [READERS]: await policyOf(readers) }),
+  };
+  const wrong = policyProblem(all);
+  if (wrong) throw new Error(wrong);
+  return all;
+}
+
 /** What's wrong with the policies, if anything: every page has one, and the readers' build the published one's. */
 export function policyProblem(all: Policies): string | undefined {
   for (const [path, p] of Object.entries(all))

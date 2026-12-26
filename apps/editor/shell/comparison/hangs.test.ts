@@ -1,6 +1,7 @@
 // A page that hangs or stops never holds up the run: `runPage` comes back, with
 // nothing left running, and says the page stopped. The browser is a stand-in
 // whose page answers or doesn't, as each test sets it.
+import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +10,12 @@ import { runPage, type Pass, type PassOptions } from './passes.ts';
 import type { Snapshot } from './probe.ts';
 
 /** What the page never answers; anything else, at once. */
-const page = vi.hoisted(() => ({ hangsAt: new Set<string>(), closed: 0 }));
+const page = vi.hoisted(() => ({
+  hangsAt: new Set<string>(),
+  closed: 0,
+  /** The browser: a program with the profile in its command line, as a real one has. */
+  browser: undefined as ChildProcess | undefined,
+}));
 const { on, asked } = vi.hoisted(() => ({
   on: (what: string, value?: unknown): Promise<unknown> =>
     page.hangsAt.has(what) ? new Promise(() => {}) : Promise.resolve(value),
@@ -47,10 +53,16 @@ vi.mock('@playwright/test', () => {
     browser: () => ({ version: () => '1', newBrowserCDPSession: () => Promise.resolve(cdp) }),
     close: () => {
       page.closed += 1;
-      return Promise.resolve();
+      return on('close');
     },
   };
-  const engine = { launchPersistentContext: () => on('launch', context) };
+  const engine = {
+    launchPersistentContext: (profile: string) => {
+      if (page.hangsAt.has('close'))
+        page.browser = spawn('sh', ['-c', 'sleep 30; :', profile], { stdio: 'ignore' });
+      return on('launch', context);
+    },
+  };
   return { chromium: engine, firefox: engine };
 });
 
@@ -75,6 +87,7 @@ const run = (pass: Pass, hangsAt: string[]) => {
     memoryMs: 5,
     timeoutMs: 60,
     answerMs: 60,
+    closeMs: 60,
   };
   return runPage({ pass, engine: 'chromium', build: 'native', mib: 1, file: 'f' }, options);
 };
@@ -113,6 +126,29 @@ describe('a page that hangs', () => {
         error: 'no answer from the page in 0.06 s',
       });
     }
+  });
+  it('stops whichever call finds out that it hangs', async () => {
+    // The CPU reading after the parse is the first to go unanswered.
+    let n = 0;
+    vi.spyOn(page.hangsAt, 'has').mockImplementation(
+      (what) => what === 'snapshot' || (what === 'Performance.getMetrics' && (n += 1) > 1),
+    );
+    expect(await run('undisturbed', [])).toMatchObject({
+      stopped: true,
+      error: 'no answer from the page in 0.06 s',
+    });
+  });
+  it('is given up when a call without a limit of its own never comes back', async () => {
+    const out = await run('typing', ['focus']);
+    expect(out.failed).toBe(true);
+    expect(out.error).toContain('no end to the page');
+  });
+  it.skipIf(process.platform !== 'linux')('is ended when its browser doesn’t close', async () => {
+    await run('scroll', ['close']);
+    const { browser } = page;
+    if (!browser) throw new Error('no browser was started');
+    await vi.waitFor(() => expect(browser.signalCode).toBe('SIGKILL'), 5_000);
+    expect(readdirSync(profiles)).toEqual([]);
   });
   it('isn’t measured when it hangs before it has the file: the round runs again', async () => {
     for (const what of ['arm', 'now']) {

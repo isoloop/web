@@ -37,6 +37,13 @@ function number(option: string, text: string, min: number, max = Infinity): numb
   return n;
 }
 
+/** A number of times: a whole one. */
+function whole(option: string, text: string, min: number): number {
+  const n = number(option, text, min);
+  if (!Number.isInteger(n)) throw new Error(`--${option}: not a whole number: ${text}`);
+  return n;
+}
+
 /** The passes whose sizes have no default: they need a parse long enough for their samples. */
 const DURING: ReadonlySet<Pass> = new Set(['typing', 'scroll', 'crash', 'readers']);
 
@@ -92,7 +99,7 @@ export function readArgs(argv: string[]): Args {
     passes,
     engines,
     sizes,
-    rounds: number('rounds', v.rounds, 1),
+    rounds: whole('rounds', v.rounds, 1),
     out: v.out,
     profiles: v.profiles,
     crashAt: number('crash-at', v['crash-at'], 0, 1),
@@ -100,7 +107,7 @@ export function readArgs(argv: string[]): Args {
     memoryMs: number('memory-ms', v['memory-ms'], 0),
     settleMs: number('settle-ms', v['settle-ms'], 0),
     timeoutMs: number('timeout-s', v['timeout-s'], 1) * 1_000,
-    retries: number('retries', v.retries, 0),
+    retries: whole('retries', v.retries, 0),
     build: !v['no-build'],
     summaryOnly: v['summary-only'],
   };

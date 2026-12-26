@@ -16,12 +16,22 @@ export type Recorded = Result & {
 const pathOf = (r: Pick<Result, 'pass' | 'engine' | 'build' | 'mib' | 'round'>): string =>
   join(r.pass, r.engine, `${r.mib}mib`, `${r.build.replace(':', '-')}-run${r.round}.json`);
 
-/** Runs one round's builds for a pass, a browser and a size, again when one of them is left out. */
+/** Where the runs go, by their paths in the results folder. */
+export interface Store {
+  write(path: string, run: Recorded): void;
+  move(from: string, to: string): void;
+}
+
+/**
+ * Runs one round's builds for a pass, a browser and a size, again when one of
+ * them is left out. Each run is written as its page ends, under `unfinished/`,
+ * and moved once its round is done, so a run cut short loses none.
+ */
 export async function runSet(
   set: { pass: Pass; engine: EngineName; mib: number; round: number; file: string },
   retries: number,
   measured: (run: Run) => Promise<Measured>,
-  keep: (path: string, run: Recorded) => void,
+  store: Store,
 ): Promise<void> {
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     const runs: Recorded[] = [];
@@ -42,12 +52,14 @@ export async function runSet(
         ...(why.length > 0 ? { rejected: why } : {}),
         raw,
       };
+      store.write(join('unfinished', `try${attempt + 1}`, pathOf(run)), run);
       runs.push(run);
     }
     const left = runs.some((r) => r.rejected);
     // A set with a run left out goes as a whole, so a round's builds always ran together.
+    const to = left ? join('rejected', `try${attempt + 1}`) : '';
     for (const r of runs)
-      keep(left ? join('rejected', `try${attempt + 1}`, pathOf(r)) : pathOf(r), r);
+      store.move(join('unfinished', `try${attempt + 1}`, pathOf(r)), join(to, pathOf(r)));
     if (!left) return;
   }
 }
