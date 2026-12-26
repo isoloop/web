@@ -8,7 +8,7 @@ The [large-file editor](../../README.md) opens a log file, parses it and lets yo
 
 Measured on 2026-12-26 on [bench machine 1](../../../../bench/machines.md): an x64 laptop CPU, 4 cores at 2.0 GHz, headless Chromium 158 and Firefox 159, five rounds. The app is this repo at `3612937`, on `@isoloop/*` 0.3.0-next.5. The files are 1, 10, 60 and 200 MiB of generated NDJSON logs.
 
-**How to read the figures.** Each is the median of five rounds. A difference is the Isoloop build's figure minus the other's in the same round: the median, with the lowest and highest round in brackets. So a difference isn't always the gap between the two medians beside it. **Painted** means that the browser was about to paint the frame that shows the change. It isn't the moment the pixels light up. The tables show painted times, and [the details](#when-the-page-had-the-change) have the time the page itself had the change. A difference under about 10% in one cell is too close to call by itself. Where a smaller one is named below, it went the same way in all five rounds, and the text says so.
+**How to read the figures.** Each is the median of five rounds. A difference is the Isoloop build's figure minus the other's in the same round: the median, with the lowest and highest round in brackets. So a difference isn't always the gap between the two medians beside it. **Painted** means that the browser was about to paint the frame that shows the change. It isn't the moment the pixels light up. The tables show painted times, and [the details](#when-the-page-had-the-change) have the time the page itself had the change. A difference under about 10% in one cell is too close to call by itself. Where the text below names a smaller one, it says whether it went the same way in all five rounds.
 
 ## Findings
 
@@ -62,7 +62,7 @@ What Isoloop adds to this app beyond a worker isn't a speed figure:
 
 ## The numbers
 
-The [full summary](summary.md) has every figure at every size. It was made from the raw files by the runner as it is now, not as it was at `3612937`: the figures are the same, and it adds the frames of each page read and leaves out the sampled memory peaks at 1 and 10 MiB, which came from a few samples.
+The [full summary](summary.md) has the timings, CPU, memory and counts of each test, at every size that test ran. The script sizes are in [`loaded.json`](loaded.json). The summary was made from the raw files by the runner as it is now, not as it was at `3612937`: the figures are the same, and it adds the frames of each page read and leaves out the sampled memory peaks at 1 and 10 MiB, which came from a few samples.
 
 ### The parse
 
@@ -264,7 +264,7 @@ In both browsers Isoloop's reads take more frames than the other builds'. In Chr
 <details>
 <summary><code>useWatch</code> and <code>useTopic</code> on <code>parse.stats</code></summary>
 
-The engine sends its counts at most every 100 ms, so at most about 10 records a second. In this run it was 8.4 to 9.7 a second at 60 and 200 MiB. At that rate both readers get every record: each record came in a message of its own, the editor was handed every value, and none was missed in a gap.
+The engine sends its counts at most every 100 ms during the parse, and once more at its end, so about 10 records a second at most on a long parse. In this run it was 8.4 to 9.7 a second at 60 and 200 MiB. At that rate both readers get every record: each record came in a message of its own, the editor was handed every value, and none was missed in a gap.
 
 | Records on the topic = values received = messages that brought them | 1 MiB | 10 MiB | 60 MiB | 200 MiB |
 | --- | ---: | ---: | ---: | ---: |
