@@ -189,7 +189,7 @@ function writeSummary(out: string): void {
   writeFileSync(join(out, 'summary.md'), text);
 }
 
-/** What each build's page loaded in one undisturbed run, and the code behind the topics, which the native pages load and never use. */
+/** What each build's page loaded in one undisturbed run, and the code behind the topics: the native pages load it and build the schemas with it, but never publish or read a topic. */
 function writeLoaded(out: string, maps: string): void {
   const runs = readResults(join(out, 'undisturbed'));
   const loaded: Partial<Record<Build, ReturnType<typeof sized>>> = {};
