@@ -87,6 +87,9 @@ describe('the summary a run writes', () => {
       const sizes = { crash: [1], typing: [], scroll: [], undisturbed: [], readers: [], files: [] };
       const args = { rounds: 2, passes: ['crash'], engines: ['chromium', 'firefox'], sizes };
       write('run.json', { args });
+      // Cut off halfway, as a full disk leaves it.
+      mkdirSync(join(out, at), { recursive: true });
+      writeFileSync(join(out, at, 'isoloop-run3.json'), '{"pass": "cra');
       // The second round was cut short after its first page, which had stopped.
       write(`unfinished/try1/${at}/isoloop-run2.json`, {
         ...base,
@@ -112,10 +115,13 @@ describe('the summary a run writes', () => {
         write(`${at}/${build}-run1.json`, { ...base, build, attempt: 2, figures: { parseMs: 5 } });
       const run = fileURLToPath(new URL('./run.ts', import.meta.url));
       const done = spawnSync('node', [run, '--summary-only', '--out', out], { encoding: 'utf8' });
-      expect(done.stderr).toBe('');
+      expect(done.stderr).toBe(`skipped, can’t be read:\n- \`${at}/isoloop-run3.json\`\n`);
       const text = readFileSync(join(out, 'summary.md'), 'utf8');
       expect(text).toMatch(/Native \+ worker, round 1.*page stopped during parse \(it stopped\)/);
       expect(text).toContain('1 engine restarts, not 0');
+      expect(text).toContain(
+        `can’t be read\n\nNo figure has them.\n\n- \`${at}/isoloop-run3.json\``,
+      );
       expect(text).toMatch(/Isoloop, round 2.*\(it hung\); its round never finished/);
       expect(text).toContain('### firefox, 1 MiB, 0 of 2 rounds\n\nNo page was measured.');
     } finally {

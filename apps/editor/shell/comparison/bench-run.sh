@@ -27,17 +27,22 @@
 # from here, as it runs as root: the log says so, and ~/bench/.lock, which
 # keeps two bench runs from overlapping, stays taken until it's done.
 #
-# Docker gets about BENCH_STOP_LIMIT (default 2m, and up to a minute more) to
+# Docker gets about BENCH_STOP_LIMIT (default 2m, and up to 1.5 minutes more) to
 # stop the container. After that bench mode goes off all the same, and the log
 # names the container that may still run: `docker rm -f <name>`.
 #
-# Bench mode stays on only when `bench-mode off` itself fails or hangs, or the
-# guard is ended by `kill -9` or a power cut: run `sudo -n bench-mode off` then.
+# Bench mode can stay on in three cases only; run `sudo -n bench-mode off` then:
+# - `bench-mode off` itself fails or hangs. The log says so.
+# - `kill -9` to the guard's helper shell during a switch. The log says to check.
+# - `kill -9` to the guard (`pkill -9 -f bench-run.sh` does both), or a power
+#   cut. Nothing says so, and the container may still run too.
 #
 # Output: ~/bench/editor-compare-<mode>.log, and apps/editor/shell/comparison-results/<mode>-<time>/,
 # where each page is written as it ends and the summary after each set of builds.
 set -u
 RESULTS=apps/editor/shell/comparison-results
+# Every signal that would end a shell and can be caught.
+SIGNALS='HUP INT QUIT TERM PIPE USR1 USR2 ALRM VTALRM PROF XCPU XFSZ IO PWR'
 STILL_ON='BENCH MODE IS STILL ON: run sudo -n bench-mode off'
 
 say() { echo "== $* $(date -Is)"; }
@@ -45,10 +50,11 @@ say() { echo "== $* $(date -Is)"; }
 # `90`, `90s`, `5m` or `8h` in seconds.
 seconds() {
   [[ "$1" =~ ^([0-9]+)([smh]?)$ ]] || return 1
+  # Base 10, whatever zeros it starts with.
   case "${BASH_REMATCH[2]}" in
-    h) echo $((BASH_REMATCH[1] * 3600)) ;;
-    m) echo $((BASH_REMATCH[1] * 60)) ;;
-    *) echo "${BASH_REMATCH[1]}" ;;
+    h) echo $((10#${BASH_REMATCH[1]} * 3600)) ;;
+    m) echo $((10#${BASH_REMATCH[1]} * 60)) ;;
+    *) echo $((10#${BASH_REMATCH[1]})) ;;
   esac
 }
 
@@ -79,10 +85,11 @@ attend() {
 switch() {
   local pipe code='' until=$((SECONDS + SWITCH_LIMIT))
   exec {pipe}< <(
+    # A subshell drops the guard's traps, and a signal must not end it before the
+    # switch, which runs on as root. It catches PIPE too, so `echo` can fail.
+    trap : $SIGNALS
     sudo -n bench-mode "$1" >&2 </dev/null
     code=$?
-    # Not before the switch, which would inherit it. Nobody reading makes `echo` fail.
-    trap '' PIPE
     if ! echo "$code" 2>/dev/null && [ "$1" = on ]; then
       # To the log: nobody reads the pipe any more.
       if sudo -n bench-mode off >&2 </dev/null; then say "bench mode off again, after a late on" >&2
@@ -91,8 +98,11 @@ switch() {
   )
   while [ -z "$code" ] && [ "$SECONDS" -lt "$until" ]; do
     read -r -t 1 code <&"$pipe"
-    # The shell ended without a word.
-    [ $? = 1 ] && [ -z "$code" ] && code=1
+    # The shell ended without a word: `kill -9`, as it catches the rest.
+    if [ $? = 1 ] && [ -z "$code" ]; then
+      say "the shell around bench-mode $1 was killed, and the switch may still run: CHECK BENCH MODE, and run sudo -n bench-mode off"
+      code=1
+    fi
   done
   exec {pipe}<&-
   [ -n "$code" ] || say "bench-mode $1 hasn't ended in $SWITCH_LIMIT s"
@@ -115,7 +125,7 @@ clocks_fixed() {
 
 # Runs the container to its end, or ends it.
 container() {
-  local name="editor-compare-$$" client code until
+  local name="editor-compare-$$" client code until left
   docker run --rm --init --sig-proxy=false --name "$name" \
     --cpuset-cpus=2,4,6,8 --shm-size=2g \
     --user "$(id -u):$(id -g)" -e "HOME=/work/$RESULTS/.home" \
@@ -133,18 +143,34 @@ container() {
     timeout -s KILL 30 docker stop -t 10 "$name" >/dev/null 2>&1 9>&-
     sleep 0.3
   done
-  if kill -9 "$client" 2>/dev/null; then say "Docker didn't stop the container $name: it may still run"; fi
+  kill -9 "$client" 2>/dev/null
   # One its client left behind. After a run that ended by itself there's none.
-  timeout -s KILL 30 docker rm -f "$name" >/dev/null 2>&1 9>&-
+  for _ in 1 2 3; do
+    timeout -s KILL 10 docker rm -f "$name" >/dev/null 2>&1 9>&-
+    left=$(timeout -s KILL 10 docker ps -aq --filter "name=^$name\$" 2>/dev/null 9>&-) &&
+      [ -z "$left" ] && return "$code"
+    sleep 0.5
+  done
+  say "Docker didn't remove the container $name: it may still run"
   return "$code"
+}
+
+# The guard's last words: why a run was cut short, and its exit code $1.
+ended() {
+  case "$1" in
+    124) say "stopped at the limit of $LIMIT s (BENCH_LIMIT)" ;;
+    130) say "stopped with the script that started it" ;;
+  esac
+  say "exit $1"
+  return "$1"
 }
 
 guard() {
   local code build
   # Caught, so nothing but `kill -9` ends the guard, and not ignored, which its programs would inherit.
-  trap : HUP INT QUIT TERM PIPE USR1 USR2 ALRM VTALRM PROF XCPU XFSZ IO PWR
+  trap : $SIGNALS
   END=$((SECONDS + LIMIT))
-  exec 9>"$BENCH/.lock"
+  exec 9>"$BENCH/.lock" || { say "can't write $BENCH/.lock"; return 1; }
   flock -n 9 || { say "another bench run holds $BENCH/.lock"; return 1; }
   COMMIT="$(git rev-parse HEAD)"
   if [ -n "$(git status --porcelain)" ]; then COMMIT="$COMMIT, with local changes"; fi
@@ -159,8 +185,9 @@ guard() {
   code=$?
   if [ "$code" != 0 ]; then
     kill -9 "$build" 2>/dev/null
-    say "no image (exit $code)"
-    return "$code"
+    say "no image"
+    ended "$code"
+    return
   fi
 
   if [ "$MODE" = smoke ]; then
@@ -187,12 +214,7 @@ guard() {
   fi
   # What a run that was cut short couldn't remove itself.
   rm -rf "apps/editor/shell/$OUT"/editor-compare-*
-  case "$code" in
-    124) say "stopped at the limit of $LIMIT s (BENCH_LIMIT)" ;;
-    130) say "stopped with the script that started it" ;;
-  esac
-  say "exit $code"
-  return "$code"
+  ended "$code"
 }
 
 # --- The front. ---

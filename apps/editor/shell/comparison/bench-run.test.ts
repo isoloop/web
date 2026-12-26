@@ -16,14 +16,20 @@ const SCRIPT = fileURLToPath(new URL('./bench-run.sh', import.meta.url));
  * runs on without its client, as a real one does, until it's stopped.
  */
 const DOCKER = `#!/usr/bin/env bash
-echo "docker $1" >> "$STUB_DIR/calls"
+[ "$1" = ps ] || echo "docker $1" >> "$STUB_DIR/calls"
+# A client with the lock's file open would hold the lock after the guard.
+[ ! -e /proc/$$/fd/9 ] || echo "docker $1 has the lock" >> "$STUB_DIR/calls"
 id() { cat "$STUB_DIR/container" 2>/dev/null; }
 case "$1" in
-  build) sleep "\${STUB_IMAGE:-0}"; exit "\${STUB_BUILD:-0}" ;;
+  build)
+    echo $PPID > "$STUB_DIR/guard"
+    echo $$ > "$STUB_DIR/build"
+    [ -z "\${STUB_IMAGE:-}" ] || exec sleep "$STUB_IMAGE"
+    exit "\${STUB_BUILD:-0}" ;;
   run)
     printf '%s\\n' "$@" > "$STUB_DIR/args"
     if [ -n "\${STUB_WAIT:-}" ]; then
-      echo $PPID > "$STUB_DIR/guard"
+      echo $$ > "$STUB_DIR/runner"
       touch "$STUB_DIR/client"
       # Docker's service creates it, whatever happens to this client.
       setsid -f bash -c 'sleep "\${STUB_CREATE:-0}"; echo $$ > "$STUB_DIR/new"; mv "$STUB_DIR/new" "$STUB_DIR/container"; exec sleep "$STUB_WAIT"'
@@ -32,11 +38,15 @@ case "$1" in
       exit 137
     fi
     exit "\${STUB_EXIT:-0}" ;;
+  ps) kill -0 "$(id)" 2>/dev/null && echo c0ffee; exit 0 ;;
   # Both fail when there's no container.
   stop | rm) [ -n "\${STUB_DEAF:-}" ] || kill "$(id)" 2>/dev/null ;;
 esac
 `;
 const SUDO = `#!/usr/bin/env bash
+# Root's, so the user's signals don't reach it.
+trap '' HUP INT QUIT TERM PIPE USR1
+echo $PPID > "$STUB_DIR/helper"
 echo "sudo $*" >> "$STUB_DIR/calls"
 # Like the real one, it says something: a closed log must not stop it.
 echo "bench mode: $*"
@@ -143,13 +153,24 @@ const containerRuns = (): boolean => {
   }
 };
 const running = (): boolean => existsSync(join(dir, 'container'));
+const turningOff = (): boolean => calls().includes(OFF);
+/** The process whose id a stand-in wrote down. */
+const idOf = (file: string): number => Number(readFileSync(join(dir, file), 'utf8'));
+/** `ready`, and sends a signal the first time it holds: not to the script, but to `target`. */
+const sends =
+  (ready: () => boolean, signal: NodeJS.Signals, target: () => number) => (): boolean => {
+    if (!ready()) return false;
+    process.kill(target(), signal);
+    return true;
+  };
 const creating = (): boolean => existsSync(join(dir, 'client'));
 const switching = (): boolean => calls().includes(ON);
 
 // `flock` and the clocks' files are Linux's, as the bench machine is.
 describe.skipIf(process.platform !== 'linux')('bench-run.sh', { timeout: 90_000 }, () => {
   it('turns bench mode on after the image is built, and off after the run', async () => {
-    expect(await run('measured')).toBe(0);
+    // A limit may start with a zero.
+    expect(await run('measured', { BENCH_LIMIT: '08h' })).toBe(0);
     expect(calls()).toEqual([
       'docker build',
       ON,
@@ -237,6 +258,39 @@ describe.skipIf(process.platform !== 'linux')('bench-run.sh', { timeout: 90_000 
       expect([isOff(), containerRuns()], signal).toEqual([true, false]);
     }
   });
+  it('waits for the switch when a signal reaches the guard’s whole group', async () => {
+    // As `pkill -f bench-run.sh` does: the guard's helper shell gets it too.
+    for (const signal of ['SIGTERM', 'SIGHUP', 'SIGUSR1', 'SIGPIPE'] as const)
+      for (const [ready, env] of [
+        [switching, { STUB_SWITCH: '0.5' }],
+        [turningOff, { STUB_SWITCH_OFF: '0.5' }],
+      ] as const) {
+        rmSync(join(dir, 'calls'), { force: true });
+        const when = sends(ready, signal, () => -idOf('guard'));
+        // oxlint-disable-next-line no-await-in-loop -- one run at a time
+        const code = await run('measured', { STUB_WAIT: '', ...env }, { signals: [], when });
+        expect(code, `${signal}, ${ready.name}`).toBe(0);
+        expect(calls().filter((c) => c.startsWith('switched'))).toEqual([
+          'switched on',
+          'switched off',
+        ]);
+        expect(isOff()).toBe(true);
+      }
+    expect(log()).not.toContain('BENCH MODE');
+  });
+  it('says to check bench mode when its helper shell is ended by kill -9', async () => {
+    const when = sends(switching, 'SIGKILL', () => idOf('helper'));
+    expect(await run('measured', { STUB_SWITCH: '1' }, { signals: [], when })).toBe(1);
+    expect(log()).toContain('CHECK BENCH MODE');
+    await vi.waitFor(() => expect(calls()).toContain('switched on'), 5_000);
+  });
+  it('names a container that its dead client left and Docker doesn’t remove', async () => {
+    const when = sends(running, 'SIGKILL', () => idOf('runner'));
+    expect(await run('measured', { STUB_DEAF: '1' }, { signals: [], when })).toBe(137);
+    expect(log()).toContain(`the container editor-compare-${idOf('guard')}: it may still run`);
+    expect(isOff()).toBe(true);
+    process.kill(idOf('container'), 'SIGKILL');
+  });
   it('turns it off though Docker hangs, and says the container may still run', async () => {
     const env = { BENCH_STOP_LIMIT: '1', STUB_WAIT: '8', STUB_DEAF: '1' };
     expect(await run('measured', env, { signals: ['SIGTERM'] })).toBe(143);
@@ -263,6 +317,8 @@ describe.skipIf(process.platform !== 'linux')('bench-run.sh', { timeout: 90_000 
   it('switches nothing when the image takes longer than the limit', async () => {
     expect(await run('measured', { BENCH_LIMIT: '1s', STUB_IMAGE: '20' })).toBe(124);
     expect(calls()).toEqual(['docker build']);
+    expect(log()).toContain('stopped at the limit of 1 s');
+    expect(() => process.kill(idOf('build'), 0)).toThrow('ESRCH');
   });
   it('gives up on a switch that hangs, and undoes it if it comes late', async () => {
     expect(await run('measured', { BENCH_SWITCH_LIMIT: '1', STUB_SWITCH: '6' })).toBe(1);
@@ -310,6 +366,12 @@ describe.skipIf(process.platform !== 'linux')('bench-run.sh', { timeout: 90_000 
     } finally {
       holder.kill();
     }
+  });
+  it('says so when the lock can’t be written', async () => {
+    mkdirSync(lock(), { recursive: true });
+    expect(await run('measured')).toBe(1);
+    expect(log()).toContain("can't write");
+    expect(log()).not.toContain('another bench run');
   });
   it('turns it off when the switch itself fails halfway', async () => {
     expect(await run('measured', { STUB_REFUSE: 'on' })).toBe(1);

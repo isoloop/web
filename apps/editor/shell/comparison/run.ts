@@ -39,7 +39,7 @@ import {
   renameSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { cpus, readArgs } from './args.ts';
@@ -143,27 +143,34 @@ const say = (r: Recorded): void => {
   console.log(`${r.pass} ${r.engine} ${r.mib} MiB, round ${r.round}, ${r.build}: ${what}`);
 };
 
-function readResults(dir: string): Recorded[] {
+/** The runs in `dir`. A file cut off halfway, as a full disk can leave, goes to `unreadable` instead. */
+function readResults(dir: string, unreadable: string[] = []): Recorded[] {
   if (!existsSync(dir)) return [];
-  return (
-    readdirSync(dir, { recursive: true, encoding: 'utf8' })
-      .filter((f) => /-run\d+\.json$/.test(f))
-      .toSorted()
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- files this runner wrote
-      .map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')) as Recorded)
-  );
+  return readdirSync(dir, { recursive: true, encoding: 'utf8' })
+    .filter((f) => /-run\d+\.json$/.test(f))
+    .toSorted()
+    .flatMap((f) => {
+      try {
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- files this runner wrote
+        return [JSON.parse(readFileSync(join(dir, f), 'utf8')) as Recorded];
+      } catch {
+        unreadable.push(join(dir, f));
+        return [];
+      }
+    });
 }
 
 /** Writes summary.md from the results so far. */
 function writeSummary(out: string): void {
-  const passes = Object.keys(BUILDS_OF).flatMap((p) => readResults(join(out, p)));
-  const rejected: Rejected[] = readResults(join(out, 'rejected')).flatMap((r) => {
+  const unreadable: string[] = [];
+  const passes = Object.keys(BUILDS_OF).flatMap((p) => readResults(join(out, p), unreadable));
+  const rejected: Rejected[] = readResults(join(out, 'rejected'), unreadable).flatMap((r) => {
     if (r.rejected) return [{ ...r, why: r.rejected }];
     // A stop is never dropped without a word, even when its round goes for another build's sake.
     return r.stopped ? [{ ...r, why: [`${stoppedLabel(r)}, left out with its round`] }] : [];
   });
   // Pages of a round that was under way when the run was cut short.
-  for (const r of readResults(join(out, 'unfinished'))) {
+  for (const r of readResults(join(out, 'unfinished'), unreadable)) {
     const what = r.rejected ?? [r.stopped ? stoppedLabel(r) : 'measured'];
     rejected.push({ ...r, why: [...what, 'its round never finished'] });
   }
@@ -171,7 +178,13 @@ function writeSummary(out: string): void {
   const run = JSON.parse(readFileSync(join(out, 'run.json'), 'utf8')) as {
     args: Asked;
   };
-  writeFileSync(join(out, 'summary.md'), summarize(passes, rejected, run.args));
+  let text = summarize(passes, rejected, run.args);
+  if (unreadable.length > 0) {
+    const files = unreadable.map((f) => `- \`${relative(out, f)}\``).join('\n');
+    text = `${text.trimEnd()}\n\n## Files that can’t be read\n\nNo figure has them.\n\n${files}\n`;
+    console.error(`skipped, can’t be read:\n${files}`);
+  }
+  writeFileSync(join(out, 'summary.md'), text);
 }
 
 /** What each build's page loaded in one undisturbed run, and the code behind the topics, which the native pages load and never use. */

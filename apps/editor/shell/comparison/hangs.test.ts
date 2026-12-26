@@ -15,6 +15,8 @@ const page = vi.hoisted(() => ({
   closed: 0,
   /** The browser: a program with the profile in its command line, as a real one has. */
   browser: undefined as ChildProcess | undefined,
+  /** What the browser was launched with. */
+  options: {},
 }));
 const { on, asked } = vi.hoisted(() => ({
   on: (what: string, value?: unknown): Promise<unknown> =>
@@ -57,7 +59,8 @@ vi.mock('@playwright/test', () => {
     },
   };
   const engine = {
-    launchPersistentContext: (profile: string) => {
+    launchPersistentContext: (profile: string, options: object) => {
+      page.options = options;
       if (page.hangsAt.has('close'))
         page.browser = spawn('sh', ['-c', 'sleep 30; :', profile], { stdio: 'ignore' });
       return on('launch', context);
@@ -126,6 +129,11 @@ describe('a page that hangs', () => {
         error: 'no answer from the page in 0.06 s',
       });
     }
+  });
+  it('leaves signals to the runner’s own cleanup', async () => {
+    await run('scroll', []);
+    const own = { handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false };
+    expect(page.options).toMatchObject(own);
   });
   it('stops whichever call finds out that it hangs', async () => {
     // The CPU reading after the parse is the first to go unanswered.
