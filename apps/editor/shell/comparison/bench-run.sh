@@ -18,7 +18,8 @@
 # - The front, the script you start, does nothing but show the log and hold a
 #   pipe to the guard. However the front ends, `kill -9` included, the pipe
 #   closes, and the guard ends the run. After Ctrl+C or a plain `kill` the front
-#   waits for that; after any other signal that ends it, the guard finishes
+#   waits for that. After any other signal that ends it, or when two signals
+#   microseconds apart make its bash itself crash (rare), the guard finishes
 #   alone, and the log says when. A hangup (a closed SSH session) ends neither:
 #   the run goes on.
 #
