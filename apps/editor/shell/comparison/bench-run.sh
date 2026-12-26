@@ -127,9 +127,13 @@ clocks_fixed() {
 # Runs the container to its end, or ends it.
 container() {
   local name="editor-compare-$$" client code until left
+  # A container on Docker's own network has IPv6 on its loopback only. There a
+  # Node server on `localhost` listens on ::1, and Node's `fetch` tries only
+  # 127.0.0.1. IPv4 first gives both the same address.
   docker run --rm --init --sig-proxy=false --name "$name" \
     --cpuset-cpus=2,4,6,8 --shm-size=2g \
     --user "$(id -u):$(id -g)" -e "HOME=/work/$RESULTS/.home" \
+    -e NODE_OPTIONS=--dns-result-order=ipv4first \
     -e COMPARE_MACHINE=bench-machine-1 -e "COMPARE_MODE=$MODE" -e "COMPARE_COMMIT=$COMMIT" \
     -v "$PWD":/work -w /work editor-compare \
     bash -lc 'pnpm install --frozen-lockfile && exec pnpm --filter editor compare "$@"' compare --out "$OUT" "$@" \

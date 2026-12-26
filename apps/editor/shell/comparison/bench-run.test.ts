@@ -314,6 +314,11 @@ describe.skipIf(process.platform !== 'linux')('bench-run.sh', { timeout: 90_000 
     expect(Date.now() - from).toBeLessThan(10_000);
     expect([isOff(), containerRuns()]).toEqual([true, false]);
   });
+  it('has Node’s servers and clients use the same address for localhost', async () => {
+    expect(await run('smoke')).toBe(0);
+    const args = readFileSync(join(dir, 'args'), 'utf8');
+    expect(args).toContain('-e\nNODE_OPTIONS=--dns-result-order=ipv4first\n');
+  });
   it('switches nothing when the image takes longer than the limit', async () => {
     expect(await run('measured', { BENCH_LIMIT: '1s', STUB_IMAGE: '20' })).toBe(124);
     expect(calls()).toEqual(['docker build']);
