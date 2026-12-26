@@ -268,6 +268,11 @@ describe('the counting script', () => {
 const reader = (build: Result['build'], round: number, figures: Result['figures']): Result =>
   Object.assign(run(build, round, figures), { pass: 'readers' as const });
 
+const read = (round: number, two: number, three: number): Result => ({
+  ...run('isoloop', round, { 'readFrames:2': two, 'readFrames:3': three }),
+  pass: 'scroll',
+});
+
 describe('summarize', () => {
   it('gives medians, and differences within each round', () => {
     const text = summarize(
@@ -393,6 +398,11 @@ describe('summarize', () => {
       for (const mib of [60, 200])
         expect(text).toContain(`### ${engine}, ${mib} MiB, 0 of 5 rounds\n\nNo page was measured.`);
     expect(text).not.toContain('Typing during the parse');
+  });
+  it('adds up the frames of all rounds’ page reads, and gives their shares', () => {
+    const text = summarize([read(1, 10, 0), read(2, 5, 5)], [], asked(2));
+    expect(text).toContain('| Isoloop | 20 | 75% | 25% | 0% | 0% |');
+    expect(text).not.toContain('| Native | 0');
   });
   it('says there were too few samples', () => {
     const text = summarize(

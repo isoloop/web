@@ -7,8 +7,10 @@ import type { Args } from './args.ts';
 import {
   DISAGREE,
   MESSAGE,
+  MIN_MEMORY_SAMPLES,
   MIN_P95_SAMPLES,
   MIN_SAMPLES,
+  READ_FRAMES,
   median,
   type Figures,
 } from './figures.ts';
@@ -126,6 +128,7 @@ const NEEDS: readonly (readonly [prefix: string, count: string])[] = [
   ['readPainted', 'readPaintedSamples'],
   ['lateFrame', 'frameSamples'],
   ['longestFrame', 'frameSamples'],
+  ['peakMb', 'memorySamples'],
 ];
 
 const show = (v: number | undefined, digits = 0): string =>
@@ -186,6 +189,30 @@ function diffCell(
   return text + held(ds.length, asked);
 }
 
+const READ_HEADS = ['2 frames or fewer', '3 frames', '4 frames', '5 or more'];
+
+/** How many frames the page reads took, a row for each build, of all its rounds together. */
+function readFrameRows(builds: readonly Build[], of: (b: Build) => readonly Result[]): string[] {
+  const rows = builds.flatMap((b) => {
+    const counts = READ_HEADS.map((_, i) =>
+      of(b).reduce((sum, r) => sum + (r.figures[`${READ_FRAMES}${i + 2}`] ?? 0), 0),
+    );
+    const all = counts.reduce((a, c) => a + c, 0);
+    if (all === 0) return [];
+    const shares = counts.map((c) => `${((100 * c) / all).toFixed(0)}%`);
+    return [`| ${[NAMES[b], all, ...shares].join(' | ')} |`];
+  });
+  if (rows.length === 0) return [];
+  return [
+    'How many of the page’s own frames a page read took, from when the jump was due to the frame that paints the rows, over all rounds:',
+    '',
+    `| Build | Page reads | ${READ_HEADS.join(' | ')} |`,
+    `| --- |${' ---: |'.repeat(READ_HEADS.length + 1)}`,
+    ...rows,
+    '',
+  ];
+}
+
 /** How often a round ran again because the readers' two sources disagreed: once for each try. */
 const disagreed = (rejected: readonly Rejected[]): number =>
   new Set(
@@ -205,7 +232,7 @@ export function summarize(
 ): string {
   const out = ['# The editor’s three builds: summary', ''];
   out.push(
-    `Medians over the rounds, with the lowest and the highest round when they differ. A difference is the Isoloop build’s figure minus the other’s in the same round: the median, then the lowest and the highest. "Too few" is under ${MIN_SAMPLES} samples in every round, or ${MIN_P95_SAMPLES} for a 95th percentile. "3 of 5" after a figure: only 3 of the 5 rounds gave one, since the others stopped, were left out, weren’t reached or had too few samples. A build that stopped in a round that was left out for another reason is only under “Runs left out”, not by its figures. “On the page” is when the page’s DOM had the change, and “painted” when the browser was about to paint the frame that shows it.`,
+    `Medians over the rounds, with the lowest and the highest round when they differ. A difference is the Isoloop build’s figure minus the other’s in the same round: the median, then the lowest and the highest. "Too few" is under ${MIN_SAMPLES} samples in every round, ${MIN_P95_SAMPLES} for a 95th percentile, or ${MIN_MEMORY_SAMPLES} for the sampled peak of memory. "3 of 5" after a figure: only 3 of the 5 rounds gave one, since the others stopped, were left out, weren’t reached or had too few samples. A build that stopped in a round that was left out for another reason is only under “Runs left out”, not by its figures. “On the page” is when the page’s DOM had the change, and “painted” when the browser was about to paint the frame that shows it.`,
     '',
   );
   for (const pass of PASSES) {
@@ -255,6 +282,7 @@ export function summarize(
           out.push(`| ${row[1]} | ${cells.join(' | ')} |`);
         }
         out.push('');
+        if (pass === 'scroll') out.push(...readFrameRows(builds, of));
         for (const r of here.filter((x) => x.stopped))
           out.push(`- ${NAMES[r.build]}, round ${r.round}: ${stoppedLabel(r)}`);
         if (here.some((x) => x.stopped)) out.push('');

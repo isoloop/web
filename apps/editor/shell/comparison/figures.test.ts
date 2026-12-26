@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crashProblem, figuresOf, median, quantile, rejections } from './figures.ts';
+import { crashProblem, figuresOf, forSummary, median, quantile, rejections } from './figures.ts';
 import { Overran, settle, type Measured } from './passes.ts';
 import type { Snapshot } from './probe.ts';
 
@@ -154,6 +154,44 @@ describe('figuresOf', () => {
     const crashed = { size: 9, crash: { at: 1_990, bytes: 1 }, restarts: [1_995] };
     const f = figuresOf('crash', page({ ...crashed, progress: again }));
     expect(f).toMatchObject({ againMiB: 7 });
+  });
+});
+
+const memory = (samples: number) => ({
+  memory: { startMb: 1, peakMb: 9, hwmMb: 12, samples, sampleMs: 1 },
+});
+
+describe('forSummary', () => {
+  it('gives no sampled peak from a few samples, and keeps the kernel’s', () => {
+    const figures = { peakMb: 9, hwmMb: 12 };
+    expect(forSummary('undisturbed', figures, memory(2))).toEqual({ hwmMb: 12, memorySamples: 2 });
+    expect(forSummary('undisturbed', figures, memory(18))).toMatchObject({ peakMb: 9 });
+    expect(figures).toHaveProperty('peakMb');
+  });
+  it('leaves out an older run’s next frame, which was stamped at another point', () => {
+    const old = { echoP50Ms: 20, keyFrameSamples: 30, keyFrameP50Ms: 8 };
+    expect(forSummary('typing', old, {})).toEqual({ echoP50Ms: 20 });
+    const now = { keyPaintedSamples: 30, keyFrameP50Ms: 8 };
+    expect(forSummary('typing', now, {})).toEqual(now);
+  });
+  it('counts the frames of each page read, and not the one its jump was due in', () => {
+    const frames = [0, 16, 32, 48, 64, 80, 96];
+    const jumps = [
+      { due: 10, painted: 33, replies: 1 },
+      { due: 10, painted: 49, replies: 1 },
+      { due: 10, painted: 97, replies: 1 },
+      // Kept rows, and rows never painted.
+      { due: 10, painted: 33, replies: 0 },
+      { due: 10, replies: 1 },
+    ];
+    const raw = { snapshot: snapshot({ frames, jumps }) };
+    expect(forSummary('scroll', { readPaintedSamples: 3 }, raw)).toEqual({
+      readPaintedSamples: 3,
+      'readFrames:2': 1,
+      'readFrames:3': 1,
+      'readFrames:4': 0,
+      'readFrames:5': 1,
+    });
   });
 });
 

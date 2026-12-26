@@ -1,0 +1,156 @@
+{
+  "pass": "undisturbed",
+  "engine": "chromium",
+  "mib": 1,
+  "round": 5,
+  "build": "native-workers",
+  "order": 1,
+  "attempt": 1,
+  "stopped": false,
+  "figures": {
+    "parseMs": 116.2,
+    "firstProgressMs": 32.1,
+    "firstOutputChangedMs": 62.6,
+    "firstOutputPaintedMs": 74.1,
+    "mainCpuS": 0.06,
+    "rendererCpuS": 0.21,
+    "browserCpuS": 0.03,
+    "otherCpuS": 0.02,
+    "startMb": 92,
+    "peakMb": 121,
+    "hwmMb": 172
+  },
+  "raw": {
+    "stopped": false,
+    "errors": [],
+    "browserVersion": "158.0.8127.18",
+    "cpu": {
+      "mainThread": 0.058939,
+      "renderer": 0.21000000000000002,
+      "browser": 0.03,
+      "other": 0.020000000000000004
+    },
+    "memory": {
+      "startMb": 92,
+      "peakMb": 121,
+      "hwmMb": 172,
+      "samples": 2,
+      "sampleMs": 4.972380000166595
+    },
+    "snapshot": {
+      "now": 2206,
+      "progress": [
+        {
+          "at": 1406.1000000014901,
+          "bytes": 60673,
+          "again": 0
+        },
+        {
+          "at": 1490.199999999255,
+          "bytes": 1048453,
+          "again": 0
+        }
+      ],
+      "frames": [
+        1355, 1375.800000000745, 1389, 1410.8999999985099, 1425, 1448, 1455, 1471.6000000014901,
+        1490.3999999985099, 1507.699999999255, 1522, 1538.3999999985099, 1555.5, 1572.199999999255,
+        1588.800000000745, 1605.300000000745, 1622.199999999255, 1638.8999999985099,
+        1655.3999999985099, 1672.1000000014901, 1688.8999999985099, 1705.6000000014901,
+        1722.1000000014901, 1738.8999999985099, 1755.5, 1772.1000000014901, 1788.800000000745,
+        1805.699999999255, 1822.199999999255, 1838.800000000745, 1855.5, 1872.1000000014901,
+        1888.8999999985099, 1905.5, 1922.1000000014901, 1938.800000000745, 1955.3999999985099,
+        1972.1000000014901, 1988.8999999985099, 2005.5, 2022.199999999255, 2038.800000000745,
+        2055.5, 2072.199999999255, 2088.89999999851, 2105.39999999851, 2122.10000000149,
+        2138.800000000745, 2155.5, 2171.800000000745, 2188.89999999851, 2205.199999999255
+      ],
+      "keys": [],
+      "scrolls": [],
+      "jumps": [],
+      "restarts": [],
+      "actions": [],
+      "feed": [],
+      "problems": [],
+      "opened": 1374,
+      "firstProgress": 1406.1000000014901,
+      "size": 1048453,
+      "firstOutputRow": {
+        "changed": 1436.6000000014901,
+        "painted": 1448.1000000014901
+      },
+      "parsed": 1490.199999999255,
+      "stripParseMs": 84.40000000223517,
+      "records": 6156
+    },
+    "scripts": [
+      {
+        "from": "shell",
+        "path": "/native-workers/assets/index-NWTNYjLi.js"
+      },
+      {
+        "from": "shell",
+        "path": "/native-workers/browser-check.js"
+      },
+      {
+        "from": "shell",
+        "path": "/native-workers/assets/engine.worker-iSrwRpZC.js"
+      },
+      {
+        "from": "editor",
+        "path": "/remoteEntry.js"
+      },
+      {
+        "from": "engine",
+        "path": "/remoteEntry.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/dist-BbInwPC0.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/helpers-DPOvqhzg.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/vite-preload-helper-i8rj7F55.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/utils-B5k77JV5.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/_virtual_mf-localSharedImportMap___mfe_internal__editor__mf_owner__1-nqkxsKDx.js"
+      },
+      {
+        "from": "engine",
+        "path": "/static/js/1.b19e543789.js"
+      },
+      {
+        "from": "engine",
+        "path": "/static/js/async/m.f883e294e1.js"
+      },
+      {
+        "from": "engine",
+        "path": "/static/js/async/d.d6bd9a90af.js"
+      },
+      {
+        "from": "engine",
+        "path": "/static/js/async/__federation_expose_Engine.bff9902135.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/entry-ByakZvZt.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/Editor-CMnI2Mc0.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/_virtual_mf___mfe_internal__editor__mf_owner__177337523504098__loadShare__shared-Cni1Qp3n.js"
+      }
+    ],
+    "lateWorkers": []
+  }
+}

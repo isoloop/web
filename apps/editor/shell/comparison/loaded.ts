@@ -137,23 +137,45 @@ export const withoutHashes = (text: string): string => text.replace(/\b[0-9a-f]{
 type Remote = 'editor' | 'engine';
 const REMOTES: readonly Remote[] = ['editor', 'engine'];
 
-/** Not `spawnSync`: a signal to this process has to reach its cleanup meanwhile. */
-const build = (args: string[], remote: Remote): Promise<void> =>
+/**
+ * Runs a program to its end. Not `spawnSync`: a signal to this process has to
+ * reach its cleanup meanwhile. The program and what it starts are a group of
+ * their own, which ends with this process.
+ */
+export const runToEnd = (command: string, args: string[], cwd: string): Promise<void> =>
   new Promise((resolve, reject) => {
-    const program = spawn('pnpm', ['exec', ...args], {
-      cwd: join(EDITOR, remote),
+    const program = spawn(command, args, {
+      cwd,
+      detached: true,
       stdio: ['ignore', 'ignore', 'pipe'],
     });
+    const end = (): void => {
+      try {
+        if (program.pid !== undefined) process.kill(-program.pid, 'SIGKILL');
+      } catch {
+        // It ended meanwhile.
+      }
+    };
+    process.once('exit', end);
     let errors = '';
     program.stderr.setEncoding('utf8').on('data', (text: string) => {
       errors += text;
     });
     program.once('error', reject);
     program.once('close', (code) => {
+      process.off('exit', end);
       if (code === 0) resolve();
-      else reject(new Error(`the ${remote} remote’s build failed: ${errors}`));
+      else reject(new Error(errors));
     });
   });
+
+const build = async (args: string[], remote: Remote): Promise<void> => {
+  try {
+    await runToEnd('pnpm', ['exec', ...args], join(EDITOR, remote));
+  } catch (e) {
+    throw new Error(`the ${remote} remote’s build failed`, { cause: e });
+  }
+};
 
 /** A script in the folder `root` by its path, whatever hashes its name has. */
 const scriptIn = (root: string, path: string): string | undefined =>

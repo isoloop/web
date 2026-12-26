@@ -43,6 +43,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { cpus, readArgs } from './args.ts';
+import { forSummary } from './figures.ts';
 import { logFile, requireDisk, SEED, warm } from './files.ts';
 import { stoppedLabel } from 'compare/stopped';
 import { Cleanup, removeFolder } from './cleanup.ts';
@@ -152,7 +153,8 @@ function readResults(dir: string, unreadable: string[] = []): Recorded[] {
     .flatMap((f) => {
       try {
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- files this runner wrote
-        return [JSON.parse(readFileSync(join(dir, f), 'utf8')) as Recorded];
+        const r = JSON.parse(readFileSync(join(dir, f), 'utf8')) as Recorded;
+        return [{ ...r, figures: forSummary(r.pass, r.figures, r.raw) }];
       } catch {
         unreadable.push(join(dir, f));
         return [];

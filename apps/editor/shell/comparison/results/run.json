@@ -1,0 +1,53 @@
+{
+  "date": "2026-12-26T14:46:46.628Z",
+  "commit": "3612937a1f4f21e96dda310481a52c42d872cc1d",
+  "isoloop": "0.3.0-next.5",
+  "machine": "bench-machine-1",
+  "mode": "measured",
+  "cpus": 4,
+  "args": {
+    "passes": ["undisturbed", "typing", "scroll", "crash", "readers", "files"],
+    "engines": ["chromium", "firefox"],
+    "sizes": {
+      "undisturbed": [1, 10, 60, 200],
+      "typing": [60, 200],
+      "scroll": [60, 200],
+      "crash": [60, 200],
+      "readers": [1, 10, 60, 200],
+      "files": [1, 10, 60, 200]
+    },
+    "rounds": 5,
+    "crashAt": 0.5,
+    "keyMs": 100,
+    "memoryMs": 250,
+    "settleMs": 1000,
+    "timeoutMs": 300000,
+    "retries": 2,
+    "build": true,
+    "summaryOnly": false
+  },
+  "seed": 1,
+  "typed": "level error service api",
+  "viewport": {
+    "width": 1400,
+    "height": 900
+  },
+  "policies": {
+    "/": {
+      "page": "default-src 'self'; worker-src 'self' http://localhost:4800 http://localhost:4801; script-src 'self' http://localhost:4800 http://localhost:4801; connect-src 'self' ws: wss:; style-src 'self' 'unsafe-inline'",
+      "scripts": "default-src 'self'; worker-src 'self' http://localhost:4800 http://localhost:4801; script-src 'self' http://localhost:4800 http://localhost:4801; connect-src 'self' ws: wss:; style-src 'self' 'unsafe-inline'"
+    },
+    "/native/": {
+      "page": "default-src 'self'; worker-src 'self' http://localhost:4800 http://localhost:4801; script-src 'self' http://localhost:4800 http://localhost:4801; connect-src 'self' ws: wss:; style-src 'self' 'unsafe-inline'",
+      "scripts": "default-src 'self'; worker-src 'self' http://localhost:4800 http://localhost:4801; script-src 'self' http://localhost:4800 http://localhost:4801; connect-src 'self' ws: wss:; style-src 'self' 'unsafe-inline'"
+    },
+    "/native-workers/": {
+      "page": "default-src 'self'; worker-src 'self' http://localhost:4800 http://localhost:4801; script-src 'self' http://localhost:4800 http://localhost:4801; connect-src 'self' ws: wss:; style-src 'self' 'unsafe-inline'",
+      "scripts": "default-src 'self'; worker-src 'self' http://localhost:4800 http://localhost:4801; script-src 'self' http://localhost:4800 http://localhost:4801; connect-src 'self' ws: wss:; style-src 'self' 'unsafe-inline'"
+    },
+    "the readers pass": {
+      "page": "default-src 'self'; worker-src 'self' http://localhost:4800 http://localhost:4801; script-src 'self' http://localhost:4800 http://localhost:4801; connect-src 'self' ws: wss:; style-src 'self' 'unsafe-inline'",
+      "scripts": "default-src 'self'; worker-src 'self' http://localhost:4800 http://localhost:4801; script-src 'self' http://localhost:4800 http://localhost:4801; connect-src 'self' ws: wss:; style-src 'self' 'unsafe-inline'"
+    }
+  }
+}
