@@ -1,5 +1,5 @@
 // The comparison's summary.md, from its result files: per pass, browser and
-// size, each build's median over the rounds, and the Isoloop build's
+// size, each build's median over the rounds with its lowest and highest, and the Isoloop build's
 // difference from each native build in the same round (the median of the
 // rounds' differences, with the lowest and the highest).
 import { cellOr, stoppedLabel } from 'compare/stopped';
@@ -61,7 +61,8 @@ const ROWS: Readonly<Record<Pass, readonly Row[]>> = {
   undisturbed: [
     ['parseMs', 'Parse, from the file’s open, ms'],
     ['firstProgressMs', 'First progress shown, ms'],
-    ['firstOutputMs', 'First output row shown, ms'],
+    ['firstOutputChangedMs', 'First output row on the page, ms'],
+    ['firstOutputPaintedMs', 'First output row painted, ms'],
     ['mainCpuS', 'Main thread busy, s', 2],
     ['rendererCpuS', 'CPU, all the page’s threads, s', 2],
     ['browserCpuS', 'CPU, the browser’s own process, s', 2],
@@ -71,12 +72,15 @@ const ROWS: Readonly<Record<Pass, readonly Row[]>> = {
     ['hwmMb', 'Peak memory, the kernel’s (RSS), MB'],
   ],
   typing: [
-    ['echoSamples', 'Keys measured'],
-    ['echoP50Ms', 'Key to changed text, median, ms', 1],
-    ['echoP95Ms', 'Key to changed text, 95th percentile, ms', 1],
-    ['echoMaxMs', 'Key to changed text, longest, ms', 1],
-    ['keyFrameP50Ms', 'Key to the page’s next frame, median, ms', 1],
-    ['keyFrameP95Ms', 'Key to the page’s next frame, 95th percentile, ms', 1],
+    ['keyPaintedSamples', 'Keys measured'],
+    ['keyChangedP50Ms', 'Key to changed text on the page, median, ms', 1],
+    ['keyChangedP95Ms', 'Key to changed text on the page, 95th percentile, ms', 1],
+    ['keyChangedMaxMs', 'Key to changed text on the page, longest, ms', 1],
+    ['keyPaintedP50Ms', 'Key to changed text painted, median, ms', 1],
+    ['keyPaintedP95Ms', 'Key to changed text painted, 95th percentile, ms', 1],
+    ['keyPaintedMaxMs', 'Key to changed text painted, longest, ms', 1],
+    ['keyFrameP50Ms', 'Key to the page’s next frame painted, median, ms', 1],
+    ['keyFrameP95Ms', 'Key to the page’s next frame painted, 95th percentile, ms', 1],
     ['unshownKeys', 'Keys whose text never showed'],
     ['parseMs', 'Parse, from the file’s open, ms'],
   ],
@@ -84,9 +88,11 @@ const ROWS: Readonly<Record<Pass, readonly Row[]>> = {
     ['frameSamples', 'Frames measured'],
     ['lateFrameShare', 'Late frames (over 25 ms), %', 1],
     ['longestFrameMs', 'Longest time between frames, ms'],
-    ['readSamples', 'Page reads measured'],
-    ['readP50Ms', 'Page read, median, ms', 1],
-    ['readP95Ms', 'Page read, 95th percentile, ms', 1],
+    ['readPaintedSamples', 'Page reads measured'],
+    ['readChangedP50Ms', 'Page read, rows on the page, median, ms', 1],
+    ['readChangedP95Ms', 'Page read, rows on the page, 95th percentile, ms', 1],
+    ['readPaintedP50Ms', 'Page read, rows painted, median, ms', 1],
+    ['readPaintedP95Ms', 'Page read, rows painted, 95th percentile, ms', 1],
     ['parseMs', 'Parse, from the file’s open, ms'],
   ],
   crash: [
@@ -113,9 +119,11 @@ const ROWS: Readonly<Record<Pass, readonly Row[]>> = {
 
 /** Figures that need {@link MIN_SAMPLES} samples, and the count that says so. */
 const NEEDS: readonly (readonly [prefix: string, count: string])[] = [
-  ['echo', 'echoSamples'],
+  ['keyChanged', 'keyChangedSamples'],
+  ['keyPainted', 'keyPaintedSamples'],
   ['keyFrame', 'keyFrameSamples'],
-  ['read', 'readSamples'],
+  ['readChanged', 'readChangedSamples'],
+  ['readPainted', 'readPaintedSamples'],
   ['lateFrame', 'frameSamples'],
   ['longestFrame', 'frameSamples'],
 ];
@@ -151,7 +159,12 @@ const messageRows = (runs: readonly Result[]): Row[] =>
 function cell(runs: readonly Result[], [key, , digits]: Row, asked: number): string {
   const values = runs.flatMap((r) => figureOf(r, key) ?? []);
   const value = median(values);
-  if (value !== undefined) return show(value, digits) + held(values.length, asked);
+  if (value !== undefined) {
+    const [low, high] = [Math.min(...values), Math.max(...values)].map((v) => show(v, digits));
+    // Nothing to add when every round shows the same.
+    const range = low === high ? '' : ` (${low} to ${high})`;
+    return show(value, digits) + range + held(values.length, asked);
+  }
   const count = NEEDS.find(([prefix]) => key.startsWith(prefix))?.[1];
   const samples = count && runs.flatMap((r) => r.figures[count] ?? []);
   if (samples && samples.length > 0 && key !== count) return 'too few';
@@ -192,7 +205,7 @@ export function summarize(
 ): string {
   const out = ['# The editor’s three builds: summary', ''];
   out.push(
-    `Medians over the rounds. A difference is the Isoloop build’s figure minus the other’s in the same round: the median, then the lowest and the highest. "Too few" is under ${MIN_SAMPLES} samples in every round, or ${MIN_P95_SAMPLES} for a 95th percentile. "3 of 5" after a figure: only 3 of the 5 rounds gave one, since the others stopped, were left out, weren’t reached or had too few samples. A build that stopped in a round that was left out for another reason is only under “Runs left out”, not by its figures.`,
+    `Medians over the rounds, with the lowest and the highest round when they differ. A difference is the Isoloop build’s figure minus the other’s in the same round: the median, then the lowest and the highest. "Too few" is under ${MIN_SAMPLES} samples in every round, or ${MIN_P95_SAMPLES} for a 95th percentile. "3 of 5" after a figure: only 3 of the 5 rounds gave one, since the others stopped, were left out, weren’t reached or had too few samples. A build that stopped in a round that was left out for another reason is only under “Runs left out”, not by its figures. “On the page” is when the page’s DOM had the change, and “painted” when the browser was about to paint the frame that shows it.`,
     '',
   );
   for (const pass of PASSES) {

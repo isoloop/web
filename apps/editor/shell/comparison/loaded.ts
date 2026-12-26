@@ -8,12 +8,13 @@
 // The maps come from a second build of the remotes into a temporary folder.
 // A file counts only when its code is the served file's: Rsbuild's file hashes
 // change once it writes maps, so they're set aside, and nothing else is. The
-// editor remote's build isn't the same each time: the federation plugin orders
-// a file's exports one way or another, and the minifier's names follow. So
-// both are built until they're alike, before the first page and not after the last.
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+// editor remote's build isn't the same each time: it splits the code into 17
+// scripts, or into 18 with one for the bundler's runtime, and then the names
+// and the preloads differ too. The code behind the topics has the same size in
+// both. So both are built until they're alike, before the first page and not
+// after the last.
+import { spawn } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -133,10 +134,26 @@ const withoutMapComment = (code: string): string =>
 /** Rsbuild's content hashes, in a file's name and in the code that names it. */
 export const withoutHashes = (text: string): string => text.replace(/\b[0-9a-f]{10}\b/g, '#');
 
-function build(args: string[], remote: 'editor' | 'engine'): void {
-  const r = spawnSync('pnpm', ['exec', ...args], { cwd: join(EDITOR, remote), encoding: 'utf8' });
-  if (r.status !== 0) throw new Error(`the ${remote} remote’s build failed: ${r.stderr}`);
-}
+type Remote = 'editor' | 'engine';
+const REMOTES: readonly Remote[] = ['editor', 'engine'];
+
+/** Not `spawnSync`: a signal to this process has to reach its cleanup meanwhile. */
+const build = (args: string[], remote: Remote): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const program = spawn('pnpm', ['exec', ...args], {
+      cwd: join(EDITOR, remote),
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+    let errors = '';
+    program.stderr.setEncoding('utf8').on('data', (text: string) => {
+      errors += text;
+    });
+    program.once('error', reject);
+    program.once('close', (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`the ${remote} remote’s build failed: ${errors}`));
+    });
+  });
 
 /** A script in the folder `root` by its path, whatever hashes its name has. */
 const scriptIn = (root: string, path: string): string | undefined =>
@@ -158,47 +175,38 @@ export const sameScripts = (served: string, mapped: string): boolean =>
       );
     });
 
-/** Calls `maps` until `same` holds, and `served`, if it's given, before each further try. */
-export function untilSame(
-  steps: { maps: () => void; same: () => boolean; served?: (() => void) | undefined },
-  tries = 20,
-): void {
-  for (let i = 1; ; i += 1) {
-    steps.maps();
-    if (steps.same()) return;
-    if (i === tries)
-      throw new Error(`the build with source maps isn’t the served one, in ${tries} tries`);
-    steps.served?.();
-  }
-}
+/** How often the remotes are built for a build with source maps like the served one. */
+const TRIES = 20;
 
 /**
- * Builds the remotes again, with source maps, and gives the temporary folder
- * they're in: the caller's to remove. `again` may build the served remotes
- * again too, for a build that has the same code.
+ * Builds the remotes again, with source maps, into `into`, until their code is
+ * the served files'. With `again`, the served remotes are built again too
+ * before each further try: a build that isn't the common one is soon replaced.
  */
-export function buildMaps(again: boolean): string {
-  const tmp = mkdtempSync(join(tmpdir(), 'editor-maps-'));
+export async function buildMaps(
+  into: string,
+  again: boolean,
+  // For tests: real builds take a second each.
+  by = {
+    build,
+    same: () => REMOTES.every((from) => sameScripts(distOf(from), join(into, from))),
+  },
+): Promise<void> {
   const vite = ['vite', 'build', '--configLoader', 'runner', '--emptyOutDir'];
-  const remotes = ['editor', 'engine'] as const;
-  try {
-    untilSame({
-      maps: () => {
-        build([...vite, '--sourcemap', 'hidden', '--outDir', join(tmp, 'editor')], 'editor');
-        build(['rsbuild', 'build', '--source-map', '--dist-path', join(tmp, 'engine')], 'engine');
-      },
-      same: () => remotes.every((from) => sameScripts(distOf(from), join(tmp, from))),
-      served: again
-        ? () => {
-            build(vite, 'editor');
-            build(['rsbuild', 'build'], 'engine');
-          }
-        : undefined,
-    });
-    return tmp;
-  } catch (e) {
-    rmSync(tmp, { recursive: true, force: true });
-    throw e;
+  const rsbuild = ['rsbuild', 'build'];
+  for (let i = 1; ; i += 1) {
+    /* oxlint-disable no-await-in-loop -- one build at a time */
+    await by.build([...vite, '--sourcemap', 'hidden', '--outDir', join(into, 'editor')], 'editor');
+    await by.build([...rsbuild, '--source-map', '--dist-path', join(into, 'engine')], 'engine');
+    if (by.same()) return;
+    if (i === TRIES)
+      throw new Error(
+        `the build with source maps isn’t the served one, in ${TRIES} tries${again ? '' : ': the served build may be of other sources, so run without --no-build'}`,
+      );
+    if (!again) continue;
+    await by.build(vite, 'editor');
+    await by.build(rsbuild, 'engine');
+    /* oxlint-enable no-await-in-loop */
   }
 }
 
