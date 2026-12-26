@@ -115,3 +115,79 @@ test('the comparison’s probe gives a change made in a frame and one made befor
     expect(at).toBeLessThan(to);
   }
 });
+
+test('the comparison’s probe gives a page read the frame that paints its rows, wherever in a frame they change', async ({
+  page,
+}) => {
+  await page.addInitScript(installProbe);
+  await page.goto('native/');
+  await page.locator('[data-surface="editor"] output[data-engine="ready"]').waitFor();
+  await page.evaluate(() =>
+    window.compareProbe.arm({ scroll: { pxPerSec: 100, scrollMs: 50, jumps: 2, jumpMs: 50 } }),
+  );
+  const windows = await page.evaluate(async () => {
+    const viewer = document.querySelector('[data-viewer="input"]');
+    const file = document.querySelector('input[type=file]');
+    if (!viewer || !file) throw new Error('no input viewer or file input');
+    // The probe hears the open, and the page doesn't: only the test fills the viewer.
+    window.addEventListener('change', (e) => e.stopImmediatePropagation(), true);
+    const port = document.createElement('div');
+    port.className = 'viewer-port';
+    port.style.cssText = 'height: 100px; overflow: auto';
+    const tall = document.createElement('div');
+    tall.style.height = '100000px';
+    const row = document.createElement('p');
+    row.className = 'viewer-row';
+    row.dataset['line'] = '1';
+    port.append(tall);
+    viewer.replaceChildren(port, row);
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- the page gets this function only
+    const jumps = (): number => window.compareProbe.snapshot().jumps.length;
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- the page gets this function only
+    const frame = (then?: () => void): Promise<number> =>
+      new Promise((done) => {
+        requestAnimationFrame(() => {
+          const at = performance.now();
+          then?.();
+          done(at);
+        });
+      });
+    const jumped = async (n: number): Promise<void> => {
+      // oxlint-disable-next-line no-await-in-loop -- one frame at a time
+      while (jumps() < n) await frame();
+    };
+    // The viewer marks how many pages came, and then the place its rows are for.
+    const fill = (): void => {
+      viewer.setAttribute('data-page-replies', String(jumps()));
+      viewer.setAttribute('data-scroll-top', String(port.scrollTop));
+    };
+    file.dispatchEvent(new Event('change', { bubbles: true }));
+    viewer.setAttribute('data-parsed-px', '100000');
+
+    await jumped(1);
+    await new Promise((done) => {
+      setTimeout(done, 0);
+    });
+    fill();
+    const before = [await frame(), await frame()];
+    await jumped(2);
+    let next: Promise<number> | undefined;
+    const start = await frame(() => {
+      fill();
+      next = frame();
+    });
+    const inside = [start, await next];
+    await frame();
+    return [before, inside];
+  });
+  const { jumps, problems } = await page.evaluate(() => window.compareProbe.snapshot());
+  expect(problems).toEqual([]);
+  expect(jumps.length).toBeGreaterThanOrEqual(2);
+  for (const [i, [from = NaN, to = NaN]] of windows.entries()) {
+    expect(jumps[i]?.replies).toBe(1);
+    expect(jumps[i]?.painted).toBeGreaterThanOrEqual(from);
+    expect(jumps[i]?.painted).toBeLessThan(to);
+  }
+  expect(jumps[0]?.changed).toBeLessThanOrEqual(windows[0]?.[0] ?? NaN);
+  expect(jumps[1]?.changed).toBeGreaterThanOrEqual(windows[1]?.[0] ?? NaN);
+});

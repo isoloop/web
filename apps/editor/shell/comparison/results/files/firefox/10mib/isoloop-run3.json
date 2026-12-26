@@ -1,0 +1,277 @@
+{
+  "pass": "files",
+  "engine": "firefox",
+  "mib": 10,
+  "round": 3,
+  "build": "isoloop",
+  "order": 1,
+  "attempt": 1,
+  "stopped": false,
+  "figures": {
+    "parseMs": 1924,
+    "keepMs": 129,
+    "generateMs": 497
+  },
+  "raw": {
+    "stopped": false,
+    "errors": [],
+    "browserVersion": "159.0",
+    "snapshot": {
+      "now": 5109,
+      "progress": [
+        {
+          "at": 1673,
+          "bytes": 60673,
+          "again": 0
+        },
+        {
+          "at": 1787,
+          "bytes": 506962,
+          "again": 0
+        },
+        {
+          "at": 1890,
+          "bytes": 1051161,
+          "again": 0
+        },
+        {
+          "at": 2010,
+          "bytes": 1703375,
+          "again": 0
+        },
+        {
+          "at": 2111,
+          "bytes": 2266728,
+          "again": 0
+        },
+        {
+          "at": 2218,
+          "bytes": 2971302,
+          "again": 0
+        },
+        {
+          "at": 2318,
+          "bytes": 3441016,
+          "again": 0
+        },
+        {
+          "at": 2441,
+          "bytes": 4197148,
+          "again": 0
+        },
+        {
+          "at": 2541,
+          "bytes": 4815112,
+          "again": 0
+        },
+        {
+          "at": 2661,
+          "bytes": 5578563,
+          "again": 0
+        },
+        {
+          "at": 2762,
+          "bytes": 6170766,
+          "again": 0
+        },
+        {
+          "at": 2863,
+          "bytes": 6799945,
+          "again": 0
+        },
+        {
+          "at": 2967,
+          "bytes": 7342334,
+          "again": 0
+        },
+        {
+          "at": 3089,
+          "bytes": 8193882,
+          "again": 0
+        },
+        {
+          "at": 3212,
+          "bytes": 8913259,
+          "again": 0
+        },
+        {
+          "at": 3312,
+          "bytes": 9439725,
+          "again": 0
+        },
+        {
+          "at": 3432,
+          "bytes": 10346718,
+          "again": 0
+        },
+        {
+          "at": 3534,
+          "bytes": 10485639,
+          "again": 0
+        }
+      ],
+      "frames": [
+        1603, 1620, 1636, 1654, 1670, 1686, 1706, 1719, 1737, 1754, 1770, 1788, 1803, 1820, 1836,
+        1853, 1871, 1886, 1903, 1920, 1937, 1953, 1970, 1986, 2003, 2020, 2037, 2053, 2069, 2087,
+        2103, 2120, 2136, 2153, 2169, 2187, 2204, 2220, 2236, 2252, 2270, 2286, 2303, 2320, 2336,
+        2353, 2370, 2386, 2403, 2420, 2437, 2453, 2470, 2486, 2503, 2520, 2536, 2553, 2569, 2586,
+        2603, 2620, 2637, 2653, 2669, 2686, 2703, 2720, 2740, 2753, 2770, 2787, 2802, 2819, 2837,
+        2853, 2870, 2887, 2903, 2919, 2936, 2954, 2970, 2987, 3003, 3020, 3037, 3053, 3070, 3086,
+        3104, 3120, 3137, 3152, 3170, 3187, 3203, 3220, 3236, 3253, 3270, 3286, 3303, 3319, 3337,
+        3353, 3369, 3387, 3403, 3420, 3436, 3453, 3469, 3487, 3503, 3521, 3539, 3554, 3569, 3587,
+        3604, 3621, 3637, 3654, 3670, 3688, 3704, 3720, 3737, 3754, 3770, 3787, 3803, 3821, 3838,
+        3853, 3870, 3887, 3904, 3920, 3937, 3955, 3970, 3987, 4003, 4021, 4037, 4054, 4071, 4087,
+        4103, 4120, 4137, 4154, 4171, 4187, 4203, 4220, 4238, 4254, 4269, 4287, 4306, 4320, 4328,
+        4336, 4353, 4370, 4387, 4403, 4420, 4437, 4454, 4470, 4487, 4505, 4522, 4529, 4543, 4558,
+        4570, 4587, 4605, 4611, 4620, 4637, 4652, 4670, 4686, 4704, 4721, 4736, 4754, 4770, 4787,
+        4803, 4820, 4837, 4853, 4870, 4886, 4904, 4919, 4936, 4953, 4970, 4987, 5003, 5021, 5036,
+        5053, 5070, 5087, 5104
+      ],
+      "keys": [],
+      "scrolls": [],
+      "jumps": [],
+      "restarts": [],
+      "actions": [
+        {
+          "label": "keep",
+          "start": 4327,
+          "end": 4456,
+          "message": "Kept: it’s in the stored files, and opens again after a reload."
+        },
+        {
+          "label": "generate",
+          "start": 4610,
+          "end": 5107
+        }
+      ],
+      "feed": [],
+      "problems": [],
+      "opened": 1610,
+      "firstProgress": 1673,
+      "size": 10485639,
+      "firstOutputRow": {
+        "changed": 1755,
+        "painted": 1764
+      },
+      "parsed": 3534,
+      "stripParseMs": 1861,
+      "statsShown": 18,
+      "records": 61540
+    },
+    "scripts": [
+      {
+        "from": "shell",
+        "path": "/assets/index-D9Q2UgK2.js"
+      },
+      {
+        "from": "shell",
+        "path": "/assets/rolldown-runtime-4tVxZq34.js"
+      },
+      {
+        "from": "shell",
+        "path": "/assets/contracts-B-iEiZ59.js"
+      },
+      {
+        "from": "shell",
+        "path": "/assets/generator-C9kyn0Ut.js"
+      },
+      {
+        "from": "shell",
+        "path": "/assets/mf-channel-KlCBmtKi.js"
+      },
+      {
+        "from": "shell",
+        "path": "/assets/contracts-xEIV48GP.js"
+      },
+      {
+        "from": "shell",
+        "path": "/browser-check.js"
+      },
+      {
+        "from": "shell",
+        "path": "/assets/bus-worker-9hDCqNNf.js"
+      },
+      {
+        "from": "shell",
+        "path": "/assets/contracts-BwASuhFK.js"
+      },
+      {
+        "from": "shell",
+        "path": "/assets/watches-CElDixvg.js"
+      },
+      {
+        "from": "shell",
+        "path": "/assets/worker-Dv51R1yr.js"
+      },
+      {
+        "from": "shell",
+        "path": "/assets/mf-loader-LU-zbJMf.js"
+      },
+      {
+        "from": "shell",
+        "path": "/assets/preact-CXjkh48i.js"
+      },
+      {
+        "from": "engine",
+        "path": "/remoteEntry.js"
+      },
+      {
+        "from": "editor",
+        "path": "/remoteEntry.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/dist-BbInwPC0.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/helpers-DPOvqhzg.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/vite-preload-helper-i8rj7F55.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/utils-B5k77JV5.js"
+      },
+      {
+        "from": "engine",
+        "path": "/static/js/1.b19e543789.js"
+      },
+      {
+        "from": "engine",
+        "path": "/static/js/async/m.f883e294e1.js"
+      },
+      {
+        "from": "engine",
+        "path": "/static/js/async/d.d6bd9a90af.js"
+      },
+      {
+        "from": "engine",
+        "path": "/static/js/async/__federation_expose_Engine.isolate.b72357ed95.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/_virtual_mf-localSharedImportMap___mfe_internal__editor__mf_owner__1-nqkxsKDx.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/Editor.isolate-D2zB5T26.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/Editor-CMnI2Mc0.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/_virtual_mf___mfe_internal__editor__mf_owner__177337523504098__loadShare__shared-Cni1Qp3n.js"
+      },
+      {
+        "from": "shell",
+        "path": "/assets/generator-08f-Jz1X.js"
+      }
+    ],
+    "lateWorkers": ["/assets/worker-Dv51R1yr.js"]
+  }
+}
