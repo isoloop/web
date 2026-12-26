@@ -37,6 +37,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -46,7 +47,7 @@ import { cpus, readArgs } from './args.ts';
 import { logFile, requireDisk, SEED, warm } from './files.ts';
 import { stoppedLabel } from 'compare/stopped';
 import { Cleanup, removeFolder } from './cleanup.ts';
-import { sized, topicCode, type Script } from './loaded.ts';
+import { buildMaps, sized, topicCode, type Script } from './loaded.ts';
 import { COMPARE_DIST } from '../scripts/builds.ts';
 import { PORTS } from '../src/remotes.ts';
 import {
@@ -188,7 +189,7 @@ function writeSummary(out: string): void {
 }
 
 /** What each build's page loaded in one undisturbed run, and the code behind the topics, which the native pages load and never use. */
-function writeLoaded(out: string): void {
+function writeLoaded(out: string, maps: string): void {
   const runs = readResults(join(out, 'undisturbed'));
   const loaded: Partial<Record<Build, ReturnType<typeof sized>>> = {};
   const native: Script[] = [];
@@ -199,7 +200,7 @@ function writeLoaded(out: string): void {
     if (build !== 'isoloop') native.push(...scripts);
   }
   if (native.length === 0) return;
-  writeJson(join(out, 'loaded.json'), { loaded, topicCodeInNativePages: topicCode(native) });
+  writeJson(join(out, 'loaded.json'), { loaded, topicCodeInNativePages: topicCode(native, maps) });
 }
 
 async function main(): Promise<void> {
@@ -217,6 +218,9 @@ async function main(): Promise<void> {
     const built = spawnSync('pnpm', ['build'], { cwd: DIR, stdio: 'inherit' });
     if (built.status !== 0) throw new Error('the build failed');
   }
+  // For loaded.json, from the pages of this pass.
+  const maps = args.passes.includes('undisturbed') ? buildMaps(args.build) : undefined;
+  if (maps !== undefined) cleanup.add(() => rmSync(maps, { recursive: true, force: true }));
   const readers = args.passes.includes('readers');
   // Always built again: it takes a second, and an old one would be another commit's.
   if (readers && spawnSync('pnpm', ['build:compare'], { cwd: DIR, stdio: 'inherit' }).status !== 0)
@@ -293,7 +297,7 @@ async function main(): Promise<void> {
           }
     }
     console.log(`written: ${join(args.out, 'summary.md')}`);
-    writeLoaded(out);
+    if (maps !== undefined) writeLoaded(out, maps);
   } finally {
     cleanup.run();
     // So the ports are free again; not for ever, if one doesn't end.

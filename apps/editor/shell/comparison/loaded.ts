@@ -7,7 +7,10 @@
 //
 // The maps come from a second build of the remotes into a temporary folder.
 // A file counts only when its code is the served file's: Rsbuild's file hashes
-// change once it writes maps, so they're set aside, and nothing else is.
+// change once it writes maps, so they're set aside, and nothing else is. The
+// editor remote's build isn't the same each time: the federation plugin orders
+// a file's exports one way or another, and the minifier's names follow. So
+// both are built until they're alike, before the first page and not after the last.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -130,65 +133,101 @@ const withoutMapComment = (code: string): string =>
 /** Rsbuild's content hashes, in a file's name and in the code that names it. */
 export const withoutHashes = (text: string): string => text.replace(/\b[0-9a-f]{10}\b/g, '#');
 
-function build(args: string[], cwd: string): void {
-  const r = spawnSync('pnpm', ['exec', ...args], { cwd, encoding: 'utf8' });
-  if (r.status !== 0) throw new Error(`the build with source maps failed: ${r.stderr}`);
+function build(args: string[], remote: 'editor' | 'engine'): void {
+  const r = spawnSync('pnpm', ['exec', ...args], { cwd: join(EDITOR, remote), encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`the ${remote} remote’s build failed: ${r.stderr}`);
+}
+
+/** A script in the folder `root` by its path, whatever hashes its name has. */
+const scriptIn = (root: string, path: string): string | undefined =>
+  readdirSync(root, { recursive: true, encoding: 'utf8' }).find(
+    (f) => withoutHashes(`/${f}`) === withoutHashes(path),
+  );
+
+const codeOf = (file: string): string => withoutMapComment(readFileSync(file, 'utf8'));
+
+/** Whether every script of the build in `served` is in `mapped` too, with the same code. */
+export const sameScripts = (served: string, mapped: string): boolean =>
+  readdirSync(served, { recursive: true, encoding: 'utf8' })
+    .filter((f) => /\.m?js$/.test(f))
+    .every((f) => {
+      const built = scriptIn(mapped, `/${f}`);
+      return (
+        built !== undefined &&
+        withoutHashes(codeOf(join(mapped, built))) === withoutHashes(codeOf(join(served, f)))
+      );
+    });
+
+/** Calls `maps` until `same` holds, and `served`, if it's given, before each further try. */
+export function untilSame(
+  steps: { maps: () => void; same: () => boolean; served?: (() => void) | undefined },
+  tries = 20,
+): void {
+  for (let i = 1; ; i += 1) {
+    steps.maps();
+    if (steps.same()) return;
+    if (i === tries)
+      throw new Error(`the build with source maps isn’t the served one, in ${tries} tries`);
+    steps.served?.();
+  }
 }
 
 /**
- * The code behind the topics in the remotes' scripts among `scripts`. Builds the
- * remotes again, with source maps, into a temporary folder.
+ * Builds the remotes again, with source maps, and gives the temporary folder
+ * they're in: the caller's to remove. `again` may build the served remotes
+ * again too, for a build that has the same code.
  */
-export function topicCode(scripts: Iterable<Script>): TopicCode[] {
+export function buildMaps(again: boolean): string {
   const tmp = mkdtempSync(join(tmpdir(), 'editor-maps-'));
+  const vite = ['vite', 'build', '--configLoader', 'runner', '--emptyOutDir'];
+  const remotes = ['editor', 'engine'] as const;
   try {
-    build(
-      [
-        'vite',
-        'build',
-        '--configLoader',
-        'runner',
-        '--sourcemap',
-        'hidden',
-        '--outDir',
-        join(tmp, 'editor'),
-      ],
-      join(EDITOR, 'editor'),
-    );
-    build(
-      ['rsbuild', 'build', '--source-map', '--dist-path', join(tmp, 'engine')],
-      join(EDITOR, 'engine'),
-    );
-    const out: TopicCode[] = [];
-    for (const { from, path } of sized(scripts)) {
-      if (from === 'shell') continue;
-      const name = withoutHashes(path);
-      const root = join(tmp, from);
-      const built = readdirSync(root, { recursive: true, encoding: 'utf8' }).find(
-        (f) => withoutHashes(`/${f}`) === name,
-      );
-      if (!built) throw new Error(`the build with source maps has no ${from}${path}`);
-      const code = withoutMapComment(readFileSync(join(root, built), 'utf8'));
-      const served = withoutMapComment(readFileSync(join(distOf(from), path), 'utf8'));
-      if (withoutHashes(code) !== withoutHashes(served))
-        throw new Error(`${from}${path} isn't the served file: build again, then retry`);
-      const bytes = Buffer.byteLength(served);
-      const mapFile = join(root, `${built}.map`);
-      if (!existsSync(mapFile)) {
-        out.push({ from, path, bytes, byPackage: {}, unmapped: true });
-        continue;
-      }
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the bundler's own map, just built
-      const map = JSON.parse(readFileSync(mapFile, 'utf8')) as SourceMapJson;
-      const byPackage: Record<string, number> = {};
-      for (const [source, n] of bytesBySource(code, map)) {
-        const pkg = packageOf(source);
-        if (pkg) byPackage[pkg] = (byPackage[pkg] ?? 0) + n;
-      }
-      out.push({ from, path, bytes, byPackage });
-    }
-    return out;
-  } finally {
+    untilSame({
+      maps: () => {
+        build([...vite, '--sourcemap', 'hidden', '--outDir', join(tmp, 'editor')], 'editor');
+        build(['rsbuild', 'build', '--source-map', '--dist-path', join(tmp, 'engine')], 'engine');
+      },
+      same: () => remotes.every((from) => sameScripts(distOf(from), join(tmp, from))),
+      served: again
+        ? () => {
+            build(vite, 'editor');
+            build(['rsbuild', 'build'], 'engine');
+          }
+        : undefined,
+    });
+    return tmp;
+  } catch (e) {
     rmSync(tmp, { recursive: true, force: true });
+    throw e;
   }
+}
+
+/** The code behind the topics in the remotes' scripts among `scripts`, from the maps in `maps` (`buildMaps`). */
+export function topicCode(scripts: Iterable<Script>, maps: string): TopicCode[] {
+  const out: TopicCode[] = [];
+  for (const { from, path } of sized(scripts)) {
+    if (from === 'shell') continue;
+    const root = join(maps, from);
+    const built = scriptIn(root, path);
+    if (!built) throw new Error(`the build with source maps has no ${from}${path}`);
+    const code = codeOf(join(root, built));
+    const served = codeOf(join(distOf(from), path));
+    if (withoutHashes(code) !== withoutHashes(served))
+      throw new Error(`${from}${path} isn't the served file: build again, then retry`);
+    const bytes = Buffer.byteLength(served);
+    const mapFile = join(root, `${built}.map`);
+    if (!existsSync(mapFile)) {
+      out.push({ from, path, bytes, byPackage: {}, unmapped: true });
+      continue;
+    }
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the bundler's own map, just built
+    const map = JSON.parse(readFileSync(mapFile, 'utf8')) as SourceMapJson;
+    const byPackage: Record<string, number> = {};
+    for (const [source, n] of bytesBySource(code, map)) {
+      const pkg = packageOf(source);
+      if (pkg) byPackage[pkg] = (byPackage[pkg] ?? 0) + n;
+    }
+    out.push({ from, path, bytes, byPackage });
+  }
+  return out;
 }

@@ -1,10 +1,21 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { createContext, runInContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { compileQuery } from '../../editor/src/query/compile.ts';
 import { PORTS } from '../src/remotes.ts';
 import { readArgs, rotated } from './args.ts';
 import { notADisk } from './files.ts';
-import { bytesBySource, decodeVlq, packageOf, scriptOf, withoutHashes } from './loaded.ts';
+import {
+  bytesBySource,
+  decodeVlq,
+  packageOf,
+  sameScripts,
+  scriptOf,
+  untilSame,
+  withoutHashes,
+} from './loaded.ts';
 import { DISAGREE } from './figures.ts';
 import { hwmKb, sampleMemory } from './memory.ts';
 import { countsBetween, PRELUDE } from './messages.ts';
@@ -116,6 +127,45 @@ describe('the code a page loads', () => {
   it('sets aside a bundler’s hashes and nothing else', () => {
     expect(withoutHashes('/js/1.b19e543789.js')).toBe('/js/1.#.js');
     expect(withoutHashes('const a=1')).toBe('const a=1');
+  });
+  it('tells a build with source maps from one with other code', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'loaded-'));
+    const put = (path: string, text: string): void => {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    };
+    const same = (): boolean => sameScripts(join(dir, 'served'), join(dir, 'maps'));
+    try {
+      put('served/js/1.b19e543789.js', 'import "./2.aaaaaaaaaa.js";a()');
+      put('served/index.html', 'not a script');
+      put(
+        'maps/js/1.c19e543789.js',
+        'import "./2.bbbbbbbbbb.js";a()\n//# sourceMappingURL=1.js.map',
+      );
+      expect(same()).toBe(true);
+      put('served/js/x-op1.js', 'a()');
+      expect(same(), 'a file is missing').toBe(false);
+      put('maps/js/x-op1.js', 'b()');
+      expect(same(), 'other names in the code').toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it('builds both again until they’re alike, and gives up in the end', () => {
+    const calls: string[] = [];
+    const steps = (right: number) => ({
+      maps: () => void calls.push('maps'),
+      served: () => void calls.push('served'),
+      same: () => calls.filter((c) => c === 'maps').length === right,
+    });
+    untilSame(steps(1));
+    expect(calls).toEqual(['maps']);
+    calls.length = 0;
+    untilSame(steps(3));
+    expect(calls).toEqual(['maps', 'served', 'maps', 'served', 'maps']);
+    calls.length = 0;
+    expect(() => untilSame({ ...steps(9), served: undefined }, 2)).toThrow('in 2 tries');
+    expect(calls).toEqual(['maps', 'maps']);
   });
 });
 
