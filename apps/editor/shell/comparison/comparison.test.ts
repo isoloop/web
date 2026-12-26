@@ -412,6 +412,11 @@ describe('summarize', () => {
     );
     expect(text).toContain('too few');
   });
+  it('says so for a sampled peak of memory, beside the kernel’s', () => {
+    const text = summarize([run('isoloop', 1, { memorySamples: 5, hwmMb: 278 })], [], asked(1));
+    expect(text).toMatch(/\| Peak memory, sampled \(PSS\), MB \|.*too few/);
+    expect(text).toMatch(/\| Peak memory, the kernel’s \(RSS\), MB \|.*278/);
+  });
 });
 
 describe.skipIf(process.platform !== 'linux')('sampleMemory', () => {

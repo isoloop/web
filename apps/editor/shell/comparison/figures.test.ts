@@ -165,7 +165,10 @@ describe('forSummary', () => {
   it('gives no sampled peak from a few samples, and keeps the kernel’s', () => {
     const figures = { peakMb: 9, hwmMb: 12 };
     expect(forSummary('undisturbed', figures, memory(2))).toEqual({ hwmMb: 12, memorySamples: 2 });
-    expect(forSummary('undisturbed', figures, memory(18))).toMatchObject({ peakMb: 9 });
+    // A 10 MiB parse in the published run has 5.
+    expect(forSummary('undisturbed', figures, memory(5))).not.toHaveProperty('peakMb');
+    expect(forSummary('undisturbed', figures, memory(9))).not.toHaveProperty('peakMb');
+    expect(forSummary('undisturbed', figures, memory(10))).toMatchObject({ peakMb: 9 });
     expect(figures).toHaveProperty('peakMb');
   });
   it('leaves out an older run’s next frame, which was stamped at another point', () => {
