@@ -23,16 +23,17 @@ case "$1" in
   run)
     printf '%s\\n' "$@" > "$STUB_DIR/args"
     if [ -n "\${STUB_WAIT:-}" ]; then
+      echo $PPID > "$STUB_DIR/guard"
       touch "$STUB_DIR/client"
       sleep "\${STUB_CREATE:-0}"
-      setsid -f bash -c 'echo $$ > "$STUB_DIR/new"; mv "$STUB_DIR/new" "$STUB_DIR/container"; exec sleep 25'
+      setsid -f bash -c 'echo $$ > "$STUB_DIR/new"; mv "$STUB_DIR/new" "$STUB_DIR/container"; exec sleep "$STUB_WAIT"'
       until [ -n "$(id)" ]; do sleep 0.02; done
       while kill -0 "$(id)" 2>/dev/null; do sleep 0.05; done
       exit 137
     fi
     exit "\${STUB_EXIT:-0}" ;;
   # Both fail when there's no container.
-  stop | rm) kill "$(id)" 2>/dev/null ;;
+  stop | rm) [ -n "\${STUB_DEAF:-}" ] || kill "$(id)" 2>/dev/null ;;
 esac
 `;
 const SUDO = `#!/usr/bin/env bash
@@ -50,6 +51,8 @@ fi
 `;
 
 let dir: string;
+/** What the last run's script showed. */
+let shown: string;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'bench-run-'));
   mkdirSync(join(dir, 'bin'));
@@ -84,22 +87,26 @@ async function run(
   env: Record<string, string> = {},
   kill?: Kill,
 ): Promise<number | null> {
+  shown = '';
   const child = spawn(SCRIPT, [mode, '--rounds', '1'], {
     detached: true,
-    stdio: 'ignore',
+    stdio: ['ignore', 'pipe', 'ignore'],
     env: {
       ...process.env,
       PATH: [join(dir, 'bin'), process.env['PATH']].join(delimiter),
       STUB_DIR: dir,
       BENCH_DIR: join(dir, 'bench'),
       BENCH_CPUFREQ: join(dir, 'cpu'),
-      ...(kill ? { STUB_WAIT: '1' } : {}),
+      ...(kill ? { STUB_WAIT: '25' } : {}),
       ...env,
     },
   });
+  child.stdout.setEncoding('utf8').on('data', (text: string) => {
+    shown += text;
+  });
   const ended = new Promise<number | null>((resolve, reject) => {
     child.once('error', reject);
-    child.once('close', resolve);
+    child.once('exit', resolve);
   });
   if (kill) {
     const when = kill.when ?? (() => existsSync(join(dir, 'container')));
@@ -168,6 +175,8 @@ describe.skipIf(process.platform !== 'linux')('bench-run.sh', { timeout: 30_000 
       expect(await run('measured', {}, { signals: [signal] }), signal).toBe(code);
       expect(calls(), signal).toContain('docker stop');
       expect([isOff(), containerRuns()], signal).toEqual([true, false]);
+      // The log goes on to the end in the terminal.
+      expect(shown, signal).toContain('== bench mode off');
     }
   });
   it('does so however close together the signals come', async () => {
@@ -209,6 +218,32 @@ describe.skipIf(process.platform !== 'linux')('bench-run.sh', { timeout: 30_000 
         ]);
       }
   });
+  it('goes on after a hangup, as when an SSH session closes', async () => {
+    expect(await run('measured', { STUB_WAIT: '1' }, { signals: ['SIGHUP'] })).toBe(137);
+    expect(calls()).not.toContain('docker stop');
+    expect(isOff()).toBe(true);
+  });
+  it('goes on to its own end when a signal reaches the guard itself', async () => {
+    for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP', 'SIGUSR1', 'SIGQUIT'] as const) {
+      rmSync(join(dir, 'calls'), { force: true });
+      rmSync(join(dir, 'container'), { force: true });
+      const when = (): boolean => {
+        if (!running()) return false;
+        process.kill(Number(readFileSync(join(dir, 'guard'), 'utf8')), signal);
+        return true;
+      };
+      // oxlint-disable-next-line no-await-in-loop -- one run at a time
+      expect(await run('measured', { STUB_WAIT: '1' }, { signals: [], when }), signal).toBe(137);
+      expect([isOff(), containerRuns()], signal).toEqual([true, false]);
+    }
+  });
+  it('turns it off though Docker hangs, and says the container may still run', async () => {
+    const env = { BENCH_STOP_LIMIT: '1', STUB_WAIT: '8', STUB_DEAF: '1' };
+    expect(await run('measured', env, { signals: ['SIGTERM'] })).toBe(143);
+    expect([isOff(), containerRuns()]).toEqual([true, true]);
+    expect(log()).toContain('it may still run');
+    process.kill(Number(readFileSync(join(dir, 'container'), 'utf8')), 'SIGKILL');
+  });
   it('doesn’t start a container after a kill during the switch', async () => {
     await run('measured', { STUB_SWITCH: '0.5' }, { signals: ['SIGTERM'], when: switching });
     expect(calls()).toEqual(['docker build', ON, 'switched on', OFF, 'switched off']);
@@ -221,7 +256,7 @@ describe.skipIf(process.platform !== 'linux')('bench-run.sh', { timeout: 30_000 
   });
   it('stops the run and turns it off when the overall limit is reached', async () => {
     const from = Date.now();
-    expect(await run('measured', { BENCH_LIMIT: '1s', STUB_WAIT: '1' })).toBe(124);
+    expect(await run('measured', { BENCH_LIMIT: '1s', STUB_WAIT: '25' })).toBe(124);
     expect(Date.now() - from).toBeLessThan(10_000);
     expect([isOff(), containerRuns()]).toEqual([true, false]);
   });

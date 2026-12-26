@@ -25,6 +25,9 @@
 # from here, as it runs as root: the log says so, and ~/bench/.lock, which
 # keeps two bench runs from overlapping, stays taken until it's done.
 #
+# Docker gets BENCH_STOP_LIMIT (default 2m) to stop the container. After that
+# bench mode goes off all the same, and the log says the container may still run.
+#
 # Bench mode stays on only when `bench-mode off` itself fails or hangs, or the
 # guard is ended by `kill -9` or a power cut: run `sudo -n bench-mode off` then.
 #
@@ -117,14 +120,14 @@ container() {
   client=$!
   attend "$client"
   code=$?
-  # Again while the client runs: there may not be a container to stop yet. No
-  # longer than 2 minutes, so a Docker that hangs doesn't keep bench mode on.
-  until=$((SECONDS + 120))
+  # Again while the client runs: there may not be a container to stop yet. Only
+  # for so long, so a Docker that hangs doesn't keep bench mode on.
+  until=$((SECONDS + STOP_LIMIT))
   while kill -0 "$client" 2>/dev/null && [ "$SECONDS" -lt "$until" ]; do
     timeout -s KILL 30 docker stop -t 10 "$name" >/dev/null 2>&1 9>&-
     sleep 0.3
   done
-  kill -9 "$client" 2>/dev/null
+  if kill -9 "$client" 2>/dev/null; then say "Docker didn't stop the container $name: it may still run"; fi
   # One its client left behind. After a run that ended by itself there's none.
   timeout -s KILL 30 docker rm -f "$name" >/dev/null 2>&1 9>&-
   return "$code"
@@ -219,7 +222,8 @@ main() {
     smoke | measured) shift ;;
     *) echo "the mode is smoke or measured, not '$MODE'" >&2; return 2 ;;
   esac
-  LIMIT=$(seconds "${BENCH_LIMIT:-8h}") && SWITCH_LIMIT=$(seconds "${BENCH_SWITCH_LIMIT:-2m}") ||
+  LIMIT=$(seconds "${BENCH_LIMIT:-8h}") && SWITCH_LIMIT=$(seconds "${BENCH_SWITCH_LIMIT:-2m}") &&
+    STOP_LIMIT=$(seconds "${BENCH_STOP_LIMIT:-2m}") ||
     { echo "a limit is a number with s, m or h" >&2; return 2; }
   SELF=$(realpath "$0")
   BENCH="${BENCH_DIR:-$HOME/bench}"
