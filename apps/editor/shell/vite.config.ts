@@ -5,6 +5,7 @@ import { browserCheck } from '../../../shared/browser-check.ts';
 import { optInOutput } from '../../../shared/opt-in.ts';
 import { unindexed } from '../../../shared/search.ts';
 import { editorCsp } from './csp.ts';
+import { COMPARE_DIST, COMPARE_MODE } from './scripts/builds.ts';
 import { noIsoloop } from './scripts/no-isoloop.ts';
 import { basesFrom, originsOf, PORTS } from './src/remotes.ts';
 
@@ -24,6 +25,9 @@ import { basesFrom, originsOf, PORTS } from './src/remotes.ts';
 // is in it, its workers' included (scripts/no-isoloop.ts), and
 // scripts/check-builds.ts scans the built files after. The Isoloop build goes
 // first: it empties dist/.
+//
+// `--mode compare` is the Isoloop build with the inspection feed opened to the
+// comparison (src/compare-feed.ts). It isn't published, and never goes in dist/.
 const bases = basesFrom({
   editor: process.env['VITE_EDITOR_REMOTE'],
   engine: process.env['VITE_ENGINE_REMOTE'],
@@ -70,7 +74,7 @@ export default defineConfig(({ mode }) => {
     worker: { format: 'es', plugins: () => (build === 'isoloop' ? [] : [noIsoloop()]) },
     build: {
       target: 'esnext',
-      outDir: build === 'isoloop' ? 'dist' : `dist/${build}`,
+      outDir: mode === COMPARE_MODE ? COMPARE_DIST : build === 'isoloop' ? 'dist' : `dist/${build}`,
       emptyOutDir: true,
       // The devtools panel, loaded only with `?devtools=1`, as `opt-in-*`, as on the dashboards.
       rolldownOptions: { output: optInOutput },
