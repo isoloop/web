@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Cleanup } from './cleanup.ts';
+import { Cleanup, removeFolder } from './cleanup.ts';
 
 let dir: string;
 beforeEach(() => {
@@ -65,6 +65,35 @@ describe.skipIf(process.platform !== 'linux')(
     });
   },
 );
+
+describe.skipIf(process.platform !== 'linux')('removeFolder', () => {
+  it('ends the processes of a browser that don’t name its profile first', async () => {
+    const profiles = join(dir, 'profiles');
+    // As a browser does: one process with the profile, and one without that keeps writing in it.
+    const writer =
+      'while :; do mkdir -p "$TO/cache"; echo x > "$TO/cache/$RANDOM"; done 2>/dev/null';
+    const browser = spawn('bash', ['-c', `bash -c '${writer}' & wait`, `${profiles}/one`], {
+      env: { ...process.env, TO: `${profiles}/one` },
+      stdio: 'ignore',
+      detached: true,
+    });
+    await vi.waitFor(() => expect(existsSync(join(profiles, 'one/cache'))).toBe(true), 5_000);
+    try {
+      removeFolder(profiles);
+      await new Promise((resolve) => {
+        setTimeout(resolve, 200);
+      });
+      expect(existsSync(profiles)).toBe(false);
+    } finally {
+      if (browser.pid !== undefined)
+        try {
+          process.kill(-browser.pid, 'SIGKILL');
+        } catch {
+          // Gone, as it should be.
+        }
+    }
+  });
+});
 
 describe('Cleanup', () => {
   it('runs each step once, the last first, whichever fails', () => {

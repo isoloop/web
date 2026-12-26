@@ -1,19 +1,54 @@
 // What a run puts away however it ends: its servers, its browsers and its
-// temporary folder. All of it at once, with no waiting in between, so nothing
-// the run was still doing can start something new meanwhile.
+// temporary folder. All of it in one go, without handing control back, so
+// nothing the run was still doing can start something new meanwhile.
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 
-/** Ends every program with `folder` in its command line: the browsers on the profiles in it. */
+interface Program {
+  id: number;
+  group: number;
+  args: string;
+}
+
+/** Every program that runs now, without those that have ended and are only still listed. */
+function programs(): Program[] {
+  return readdirSync('/proc')
+    .filter((d) => /^\d+$/.test(d))
+    .flatMap((id) => {
+      try {
+        // After the name, which can hold anything: the state, the parent and the group.
+        const stat = readFileSync(`/proc/${id}/stat`, 'utf8').split(') ').at(-1)?.split(' ') ?? [];
+        const args = readFileSync(`/proc/${id}/cmdline`, 'utf8');
+        return stat[0] === 'Z' ? [] : [{ id: Number(id), group: Number(stat[2]), args }];
+      } catch {
+        // It ended meanwhile.
+        return [];
+      }
+    });
+}
+
+/**
+ * Ends the browsers on the profiles in `folder`, and waits until they're gone.
+ * Not all of a browser's processes name the profile, but Playwright starts
+ * each browser in a process group of its own: the whole group goes.
+ */
 export function endProgramsOn(folder: string): void {
   // Elsewhere Playwright ends its browsers itself as this process exits.
   if (!existsSync('/proc')) return;
-  for (const id of readdirSync('/proc').filter((d) => /^\d+$/.test(d))) {
-    try {
-      const args = readFileSync(`/proc/${id}/cmdline`, 'utf8');
-      if (Number(id) !== process.pid && args.includes(folder)) process.kill(Number(id), 'SIGKILL');
-    } catch {
-      // It ended by itself, or isn't this user's.
-    }
+  const own = programs().find((p) => p.id === process.pid)?.group;
+  const named = programs().filter((p) => p.id !== process.pid && p.args.includes(folder));
+  const ids = new Set(named.map((p) => p.id));
+  const groups = new Set(named.map((p) => p.group).filter((g) => g !== own));
+  // Two seconds at most: a killed program is gone in milliseconds.
+  for (let i = 0; i < 100; i += 1) {
+    const left = programs().filter((p) => ids.has(p.id) || groups.has(p.group));
+    if (left.length === 0) return;
+    for (const { id } of left)
+      try {
+        process.kill(id, 'SIGKILL');
+      } catch {
+        // It ended meanwhile, or isn't this user's.
+      }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
   }
 }
 
