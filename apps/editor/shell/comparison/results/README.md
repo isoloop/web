@@ -8,20 +8,20 @@ The [large-file editor](../../README.md) opens a log file, parses it and lets yo
 
 Measured on 2026-12-26 on [bench machine 1](../../../../bench/machines.md): an x64 laptop CPU, 4 cores at 2.0 GHz, headless Chromium 158 and Firefox 159, five rounds. The app is this repo at `3612937`, on `@isoloop/*` 0.3.0-next.5. The files are 1, 10, 60 and 200 MiB of generated NDJSON logs.
 
-**How to read the figures.** Each is the median of five rounds. A difference is the Isoloop build's figure minus the other's in the same round: the median, with the lowest and highest round in brackets. So a difference isn't always the gap between the two medians beside it. **Painted** means that the browser was about to paint the frame that shows the change. It isn't the moment the pixels light up. The tables show painted times, and [the details](#when-the-page-had-the-change) have the time the page itself had the change. A difference under about 10% in one cell is too close to call; where a smaller one is named below, it's because it went the same way in many cells.
+**How to read the figures.** Each is the median of five rounds. A difference is the Isoloop build's figure minus the other's in the same round: the median, with the lowest and highest round in brackets. So a difference isn't always the gap between the two medians beside it. **Painted** means that the browser was about to paint the frame that shows the change. It isn't the moment the pixels light up. The tables show painted times, and [the details](#when-the-page-had-the-change) have the time the page itself had the change. A difference under about 10% in one cell is too close to call by itself. Where a smaller one is named below, it went the same way in all five rounds, and the text says so.
 
 ## Findings
 
 1. **Both builds with the engine off the main thread leave the page free during a parse.** Parsing 200 MiB in Chromium keeps the main thread busy for 8.84 s in Native, 1.06 s in Native + worker and 0.80 s in Isoloop. A plain worker does most of that, without Isoloop.
-2. **What the editor writes in answer to a key comes later in Isoloop.** The figure is the time from a key to the error line under the query box, which repeats the typed text and is drawn by the editor. During a 200 MiB parse in Chromium its median, painted, is 7.8 ms in Native, 9.1 ms in Native + worker and 28.3 ms in Isoloop. In Firefox it's 3.5, 3.3 and 11.5 ms. Isoloop's editor runs in a worker, so the key goes there and the line comes back. In the other two builds the editor is on the main thread, so this compares an editor in an isolate with one on the main thread. The page's next frame after a key, whatever is in it, comes after 7.8, 9.1 and 9.3 ms in Chromium. The typed character doesn't wait for the worker, since the [query box](../../../editor/src/query/QueryBox.tsx) is a field the browser fills by itself. No figure here times the character.
-3. **Page reads are slower in Isoloop.** In Chromium, a jump to a part of a 200 MiB file that the viewer hasn't read takes 30.9 ms in Native, 31.4 ms in Native + worker and 47.3 ms in Isoloop. In Firefox it's 43, 46 and 68 ms. A read lasts close to a whole number of frames, so these medians move in steps ([why](#page-reads-in-frames)).
-4. **In Chromium, Isoloop parses large files sooner than Native, and every file a little later than Native + worker.** At 200 MiB it's 15.6 s in Native, 13.7 s in Native + worker and 14.0 s in Isoloop. Against Native + worker the difference is about 2% at 60 and 200 MiB, but it went the same way in every round at every size. At 1 and 10 MiB Isoloop is too close to Native to call. In Firefox every difference is under 10%, so too close to call.
-5. **Isoloop uses more CPU over all threads than Native + worker, at every size.** At 200 MiB in Chromium that's 14.41 s against 13.40 s, with 16.10 s in Native. On small files it uses more than Native too: 0.26 s against 0.22 s at 1 MiB, and 1.08 s against 0.97 s at 10 MiB.
+2. **What the editor writes in answer to a key comes later in Isoloop.** The figure is the time from a key to the error line under the query box, which repeats the typed text and is drawn by the editor. During a 200 MiB parse in Chromium its median, painted, is 7.8 ms in Native, 9.1 ms in Native + worker and 28.3 ms in Isoloop. In Firefox it's 3.5, 3.3 and 11.5 ms. Isoloop's editor runs in a worker, so the key goes there and the line comes back. In the other two builds the editor is on the main thread, so this compares an editor in an isolate with one on the main thread. The page's next frame after a key, whatever is in it, comes after 7.8, 9.1 and 9.3 ms in Chromium. The typed character isn't drawn by the editor: the [query box](../../../editor/src/query/QueryBox.tsx) is a field the browser fills on the main thread in every build, and the editor only reads it. No figure here times the character.
+3. **Page reads are slower in Isoloop.** In Chromium, a jump to a part of a 200 MiB file that the viewer hasn't read takes 30.9 ms in Native, 31.4 ms in Native + worker and 47.3 ms in Isoloop. In Firefox it's 43, 46 and 68 ms. A read ends at a frame, so these medians move in steps of a frame ([why](#page-reads-in-frames)).
+4. **Isoloop parses large files sooner than Native, and later than Native + worker.** In Chromium at 200 MiB it's 15.6 s in Native, 13.7 s in Native + worker and 14.0 s in Isoloop. Against Native + worker, Isoloop was later in every round at every size: by 13% at 1 MiB (15 ms), 7% at 10 MiB and about 2% at 60 and 200 MiB. Against Native it was sooner by about 10% at 60 and 200 MiB, and too close to call at 1 and 10 MiB. In Firefox the differences are under 10%. Against Native, Isoloop was sooner in every round at 10, 60 and 200 MiB, by 2% to 7%. Against Native + worker it was later in every round at 200 MiB, by about 5% (1.7 s), and the rounds went both ways at the smaller sizes.
+5. **Isoloop uses more CPU over all threads than Native + worker, at every size and in every round.** At 200 MiB in Chromium that's 14.41 s against 13.40 s, about 7% more, with 16.10 s in Native. On small files it uses more than Native too, by over 10%: 0.26 s against 0.22 s at 1 MiB, and 1.08 s against 0.97 s at 10 MiB.
 6. **Isoloop starts with more memory.** Before a file is open in Chromium, the page holds 108 MB, against 95 MB in Native and 92 MB in Native + worker (PSS, the page's share of shared memory). Its peak on 200 MiB, by the kernel's count, is 334 MB, below Native's 382 MB and above Native + worker's 301 MB (RSS, with shared memory in full). The two counts can't be compared with each other.
-7. **It loads more scripts:** 27 files and 360 KB gzipped, against 17 files and 269 KB in both native builds.
+7. **It loads more scripts:** 27 files and 360 KB gzipped, against 17 files and 269 KB in both native builds. The native builds' figure has the [topics' code](#scripts-and-the-topics-code-in-the-native-pages) in it, which they load but never publish or read a topic with, so a native app without it would be smaller still.
 8. **The first output row comes later in Firefox.** It's painted 152 ms after a 200 MiB file is opened, against 122 ms in Native and 136 ms in Native + worker. In Chromium the three are too close to call.
-9. **After a crash, Isoloop's engine is back later than the page's own worker:** 442 ms against 379 ms at 200 MiB in Chromium, and 478 ms against 426 ms in Firefox. Both then read about 100 MiB again, and pass the point of the crash at about the same time. In Native nothing restarts the engine.
-10. **Native drops some frames while you scroll in Chromium.** During a 200 MiB parse, 2.5% of its frames came over 25 ms after the one before, and none did in the other two builds. In Firefox late frames are too few to tell the builds apart.
+9. **After a crash, Isoloop's engine is back later than the page's own worker:** 442 ms against 379 ms at 200 MiB in Chromium, and 478 ms against 426 ms in Firefox. At that size both then read about 100 MiB again, and Isoloop passes the point of the crash 111 ms later in Chromium, under 2%, in every round. In Firefox the rounds went both ways. In Native nothing restarts the engine.
+10. **Native has late frames while you scroll in Chromium.** During a 200 MiB parse, 2.5% of its frames came over 25 ms after the one before, and none did in the other two builds. In Firefox late frames are too few to tell the builds apart.
 
 ## Against Native + worker
 
@@ -34,6 +34,7 @@ Native + worker is the closest thing to Isoloop without Isoloop, so this is the 
 | Page read painted, Chromium | 31.4 ms | 47.3 ms | +5.5 ms (+3.0 to +17.3) |
 | Page read painted, Firefox | 46 ms | 68 ms | +22 ms (+21 to +35) |
 | Parse, Chromium | 13,748 ms | 13,972 ms | +223 ms (+149 to +308) |
+| Parse, Firefox | 32,548 ms | 34,609 ms | +1,666 ms (+845 to +2,275) |
 | CPU, all the page's threads, Chromium | 13.40 s | 14.41 s | +1.00 s (+0.96 to +1.16) |
 | Memory before the open (PSS), Chromium | 92 MB | 108 MB | +16 MB (+15 to +18) |
 | Peak memory, the kernel's (RSS), Chromium | 301 MB | 334 MB | +32 MB (+31 to +36) |
@@ -47,21 +48,21 @@ Native + worker is the closest thing to Isoloop without Isoloop, so this is the 
 | Main thread busy during the parse, Chromium | 1.06 s | 0.80 s | −0.24 s (−0.29 to −0.21) |
 | Longest time between frames while scrolling, Chromium | 24 ms | 20 ms | −3 ms (−4 to −2) |
 
-**Beside the page reads in Chromium:** +5.5 ms isn't 47.3 − 31.4, because the differences are taken round by round. Native + worker's median was about 31 ms in four rounds and 45 ms in one, and Isoloop's was about 37 ms in two rounds and 48 ms in three ([why the medians move in steps](#page-reads-in-frames)). The parse in Firefox isn't in the table: +1,666 ms is about 5%, too close to call.
+**Beside the page reads in Chromium:** +5.5 ms isn't 47.3 − 31.4, because the differences are taken round by round. Native + worker's median was about 31 ms in four rounds and 45 ms in one, and Isoloop's was about 37 ms in two rounds and 48 ms in three ([why the medians move in steps](#page-reads-in-frames)). The parse and CPU differences are under 10%, but went the same way in all five rounds.
 
-A plain worker frees the main thread too: 8.84 s busy in Native, 1.06 s in Native + worker, 0.80 s in Isoloop. Main-thread time and the longest gap between frames are the only two figures in the main tables where Isoloop measured lower than Native + worker by more than is too close to call, apart from one of about 1 ms: in Firefox the page's next frame after a key comes sooner ([typing](#typing-during-the-parse)), a frame that doesn't have the editor's answer in Isoloop. Both were lower at 60 and 200 MiB in Chromium. In Firefox the longest gap is too close to call, and main-thread time can't be read there.
+A plain worker frees the main thread too: 8.84 s busy in Native, 1.06 s in Native + worker, 0.80 s in Isoloop. Main-thread time and the longest gap between frames are the two figures in the main tables where Isoloop measured lower than Native + worker by more than 10%, and lower in every round. Both were lower at 60 and 200 MiB in Chromium. In Firefox the longest gap is too close to call, and main-thread time can't be read there. Two more went that way in Firefox. The page's next frame after a key came about 1 ms sooner ([typing](#typing-during-the-parse)); in Isoloop that frame doesn't have the editor's answer, so it isn't in the table. Late frames at 200 MiB were fewer in every round, but that's 0 to 2 frames a round against 2 to 4, too few to call.
 
 What Isoloop adds to this app beyond a worker isn't a speed figure:
 
 - **A blocked editor doesn't block the page.** When the editor is kept busy for 3 s, the page stays free in the Isoloop build and stops with it in both native builds ([`block.load.spec.ts`](../../e2e/block.load.spec.ts)).
 - **A crashed editor comes back by itself,** with the parse's latest values. In the native builds it takes a reload ([`crash.spec.ts`](../../e2e/crash.spec.ts), "the editor's crash").
-- **One restart rule for both parts, from the library.** Native + worker restarts its engine as well, with code of its own that follows the same rule ([`restarts.ts`](../../src/native/restarts.ts); [`crash.spec.ts`](../../e2e/crash.spec.ts), "the engine's crash").
+- **The restart rule comes from the library, for both parts.** The app sets nothing: the editor and the engine get the kernel's default rule. Native + worker restarts its engine by the same rule, with code of its own ([`restarts.ts`](../../src/native/restarts.ts); [`crash.spec.ts`](../../e2e/crash.spec.ts), "the engine's crash" and "a fourth crash in a row stops the engine").
 - **Where a part runs is a setting.** The same remotes run on the main thread or in an isolate, by a URL parameter ([`smoke.spec.ts`](../../e2e/smoke.spec.ts)).
-- **Each remote has a list of the topics it may publish and read** ([`grants.ts`](../../../contracts/src/grants.ts), and [contracts and grants](https://github.com/isoloop/isoloop/blob/main/docs/guide/contracts.md) in the library's docs).
+- **Each remote has a list of the topics it may publish and read, and the bus refuses the rest** ([`grants.ts`](../../../contracts/src/grants.ts), and [contracts and grants](https://github.com/isoloop/isoloop/blob/main/docs/guide/contracts.md#grants) in the library's docs). It keeps the parts to their topics; it isn't a security boundary.
 
 ## The numbers
 
-"Too close" in the text means under about 10%, or a range that crosses zero. The [full summary](summary.md) has every figure at every size. It was made from the raw files by the runner as it is now, not as it was at `3612937`: the figures are the same, and it adds the frames of each page read and leaves out the sampled memory peaks at 1 and 10 MiB, which came from a few samples.
+The [full summary](summary.md) has every figure at every size. It was made from the raw files by the runner as it is now, not as it was at `3612937`: the figures are the same, and it adds the frames of each page read and leaves out the sampled memory peaks at 1 and 10 MiB, which came from a few samples.
 
 ### The parse
 
@@ -150,7 +151,7 @@ At 60 MiB a round in Chromium has only about 20 reads. Too few rounds there have
 | Longest gap, Chromium, 60 MiB, ms | 39 | 25 | 19 | −21 (−21 to −14) | −7 (−8 to −6) |
 | Longest gap, Firefox, 200 MiB, ms | 29 | 28 | 27 | +1 (−6 to +6) | −2 (−10 to +4) |
 
-A late frame comes more than 25 ms after the one before. At 60 and 200 MiB, a few hundred frames a round are too few to tell Isoloop's share of late frames from Native + worker's, or any two builds' in Firefox.
+A late frame comes more than 25 ms after the one before. A round has 130 to 550 frames in Chromium and 310 to 1,400 in Firefox, so one late frame is 0.2% to 0.8% of a round in Chromium and 0.1% to 0.3% in Firefox. That's too few frames to tell Isoloop's share of late frames from Native + worker's, or any two builds' in Firefox.
 
 ### A crash of the engine halfway through the file
 
@@ -160,11 +161,13 @@ A late frame comes more than 25 ms after the one before. At 60 and 200 MiB, a fe
 | To the new engine's first progress, Chromium, 200 MiB, ms | 379 | 442 | +64 (+61 to +65) |
 | To the new engine's first progress, Firefox, 60 MiB, ms | 398 | 485 | +82 (+71 to +105) |
 | To the new engine's first progress, Firefox, 200 MiB, ms | 426 | 478 | +52 (+19 to +56) |
+| Past the point of the crash, Chromium, 60 MiB, ms | 2,376 | 2,410 | +39 (−73 to +105) |
 | Past the point of the crash, Chromium, 200 MiB, ms | 6,721 | 6,815 | +111 (+47 to +148) |
+| Past the point of the crash, Firefox, 60 MiB, ms | 4,109 | 4,361 | +150 (−65 to +335) |
 | Past the point of the crash, Firefox, 200 MiB, ms | 13,146 | 13,241 | +362 (−1,090 to +1,332) |
 | Parsed again, Chromium, 200 MiB, MiB | 101.00 | 100.30 | −0.79 (−1.31 to +0.94) |
 
-Both builds wait 250 ms before the first restart, and that's in the figures. The new engine starts from the last checkpoint, but reads the file again from its start for the lines it needs, about 30 MiB at 60 MiB and 100 MiB at 200 MiB. The difference in when the two pass the crash point is too close to call.
+Both builds wait 250 ms before the first restart, and that's in the figures. The new engine starts from the last checkpoint, but reads the file again from its start for the lines it needs, about 30 MiB at 60 MiB and 100 MiB at 200 MiB. At 200 MiB in Chromium Isoloop passed the crash point later in every round, by under 2%. At 60 MiB there, and at both sizes in Firefox, the rounds went both ways.
 
 ## Details
 
@@ -197,9 +200,9 @@ The other sizes are in the [summary](summary.md).
 
 The page's next frame after a key is painted after 7.8 ms in Native, 9.1 ms in Native + worker and 9.3 ms in Isoloop (Chromium, 200 MiB). In Native and Native + worker the error line is in that frame, by the medians. In Isoloop it's painted 19 ms later, about one frame at 60 a second plus the work in the frame. In Firefox the next frame comes after 3.5, 3.3 and 2.4 ms, and Isoloop's error line about 9 ms after its own.
 
-The extra frame in Chromium isn't time spent in the worker. While a page keeps drawing frames, Chromium holds a worker's message back after a key until the next frame is drawn, so the text can be painted in the frame after that at the earliest. A test shows it on a page with no Isoloop: an input, a worker that answers each key, and a running frame loop ([`reply-after-key.load.spec.ts`](../../e2e/reply-after-key.load.spec.ts)). As shipped, Chromium painted none of 60 answers in the key's own next frame. With its feature `DeferRendererTasksAfterInput` turned off, it painted 55 to 60 of them there. That held in 32 runs, 24 of them with 12 at once.
+A page with no Isoloop shows the same extra frame with no work in the worker. On a page that keeps drawing frames, Chromium holds a worker's message back after a key until the next frame is drawn, so text that comes from a worker can be painted in the frame after that at the earliest. The test has an input, a worker that answers each key, and a running frame loop ([`reply-after-key.load.spec.ts`](../../e2e/reply-after-key.load.spec.ts)). As shipped, none of 60 answers reached the page in time for the key's own next frame. With its feature `DeferRendererTasksAfterInput` turned off, 55 to 60 of them did. That held in 32 runs, 24 of them with 12 at once. The test asserts fewer than 6 and more than 30.
 
-That test covers one Chromium version (158), as Playwright ships it, headless, and was checked on a development machine, not on bench machine 1. The measured runs left the feature as shipped. In Firefox, Isoloop's cost is smaller, about 8 ms.
+That test covers one Chromium version (158), as Playwright ships it, headless, and was checked on a development machine, not on bench machine 1. The measured runs left the feature as shipped. The editor itself wasn't measured with the feature off, so this run doesn't show how much of Isoloop's 19 ms is that hold. In Firefox, Isoloop's cost is smaller, about 8 ms.
 
 The query box waits 400 ms after the last key before it sends a valid query to the engine. That wait isn't in any figure here: the text typed is never a valid query, so nothing is sent.
 
@@ -210,11 +213,11 @@ The query box waits 400 ms after the last key before it sends a valid query to t
 <details open>
 <summary>Why a page read's median moves in steps of a frame</summary>
 
-The test jumps to a new part of the file every 100 ms, which is six frames at 60 a second. So within a round the jumps fall at nearly the same point of a frame, and a read lasts close to a whole number of frames. Native in Chromium is looser: the middle half of its jumps came 11 to 17 ms before the next frame, against 13 to 14 ms in Isoloop and 15 to 17 ms in Native + worker. When about half of a round's reads take two frames and half take three, its median lands on one or the other: Isoloop's five rounds at 200 MiB in Chromium have medians of 36 to 38 ms (two rounds) or 47 to 48 ms (three rounds). It isn't only Isoloop in Chromium. Native + worker has one round at 45 ms among four near 31 ms, and Isoloop in Firefox has one at 81 ms among four near 68.
+The test scrolls for a second, then makes ten jumps 100 ms apart, which is six frames at 60 a second, and starts over. So the ten jumps of a run fall at nearly the same point of a frame. A read ends at a frame, so its time is the wait for the first frame plus a whole number of frames, and it moves in steps of about 17 ms. Native in Chromium is looser: the middle half of its jumps came 11 to 17 ms before the next frame, against 13 to 14 ms in Isoloop and 15 to 17 ms in Native + worker. When about half of a round's reads take two frames and half take three, its median lands on one or the other: Isoloop's five rounds at 200 MiB in Chromium have medians of 36 to 38 ms (two rounds) or 47 to 48 ms (three rounds). It isn't only Isoloop in Chromium. Native + worker has one round at 45 ms among four near 31 ms, and Isoloop in Firefox has one at 81 ms among four near 68.
 
 The shares show it without the steps. They count the page's own frames from when the jump was due to the frame that paints the rows, by one rule in every build, over all rounds:
 
-| At 200 MiB | Page reads | 2 frames | 3 frames | 4 frames | 5 or more |
+| At 200 MiB | Page reads | 2 or fewer | 3 frames | 4 frames | 5 or more |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Chromium, Native | 395 | 70% | 24% | 5% | 1% |
 | Chromium, Native + worker | 356 | 61% | 34% | 4% | 1% |
@@ -223,7 +226,7 @@ The shares show it without the steps. They count the page's own frames from when
 | Firefox, Native + worker | 884 | 23% | 56% | 19% | 3% |
 | Firefox, Isoloop | 952 | 0% | 11% | 42% | 47% |
 
-| At 60 MiB | Page reads | 2 frames | 3 frames | 4 frames | 5 or more |
+| At 60 MiB | Page reads | 2 or fewer | 3 frames | 4 frames | 5 or more |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Chromium, Native | 101 | 70% | 22% | 5% | 3% |
 | Chromium, Native + worker | 100 | 64% | 36% | 0% | 0% |
@@ -241,7 +244,7 @@ In both browsers Isoloop's reads take more frames than the other builds'. In Chr
 <details>
 <summary>The file hand-off, "Keep for later", "Generate logs" and the output's writer</summary>
 
-- **Opening a file copies nothing.** The page hands the engine the file's handle: over the bus in Isoloop, with a `postMessage` in Native + worker and a call in Native. The engine then reads the bytes itself. Neither the hand-off nor the engine's first pass over the file has a figure of its own. The parse is that first pass, and "first progress" includes the hand-off: 29 to 36 ms in Chromium and 58 to 63 ms in Firefox, too close to call between the builds.
+- **Opening a file copies nothing.** The page hands the engine the file's handle: over the bus in Isoloop, with a `postMessage` in Native + worker and a call in Native. The engine then reads the bytes itself. Neither the hand-off nor the engine's first pass over the file has a figure of its own. The parse is that first pass. The parse time, the first progress and the first output row are all timed from when the file is chosen, so all three include the hand-off. First progress is the shortest, 29 to 36 ms in Chromium and 58 to 63 ms in Firefox. The builds are a few milliseconds apart there, which this run can't call.
 - **The bus carries records, not bulk data.** The file and the output go through the browser's private file storage (OPFS). What crosses the bus is the file's handle, the query, the progress and counts, the first 100 lines with errors, the checkpoints, and the pages the viewer asks for.
 - **Writing the file to storage from the main thread** is the path this app doesn't take. The library's [earlier trial](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-spike-2.md) tried it.
 - **The output's writer.** Native writes its output through a small worker, since the main thread has no synchronous file access. That adds one message each way for each write and each page of output. In Native + worker and Isoloop the engine is in a worker already and writes by itself.
@@ -274,7 +277,7 @@ The two readers were measured on separate pages, and the number of records follo
 
 The editor reads progress and counts with a watcher because it needs only the newest value, and has it again after a restart. It reads errors with `subscribe`, because it needs each one. The topic keeps one record of the counts, so a subscriber that fell behind would miss some; none did here.
 
-These pages ran on a build of their own. It's the Isoloop build with one line more, which opens the kernel's inspection feed to the page. No published build has that. The feed gave the values, and a script that counts messages gave the rest. No round was left out because the two disagreed. `useWatch` and the inspection feed are experimental.
+These pages ran on a build of their own. It's the Isoloop build with one line more, which opens the kernel's inspection feed to the page. No published build has that. The feed gave the values, and a script that counts messages gave the rest. No try was left out because the two disagreed (0 at every size, in both browsers). `useWatch` and the inspection feed are experimental.
 
 </details>
 
@@ -297,7 +300,7 @@ All three builds load the same two remotes, and the remotes carry the definition
 | `@isoloop/bus` | 2,730 | 2,678 | 5,408 |
 | `@isoloop/protocol` | 1,429 | 841 | 2,270 |
 
-That covers every script a native page loads from the two remotes, 14 of its 17. Three of the 14, 11,164 bytes together, have no source map, so what's in them isn't counted. The other three scripts are the page's own, which carry no Isoloop code. Without the topics' code a native page would be about 189 KB smaller before compression, so the gap to Isoloop would be wider.
+So the `@isoloop/*` code is 7,678 bytes and Zod is 181,368. That covers every script a native page loads from the two remotes, 14 of its 17. Three of the 14, 11,164 bytes together, have no source map, so what's in them isn't counted. The other three scripts are the page's own, which carry no Isoloop code. Without the topics' code a native page would be about 189 KB smaller before compression, so the gap to Isoloop would be wider.
 
 The editor remote's build gives one of two outputs from the same sources, not always the same one. This run served the more common one (`Editor-CMnI2Mc0.js`). The other has one script more and about 1,500 more characters. [`loaded.json`](loaded.json) lists every script.
 
@@ -309,7 +312,7 @@ The editor remote's build gives one of two outputs from the same sources, not al
 <summary>What carries over into isolates, and what doesn't</summary>
 
 - **Carries over:** loading remotes by URL, their versions, and `shared` modules, so remotes can use one download of Preact.
-- **Doesn't:** state in a shared singleton. Each worker has its own copy of a shared module, so parts share state over the bus and not through a module.
+- **Doesn't:** state in a shared singleton. Each worker has its own copy of a shared module, so parts share state over the bus and not through a module. The memory before a file is open, 108 MB against 92 MB, has those copies in it and isn't split further.
 - **Doesn't:** React DOM components as they are. A part in an isolate draws through an adapter, here Preact's.
 
 The library's [Module Federation guide](https://github.com/isoloop/isoloop/blob/main/docs/guide/module-federation.md) has the rules and limits. `@isoloop/federation` is experimental.
@@ -326,8 +329,8 @@ The library's [Module Federation guide](https://github.com/isoloop/isoloop/blob/
 - **Headless browsers in a container,** Chromium 158.0.8127.18 and Firefox 159.0, one page at a time, each with a fresh profile. The window is 1400 × 900. A person's browser, with a screen and other tabs, will differ.
 - **The sizes for typing, scrolling and crashing start at 60 MiB.** They were chosen after one trial round on the same machine. A key goes out about every 100 ms, so a 10 MiB parse, over in 0.9 s in Chromium, would give nine keys a round, and a median needs 20.
 - **Typing** is timed from a key to the error line under the query box changing. **A page read** is timed from when a jump was due to when every row in view has its text.
-- **Each round runs the builds in another order,** but five rounds can't give each of three builds each place equally often. Where all three run, Native went first in two rounds, Native + worker in two and Isoloop in one.
-- **Some parses were slow, and the cause isn't known.** Of the 220 parses at 60 and 200 MiB in the parse, typing, scrolling and crash tests, 18 took over 8% longer than their cell's median: 8 in Isoloop, 5 in Native + worker and 5 in Native. 15 of the 18 were in rounds 3 and 4. That's why the ranges are wide in Firefox, and why the parse times in the typing, scrolling and crash passes aren't compared.
+- **Each round starts one build further along than the round before,** but five rounds can't give each of three builds each place equally often. Where all three run, Native went first in two rounds, Native + worker in two and Isoloop in one.
+- **Some parses were slow, and the cause isn't known.** Of the 220 parses at 60 and 200 MiB in the parse, typing, scrolling and crash tests, 18 took over 8% longer than their cell's median: 8 in Isoloop, 5 in Native + worker and 5 in Native. 15 of the 18 were in rounds 3 and 4. They widen the ranges, most of all in Firefox, which has 12 of the 18. So the parse times in the typing, scrolling and crash passes aren't compared.
 - **Firefox's clock** gives a page whole milliseconds, and Chromium's gives tenths.
 - **CPU and memory are read in Chromium only.** They cover the page's process. The browser's own process, which does the storage work, used 2.2 to 2.3 s of CPU at 200 MiB in every build, and has no memory figure.
 - **The security policy** in every measured run was `default-src 'self'; worker-src 'self' <remotes>; script-src 'self' <remotes>; connect-src 'self' ws: wss:; style-src 'self' 'unsafe-inline'`, sent as a header with the pages and their scripts, where `<remotes>` are the two origins the remotes are served from. On isoloop.dev, which GitHub Pages hosts, the editor's pages and their workers run with no Content Security Policy: GitHub Pages can't send headers, and these pages carry no policy of their own. The library's [hosting guide](https://github.com/isoloop/isoloop/blob/main/docs/guide/hosting.md) says what to send on your own server.

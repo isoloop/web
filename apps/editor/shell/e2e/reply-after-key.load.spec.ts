@@ -4,6 +4,9 @@
 // gives the page the worker's answer only once the frame after the key is
 // drawn. Its feature DeferRendererTasksAfterInput does that, as the same page
 // with the feature off shows. Playwright's Chromium only, headless.
+//
+// A failure may only mean that a new Chromium changed this. Then check the
+// sentences about it in comparison/README.md and comparison/results/README.md.
 import { chromium } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
 
