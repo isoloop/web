@@ -1,0 +1,200 @@
+{
+  "pass": "readers",
+  "engine": "firefox",
+  "mib": 1,
+  "round": 5,
+  "build": "isoloop:watch",
+  "order": 1,
+  "attempt": 1,
+  "stopped": false,
+  "figures": {
+    "parseMs": 385,
+    "topicRecords": 4,
+    "received": 4,
+    "readerMessages": 4,
+    "missed": 0,
+    "statsShown": 4,
+    "messages": 154,
+    "message:publish": 1,
+    "message:other": 14,
+    "message:commits": 24,
+    "message:result": 11,
+    "message:view": 16,
+    "message:beat": 34,
+    "message:deliver": 18,
+    "message:metrics": 1,
+    "message:results": 4,
+    "message:publishes": 4,
+    "message:reply": 5,
+    "message:patch": 17,
+    "message:request": 5
+  },
+  "raw": {
+    "stopped": false,
+    "errors": [],
+    "browserVersion": "159.0",
+    "snapshot": {
+      "now": 4663,
+      "progress": [
+        {
+          "at": 2750,
+          "bytes": 27692,
+          "again": 0
+        },
+        {
+          "at": 2858,
+          "bytes": 387726,
+          "again": 0
+        },
+        {
+          "at": 2967,
+          "bytes": 1008789,
+          "again": 0
+        },
+        {
+          "at": 3069,
+          "bytes": 1048453,
+          "again": 0
+        }
+      ],
+      "frames": [
+        1671, 1688, 1704, 1721, 1738, 1754, 1771, 1788, 1804, 1821, 1838, 1854, 1871, 1888, 1904,
+        1921, 1937, 1955, 1971, 1988, 2004, 2022, 2038, 2054, 2071, 2088, 2103, 2121, 2137, 2154,
+        2172, 2187, 2205, 2220, 2239, 2254, 2272, 2287, 2304, 2321, 2337, 2354, 2371, 2387, 2404,
+        2420, 2438, 2454, 2471, 2487, 2504, 2521, 2537, 2554, 2571, 2587, 2604, 2621, 2638, 2654,
+        2677, 2687, 2704, 2720, 2737, 2753, 2770, 2788, 2803, 2821, 2837, 2854, 2870, 2888, 2904,
+        2920, 2938, 2953, 2971, 2988, 3004, 3021, 3038, 3055, 3070, 3087, 3104, 3120, 3138, 3155,
+        3171, 3188, 3204, 3222, 3237, 3254, 3271, 3288, 3305, 3321, 3338, 3354, 3370, 3388, 3404,
+        3421, 3437, 3454, 3471, 3487, 3505, 3521, 3537, 3555, 3571, 3587, 3605, 3621, 3637, 3654,
+        3671, 3688, 3704, 3720, 3738, 3754, 3771, 3788, 3804, 3821, 3837, 3855, 3871, 3888, 3905,
+        3921, 3938, 3954, 3972, 3988, 4005, 4021, 4038, 4055, 4071, 4088, 4104, 4122, 4138, 4154,
+        4172, 4188, 4204, 4222, 4237, 4254, 4271, 4288, 4304, 4321, 4338, 4354, 4371, 4388, 4404,
+        4420, 4438, 4454, 4470, 4488, 4504, 4521, 4537, 4554, 4570, 4588, 4604, 4621, 4638, 4655
+      ],
+      "keys": [],
+      "scrolls": [],
+      "jumps": [],
+      "restarts": [],
+      "actions": [],
+      "feed": [
+        {
+          "at": 2659,
+          "head": 0,
+          "watches": 1,
+          "watchValues": 0,
+          "lags": []
+        },
+        {
+          "at": 3659,
+          "head": 4,
+          "watches": 1,
+          "watchValues": 4,
+          "lags": []
+        },
+        {
+          "at": 4660,
+          "head": 4,
+          "watches": 1,
+          "watchValues": 4,
+          "lags": []
+        }
+      ],
+      "problems": [],
+      "opened": 2684,
+      "firstProgress": 2750,
+      "size": 1048453,
+      "firstOutputRow": {
+        "changed": 2822,
+        "painted": 2832
+      },
+      "parsed": 3069,
+      "stripParseMs": 319,
+      "statsShown": 4,
+      "records": 6156
+    },
+    "messages": {
+      "total": 154,
+      "byType": {
+        "publish": 1,
+        "other": 14,
+        "commits": 24,
+        "result": 11,
+        "view": 16,
+        "beat": 34,
+        "deliver": 18,
+        "metrics": 1,
+        "results": 4,
+        "publishes": 4,
+        "reply": 5,
+        "patch": 17,
+        "request": 5
+      },
+      "stats": {
+        "messages": 4,
+        "values": 4,
+        "missed": 0
+      },
+      "threads": 4,
+      "of": 4
+    },
+    "scripts": [
+      {
+        "from": "editor",
+        "path": "/remoteEntry.js"
+      },
+      {
+        "from": "engine",
+        "path": "/remoteEntry.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/dist-BbInwPC0.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/helpers-DPOvqhzg.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/vite-preload-helper-i8rj7F55.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/utils-B5k77JV5.js"
+      },
+      {
+        "from": "engine",
+        "path": "/static/js/1.b19e543789.js"
+      },
+      {
+        "from": "engine",
+        "path": "/static/js/async/m.f883e294e1.js"
+      },
+      {
+        "from": "engine",
+        "path": "/static/js/async/d.d6bd9a90af.js"
+      },
+      {
+        "from": "engine",
+        "path": "/static/js/async/__federation_expose_Engine.isolate.b72357ed95.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/_virtual_mf-localSharedImportMap___mfe_internal__editor__mf_owner__1-nqkxsKDx.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/Editor.isolate-D2zB5T26.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/Editor-CMnI2Mc0.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/_virtual_mf___mfe_internal__editor__mf_owner__177337523504098__loadShare__shared-Cni1Qp3n.js"
+      }
+    ],
+    "lateWorkers": []
+  }
+}

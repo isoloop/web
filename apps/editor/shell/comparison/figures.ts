@@ -10,6 +10,8 @@ export const LATE_FRAME_MS = 25;
 export const MIN_SAMPLES = 20;
 /** Fewer than this give no 95th percentile: it would be the highest value, or the one below it. */
 export const MIN_P95_SAMPLES = 60;
+/** Fewer samples of a page's memory than this give no sampled peak: a short parse has two, one at each end. */
+export const MIN_MEMORY_SAMPLES = 10;
 
 export type Figures = Record<string, number>;
 
@@ -54,6 +56,45 @@ function changeSpreads(
     ...spread(`${name}Changed`, until('changed')),
     ...spread(`${name}Painted`, until('painted')),
   };
+}
+
+/** What the counts of page reads by their frames start with: `readFrames:2` to `readFrames:5`. */
+export const READ_FRAMES = 'readFrames:';
+
+/**
+ * How many page reads took two of the page's own frames or fewer, three, four,
+ * and five or more: the frames that began after the jump was due, up to the
+ * one that paints the rows.
+ */
+function readFrames(s: Snapshot): Figures {
+  const out: Figures = {};
+  for (const n of [2, 3, 4, 5]) out[`${READ_FRAMES}${n}`] = 0;
+  for (const { due, painted, replies } of s.jumps) {
+    if (painted === undefined || replies === 0) continue;
+    const frames = s.frames.filter((at) => at > due && at <= painted).length;
+    const key = `${READ_FRAMES}${Math.min(5, Math.max(2, frames))}`;
+    out[key] = (out[key] ?? 0) + 1;
+  }
+  return out;
+}
+
+/**
+ * A recorded page's figures for the summary. Its file keeps the figures it was
+ * written with; what the summary asks for on top comes from its raw readings.
+ */
+export function forSummary(pass: Pass, figures: Figures, raw: Partial<Measured>): Figures {
+  const out = { ...figures };
+  // Recorded before a change's two times: its "next frame" was stamped at the frame's start.
+  if (pass === 'typing' && out['keyPaintedSamples'] === undefined)
+    for (const key of Object.keys(out)) if (key.startsWith('keyFrame')) delete out[key];
+  const samples = raw.memory?.samples;
+  if (out['peakMb'] !== undefined && samples !== undefined) {
+    out['memorySamples'] = samples;
+    if (samples < MIN_MEMORY_SAMPLES) delete out['peakMb'];
+  }
+  if (out['readPaintedSamples'] !== undefined && raw.snapshot)
+    Object.assign(out, readFrames(raw.snapshot));
+  return out;
 }
 
 /** From the file input's `change` to `at`. */

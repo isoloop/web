@@ -1,0 +1,276 @@
+{
+  "pass": "files",
+  "engine": "firefox",
+  "mib": 10,
+  "round": 1,
+  "build": "isoloop",
+  "order": 1,
+  "attempt": 1,
+  "stopped": false,
+  "figures": {
+    "parseMs": 3148,
+    "keepMs": 105,
+    "generateMs": 490
+  },
+  "raw": {
+    "stopped": false,
+    "errors": [],
+    "browserVersion": "159.0",
+    "snapshot": {
+      "now": 6283,
+      "progress": [
+        {
+          "at": 1671,
+          "bytes": 44274,
+          "again": 0
+        },
+        {
+          "at": 1789,
+          "bytes": 490579,
+          "again": 0
+        },
+        {
+          "at": 1911,
+          "bytes": 1192450,
+          "again": 0
+        },
+        {
+          "at": 2029,
+          "bytes": 1868475,
+          "again": 0
+        },
+        {
+          "at": 2154,
+          "bytes": 2579920,
+          "again": 0
+        },
+        {
+          "at": 2272,
+          "bytes": 3258963,
+          "again": 0
+        },
+        {
+          "at": 2396,
+          "bytes": 4043066,
+          "again": 0
+        },
+        {
+          "at": 2518,
+          "bytes": 4652466,
+          "again": 0
+        },
+        {
+          "at": 2637,
+          "bytes": 5374186,
+          "again": 0
+        },
+        {
+          "at": 2763,
+          "bytes": 6211160,
+          "again": 0
+        },
+        {
+          "at": 2887,
+          "bytes": 6917629,
+          "again": 0
+        },
+        {
+          "at": 3006,
+          "bytes": 7694723,
+          "again": 0
+        },
+        {
+          "at": 3132,
+          "bytes": 8391394,
+          "again": 0
+        },
+        {
+          "at": 3248,
+          "bytes": 9268324,
+          "again": 0
+        },
+        {
+          "at": 3348,
+          "bytes": 9825374,
+          "again": 0
+        },
+        {
+          "at": 4658,
+          "bytes": 10029357,
+          "again": 0
+        },
+        {
+          "at": 4758,
+          "bytes": 10485639,
+          "again": 0
+        }
+      ],
+      "frames": [
+        1585, 1601, 1618, 1635, 1651, 1669, 1684, 1702, 1718, 1734, 1752, 1767, 1785, 1800, 1818,
+        1834, 1851, 1868, 1884, 1902, 1917, 1935, 1951, 1968, 1984, 2001, 2018, 2034, 2051, 2069,
+        2085, 2101, 2117, 2134, 2152, 2167, 2185, 2201, 2218, 2235, 2251, 2268, 2284, 2302, 2317,
+        2334, 2350, 2368, 2385, 2401, 2418, 2434, 2452, 2467, 2485, 2500, 2518, 2535, 2551, 2568,
+        2584, 2601, 2617, 2635, 2652, 2667, 2685, 2700, 2718, 2734, 2751, 2768, 2784, 2801, 2817,
+        2834, 2852, 2867, 2884, 2901, 2918, 2934, 2951, 2969, 2985, 3001, 3018, 3034, 3052, 3068,
+        3085, 3101, 3118, 3135, 3151, 3168, 3184, 3201, 3218, 3234, 3251, 3269, 3284, 3301, 3317,
+        3334, 3351, 3368, 3386, 3402, 3418, 3435, 3452, 3468, 3485, 3502, 3519, 3535, 3552, 3568,
+        3585, 3601, 3618, 3635, 3652, 3669, 3685, 3702, 3718, 3735, 3752, 3768, 3785, 3802, 3818,
+        3835, 3852, 3869, 3885, 3902, 3919, 3935, 3952, 3968, 3985, 4001, 4018, 4036, 4052, 4069,
+        4084, 4102, 4119, 4134, 4152, 4168, 4184, 4203, 4219, 4235, 4252, 4269, 4284, 4302, 4319,
+        4334, 4352, 4368, 4385, 4402, 4418, 4435, 4452, 4468, 4485, 4501, 4518, 4535, 4551, 4568,
+        4585, 4602, 4618, 4635, 4652, 4668, 4685, 4701, 4718, 4735, 4752, 4768, 4785, 4801, 4819,
+        4835, 4851, 4869, 4885, 4902, 4918, 4936, 4951, 4968, 4985, 5001, 5018, 5036, 5052, 5068,
+        5085, 5102, 5118, 5135, 5152, 5168, 5185, 5203, 5218, 5235, 5251, 5268, 5285, 5302, 5318,
+        5335, 5352, 5368, 5385, 5402, 5418, 5436, 5452, 5468, 5485, 5502, 5520, 5534, 5542, 5551,
+        5568, 5585, 5601, 5618, 5635, 5657, 5669, 5685, 5703, 5711, 5724, 5740, 5751, 5769, 5786,
+        5792, 5802, 5818, 5835, 5851, 5868, 5884, 5901, 5918, 5934, 5952, 5967, 5985, 6000, 6018,
+        6035, 6052, 6068, 6085, 6102, 6118, 6135, 6151, 6168, 6185, 6201, 6218, 6235, 6252, 6268
+      ],
+      "keys": [],
+      "scrolls": [],
+      "jumps": [],
+      "restarts": [],
+      "actions": [
+        {
+          "label": "keep",
+          "start": 5541,
+          "end": 5646,
+          "message": "Kept: it’s in the stored files, and opens again after a reload."
+        },
+        {
+          "label": "generate",
+          "start": 5791,
+          "end": 6281
+        }
+      ],
+      "feed": [],
+      "problems": [],
+      "opened": 1610,
+      "firstProgress": 1671,
+      "size": 10485639,
+      "firstOutputRow": {
+        "changed": 1752,
+        "painted": 1762
+      },
+      "parsed": 4758,
+      "stripParseMs": 3088,
+      "statsShown": 17,
+      "records": 61540
+    },
+    "scripts": [
+      {
+        "from": "shell",
+        "path": "/assets/index-D9Q2UgK2.js"
+      },
+      {
+        "from": "shell",
+        "path": "/assets/rolldown-runtime-4tVxZq34.js"
+      },
+      {
+        "from": "shell",
+        "path": "/assets/contracts-B-iEiZ59.js"
+      },
+      {
+        "from": "shell",
+        "path": "/assets/generator-C9kyn0Ut.js"
+      },
+      {
+        "from": "shell",
+        "path": "/assets/mf-channel-KlCBmtKi.js"
+      },
+      {
+        "from": "shell",
+        "path": "/assets/contracts-xEIV48GP.js"
+      },
+      {
+        "from": "shell",
+        "path": "/browser-check.js"
+      },
+      {
+        "from": "shell",
+        "path": "/assets/bus-worker-9hDCqNNf.js"
+      },
+      {
+        "from": "shell",
+        "path": "/assets/contracts-BwASuhFK.js"
+      },
+      {
+        "from": "shell",
+        "path": "/assets/watches-CElDixvg.js"
+      },
+      {
+        "from": "shell",
+        "path": "/assets/worker-Dv51R1yr.js"
+      },
+      {
+        "from": "shell",
+        "path": "/assets/mf-loader-LU-zbJMf.js"
+      },
+      {
+        "from": "shell",
+        "path": "/assets/preact-CXjkh48i.js"
+      },
+      {
+        "from": "editor",
+        "path": "/remoteEntry.js"
+      },
+      {
+        "from": "engine",
+        "path": "/remoteEntry.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/dist-BbInwPC0.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/helpers-DPOvqhzg.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/vite-preload-helper-i8rj7F55.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/utils-B5k77JV5.js"
+      },
+      {
+        "from": "engine",
+        "path": "/static/js/1.b19e543789.js"
+      },
+      {
+        "from": "engine",
+        "path": "/static/js/async/m.f883e294e1.js"
+      },
+      {
+        "from": "engine",
+        "path": "/static/js/async/d.d6bd9a90af.js"
+      },
+      {
+        "from": "engine",
+        "path": "/static/js/async/__federation_expose_Engine.isolate.b72357ed95.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/_virtual_mf-localSharedImportMap___mfe_internal__editor__mf_owner__1-nqkxsKDx.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/Editor.isolate-D2zB5T26.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/Editor-CMnI2Mc0.js"
+      },
+      {
+        "from": "editor",
+        "path": "/assets/_virtual_mf___mfe_internal__editor__mf_owner__177337523504098__loadShare__shared-Cni1Qp3n.js"
+      },
+      {
+        "from": "shell",
+        "path": "/assets/generator-08f-Jz1X.js"
+      }
+    ],
+    "lateWorkers": ["/assets/worker-Dv51R1yr.js"]
+  }
+}
