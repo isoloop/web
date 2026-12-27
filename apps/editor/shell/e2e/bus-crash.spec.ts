@@ -297,6 +297,39 @@ test('the bus and the editor crash at once after the parse: the editor comes bac
   await parsed(page, 20_000);
 });
 
+test('the error list keeps its lines over a bus crash, and says when a restarted editor is missing some', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await open(page);
+  await openMade(page, 'errors', 20_000);
+  await outputDone(page, 19_998);
+  const both = async () => {
+    await expect(errorList(page)).toHaveAttribute('data-shown', '2');
+    // Longer than the list waits before it says it's missing some.
+    await page.waitForTimeout(2_500);
+    await expect(errorList(page)).toHaveAttribute('data-shown', '2');
+    await expect(errorList(page)).not.toHaveAttribute('data-missed');
+  };
+  await both();
+  await crashBus(page);
+  await both();
+  // The engine carries on from the file's end, so it has no error of its own to send again.
+  await crashEngine(page);
+  await parsed(page, 20_000);
+  await crashBus(page);
+  await both();
+  await killEditor(page);
+  await expect(errorList(page)).toHaveAttribute('data-missed', '');
+  await expect(errorList(page)).toHaveAttribute('data-shown', '0');
+  await expect(summary(page)).toHaveAttribute('data-errors', '2');
+  // The new bus numbers records from 0 again: the next file's errors still show.
+  await openMade(page, 'errors7', 9);
+  await expect(errorList(page)).toHaveAttribute('data-shown', '1');
+  await page.waitForTimeout(2_500);
+  await expect(errorList(page)).not.toHaveAttribute('data-missed');
+});
+
 for (const path of ['./', './?engine=main', './?editor=main'])
   test(`${path}: a file opened and a query typed while the bus is down replace the ones before`, async ({
     page,
@@ -346,6 +379,12 @@ for (const path of ['./', './?engine=main', './?editor=main'])
     if (path !== './?engine=main') {
       await crashEngine(page);
       await newest();
+      // That can still be what the page showed before the engine crashed. A
+      // file opened now is parsed under the query the restarted engine got.
+      const next = await openMade(page, 'short', 20);
+      await expect(output(page)).toHaveAttribute('data-file', next.id);
+      await outputDone(page, 1);
+      await expect(lineOne(page)).toHaveText('{"n":9}');
     }
   });
 

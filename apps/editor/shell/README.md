@@ -68,10 +68,13 @@ In the page's header, each part has two controls (decisions 12, 93, 95 and 97): 
 
 **A crash of the bus worker,** in the Isoloop build: the kernel restarts the bus, but the topics are kept in memory, so they start again empty. The page publishes the open file and the query again ([`src/publish-again.ts`](src/publish-again.ts)), and the engine its progress, counts, errors and checkpoint, so a part that crashes later finds them ([isoloop/web#517](https://github.com/isoloop/web/issues/517)). The newest file and query go out, never ones they replaced: a file opened or a query typed while no bus runs reaches the new bus after them. A running parse carries on, and a stopped one stays stopped. When the engine is down for good, the page says so again on the new bus. The status bar can say "Engine starting" for a moment. Limits:
 
-- The fourth crash of the bus in a row leaves it down, and nothing goes between the page and its parts until a reload.
+- The fourth crash of the bus in a row leaves it down, and nothing goes between the page and its parts until a reload. The page keeps what it last showed, with no message, and a query typed then does nothing. Opening a file says "The bus is down".
 - An engine that is down for good can't send its state again, so the summary goes back to "No counts yet", and an editor that restarts then has no error list.
-- An engine that restarted has only the errors it reported itself, not those from before its checkpoint. If the bus crashes after that, and then the editor, the error list lacks the earlier ones, while the summary still counts them.
-- A query that the bus took from the editor's isolate, but that the page hadn't heard when the bus crashed, isn't published again. The running engine has it; an engine that crashes later gets the query before it.
+- An engine that restarted has only the errors it reported itself, not those from before its checkpoint. If the bus crashes after that, and then the editor, the error list lacks the earlier ones and says it's missing some, while the summary still counts them.
+- A query from the editor's isolate, or a file from the generator, that the bus took but the page hadn't heard when the bus crashed isn't published again.
+  - A running engine that got it carries on with it, and an engine that crashes later gets the one before it, if any. If it was a query, the output viewer then stays on that query's lines, also when another file is opened, until a different query is typed.
+  - If the bus crashed before it delivered a query at all, the query in the box isn't applied until a different one is typed.
+  - "Generate" keeps waiting until a reload, and no other file can be opened meanwhile. Where there is OPFS, the file it made is then in the stored files.
 
 The status bar counts the engine's restarts once there is one, and says "The engine stopped: …" or "The editor stopped: …" when a part that had started is down for good. When the crash control caused the part's last crash, the reason is "the crash control ended its worker", in the Isoloop build and in native + worker. Any other crash shows its own message.
 

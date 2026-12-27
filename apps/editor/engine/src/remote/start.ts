@@ -226,7 +226,11 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): PartHan
     },
   });
 
-  /** Every file and plan the engine has taken, by id: each open and each plan has a fresh one. */
+  /**
+   * Every file and plan the engine has taken, by id: each open and each plan
+   * has a fresh one. They only grow: one id per open and per published plan,
+   * for the engine's life.
+   */
   const files = new Set<string>();
   const plans = new Set<string>();
   /** The newest `file.opened` record. */

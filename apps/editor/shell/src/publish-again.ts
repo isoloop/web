@@ -12,6 +12,10 @@
 // page's own publishes, a file it opens or the query of an editor on the main
 // thread, are known from when they're sent: one the crashed bus never answered
 // goes out again by itself, and an older one must not follow it.
+//
+// This order is how `@isoloop/host` 0.3.0-next.5 is built, not something its
+// guide promises. `e2e/bus-crash.spec.ts` fails if a change lets an older file
+// or query reach the new bus last.
 import type { OutputOf } from '@isoloop/bus';
 import { CURRENT, fileOpened, query } from 'editor-contracts';
 import type { KernelBus } from 'editor-contracts/bus';
@@ -56,7 +60,9 @@ export function publishAgain(kernel: AgainKernel): KernelBus['publish'] {
     { from: 'earliest' },
   );
   kernel.on('bus:crash', () => {
-    // The plan first, so a restarted engine opens the file under it.
+    // The plan first: an engine that is starting just then usually gets it
+    // before the file. When it doesn't, the plan restarts the output, as a
+    // typed query does.
     const newestPlan = plan.sent ?? plan.heard;
     if (newestPlan) kernel.publish(query, newestPlan, { key: CURRENT }).catch(failed);
     const newestFile = file.sent ?? file.heard;
