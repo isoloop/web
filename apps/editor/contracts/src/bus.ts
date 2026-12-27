@@ -40,11 +40,15 @@ export interface EditorBus {
    * Delivers a topic's records in order: `ctx.bus.subscribe` or
    * `kernel.subscribe`. In an isolate the next record waits for `fn`'s
    * promise; on the main thread it doesn't, so a handler mustn't rely on it.
+   *
+   * `onReset` runs when the bus worker crashed and the topic, kept in memory,
+   * starts again empty: before any record of the new bus. What it publishes
+   * goes to the new bus, after what the old one never answered.
    */
   subscribe<Out>(
     topic: TopicRef<any, Out, any, any>,
     fn: (r: TypedRecord<Out>) => void | Promise<void>,
-    opts?: { from?: StartPosition },
+    opts?: { from?: StartPosition; onReset?: () => void },
   ): () => void;
   /**
    * Asks a requestable topic and waits for the first reply: `ctx.bus.request`
@@ -90,8 +94,18 @@ export interface KernelRespondInfo {
   signal: AbortSignal;
 }
 
-/** The calls of the shell's kernel that {@link fromKernel} and {@link holdResponder} use. */
-export type KernelBus = Omit<EditorBus, 'respond'> & {
+/**
+ * The calls of the shell's kernel that {@link fromKernel} and
+ * {@link holdResponder} use. `kernel.subscribe` has no `onReset`: the kernel
+ * says that the bus crashed with an event.
+ */
+export type KernelBus = Omit<EditorBus, 'respond' | 'subscribe'> & {
+  subscribe<Out>(
+    topic: TopicRef<any, Out, any, any>,
+    fn: (r: TypedRecord<Out>) => void | Promise<void>,
+    opts?: { from?: StartPosition },
+  ): () => void;
+  on(event: 'bus:crash', fn: () => void): () => void;
   respond<Out, RIn>(
     topic: TopicRef<any, Out, RIn, any>,
     handler: (value: Out, request: KernelRespondInfo) => RIn | Promise<RIn>,
@@ -243,6 +257,8 @@ export function holdResponder(
 
 /**
  * The shell's kernel as an {@link EditorBus}, for a remote on the main thread.
+ * A subscription's `onReset` runs on the kernel's `bus:crash`: what the kernel
+ * is given to publish from then on waits for the new bus.
  * Its `respond` attaches the handler to the held responder for the topic, if
  * the shell registered one ({@link holdResponder}), and otherwise calls
  * `kernel.respond`, which allows one host responder per topic.
@@ -252,7 +268,15 @@ export function holdResponder(
 export function fromKernel(kernel: KernelBus, held: readonly HeldResponder[] = []): EditorBus {
   return {
     publish: (topic, value, opts) => kernel.publish(topic, value, opts),
-    subscribe: (topic, fn, opts) => kernel.subscribe(topic, fn, opts),
+    subscribe(topic, fn, { onReset, ...opts } = {}) {
+      const offs = [
+        kernel.subscribe(topic, fn, opts),
+        ...(onReset ? [kernel.on('bus:crash', onReset)] : []),
+      ];
+      return () => {
+        for (const off of offs) off();
+      };
+    },
     request: (topic, value, opts) => kernel.request(topic, value, opts),
     watch: (topic, onView, opts) => kernel.watch(topic, onView, opts),
     respond(topic, handler) {

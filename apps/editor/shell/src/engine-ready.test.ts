@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { watchEngineReady, type ReadyKernel } from './engine-ready.ts';
 
-type Event = 'isolate:ready' | 'isolate:crash' | 'isolate:failed';
+type Event = 'isolate:ready' | 'isolate:crash' | 'isolate:failed' | 'bus:crash';
 
 /** A kernel whose `parse.progress` records and isolate events the test sends. */
 function fakeKernel() {
@@ -30,7 +30,7 @@ function fakeKernel() {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- delivered as the bus would
       for (const fn of progress) fn({ value: value as never });
     },
-    emit(event: Event, id: string) {
+    emit(event: Event, id = '') {
       for (const fn of listeners.get(event) ?? []) fn({ id });
     },
     listening: () => progress.size + [...listeners.values()].reduce((n, set) => n + set.size, 0),
@@ -70,6 +70,26 @@ describe('watchEngineReady', () => {
     expect(changes).toEqual([true, false, true]);
   });
 
+  it('takes any record of a restarted engine once the bus lost its start record (isoloop/web#517)', () => {
+    const k = fakeKernel();
+    const ready = watchEngineReady(k.kernel);
+    k.progress(0);
+    k.emit('isolate:crash', 'engine');
+    k.emit('isolate:ready', 'engine');
+    k.emit('bus:crash');
+    expect(ready.get()).toBe(false);
+    // The engine publishes its last record again, not its start.
+    k.progress(7);
+    expect(ready.get()).toBe(true);
+    // The next crash starts over: a late record of that engine doesn't count.
+    k.emit('isolate:crash', 'engine');
+    k.emit('isolate:ready', 'engine');
+    k.progress(8);
+    expect(ready.get()).toBe(false);
+    k.progress(0);
+    expect(ready.get()).toBe(true);
+  });
+
   it('is not ready once the engine failed, and ignores other isolates', () => {
     const k = fakeKernel();
     const ready = watchEngineReady(k.kernel);
@@ -86,7 +106,7 @@ describe('watchEngineReady', () => {
   it('stops listening when stopped', () => {
     const k = fakeKernel();
     const ready = watchEngineReady(k.kernel);
-    expect(k.listening()).toBe(4);
+    expect(k.listening()).toBe(5);
     ready.stop();
     expect(k.listening()).toBe(0);
   });

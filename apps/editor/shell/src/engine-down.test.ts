@@ -21,12 +21,14 @@ const of = (id: string, bytes: number, more: Partial<Progress> = {}): Progress =
 /**
  * A kernel with `parse.progress` as its bus keeps it, the last record only.
  * The page's standing subscription hears a record once `deliver` runs, as
- * one still on its way; a new subscription reads the bus.
+ * one still on its way; a new subscription reads the bus. With `keeps` the
+ * bus takes the page's own records too.
  */
-function fakeKernel() {
+function fakeKernel(keeps = false) {
   let retained: Progress | undefined;
   const subs: ((r: { value: Progress }) => void)[] = [];
   const failed = new Set<(e: { id: string }) => void>();
+  const crashes = new Set<() => void>();
   const published: Progress[] = [];
   const kernel = {
     subscribe(topic: unknown, fn: (r: { value: Progress }) => void, opts?: { from?: unknown }) {
@@ -39,11 +41,15 @@ function fakeKernel() {
     },
     publish: vi.fn(async (_topic: unknown, value: Progress) => {
       published.push(value);
+      if (!keeps) return;
+      retained = value;
+      for (const fn of subs) fn({ value });
     }),
-    on(event: string, fn: (e: { id: string }) => void) {
-      expect(event).toBe('isolate:failed');
-      failed.add(fn);
-      return () => failed.delete(fn);
+    on(event: string, fn: (e?: unknown) => void) {
+      const set: Set<(e: { id: string }) => void> = event === 'bus:crash' ? crashes : failed;
+      expect(['bus:crash', 'isolate:failed']).toContain(event);
+      set.add(fn);
+      return () => set.delete(fn);
     },
   };
   return {
@@ -60,7 +66,12 @@ function fakeKernel() {
       for (const fn of failed) fn({ id });
       await new Promise((resolve) => setTimeout(resolve, 0));
     },
-    open: () => subs.length + failed.size,
+    /** The bus restarts, with an empty topic. */
+    crashBus() {
+      retained = undefined;
+      for (const fn of crashes) fn();
+    },
+    open: () => subs.length + failed.size + crashes.size,
   };
 }
 
@@ -107,6 +118,38 @@ describe('watchEngineDown (isoloop/web#526)', () => {
     none.engine(START);
     await none.fail();
     expect(none.published).toEqual([]);
+  });
+
+  it('says it again after a bus restart, only once the engine is down (isoloop/web#517)', async () => {
+    const k = fakeKernel(true);
+    watchEngineDown(k.kernel, parseProgress);
+    const last = of('f1', 60, { planId: 'p', aggregate: true });
+    k.engine(last);
+    k.crashBus();
+    expect(k.published).toEqual([]);
+    k.engine(last);
+    await k.fail();
+    const down = { ...last, blocked: 'engine_down' };
+    expect(k.published).toEqual([down]);
+    k.crashBus();
+    expect(k.published).toEqual([down, down]);
+  });
+
+  it('says it when the bus lost the engine’s last record before the engine went down', async () => {
+    const k = fakeKernel(true);
+    watchEngineDown(k.kernel, parseProgress);
+    k.engine(of('f1', 60, { planId: 'p' }));
+    k.crashBus();
+    await k.fail();
+    expect(k.published).toEqual([of('f1', 60, { planId: 'p', blocked: 'engine_down' })]);
+    // One the engine sent the new bus that the page hadn't heard is said instead.
+    const late = fakeKernel();
+    watchEngineDown(late.kernel, parseProgress);
+    late.engine(of('f1', 60));
+    late.crashBus();
+    late.engine(of('f1', 80), false);
+    await late.fail();
+    expect(late.published.at(-1)).toEqual(of('f1', 80, { blocked: 'engine_down' }));
   });
 
   it('logs a publish the bus refuses, and stops listening when told', async () => {
