@@ -119,9 +119,14 @@ function Home({ features, samples, alternatives, benchmarks, libraryVersion }: S
         <h2 id="for-h">{home.uses.heading}</h2>
         <div class="ui-body">
           <ul class="ui-uses">
-            {home.uses.items.map(([pattern, example]) => (
+            {home.uses.items.map(([pattern, example, measured]) => (
               <li key={pattern}>
                 <b>{pattern}</b> <span class="ui-eg">e.g. {example}</span>
+                {measured ? (
+                  <p>
+                    {measured.text} <a href={measured.href}>{measured.label}</a>
+                  </p>
+                ) : null}
               </li>
             ))}
           </ul>

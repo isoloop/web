@@ -77,8 +77,12 @@ export const recording = {
   open: 'Open basic on its own page',
 };
 
-/** A use: the pattern, then an example of it. */
-type Use = [pattern: string, example: string];
+/** A use: the pattern, an example of it, and optionally what was measured on one, linked. */
+type Use = [
+  pattern: string,
+  example: string,
+  measured?: { text: string; href: string; label: string },
+];
 
 /** Whether a Δ is better or worse for the reader; `same` for no change. */
 export type Verdict = 'better' | 'worse' | 'same';
@@ -119,14 +123,24 @@ export const home = {
   uses: {
     heading: 'What it’s for',
     // Patterns, not examples (2026-11-18): the core promise first, then from
-    // the broadest need to the narrowest. Figures live on the examples.
+    // the broadest need to the narrowest. Figures live on the examples, but for
+    // one sentence on parts with different owners (M9, decision 21). Its source
+    // is apps/editor/shell/comparison/results/README.md: Chromium, 200 MiB.
     items: <Use[]>[
       ['Keeping one part’s load from stalling the rest.', 'live dashboards on heavy datasets'],
       ['Moving heavy work off the UI’s thread.', 'parsing, search, simulation'],
       ['Keeping state through a crash or a reload.', 'alarms, event logs, drafts'],
       // Unreliable, not hostile: isolates share the origin (isoloop/isoloop README, "Hostile code").
       ['Containing code you don’t control.', 'widgets from other teams, AI-generated components'],
-      ['Combining parts with different owners.', 'micro-frontends from several teams'],
+      [
+        'Combining parts with different owners.',
+        'micro-frontends from several teams',
+        {
+          text: 'The large-file editor loads two separately built parts with Module Federation. Parsing a 200 MiB log in Chromium keeps the main thread busy for 8.84 s with both parts on it, 1.06 s with the parser in a plain worker, and 0.80 s with each part in an isolate, which uses 1.00 s more CPU than the plain worker.',
+          href: '/examples/#editor',
+          label: 'How it was measured, and the other costs',
+        },
+      ],
       [
         'Building apps with no server behind them.',
         'data pipelines over public APIs, on a static host',
