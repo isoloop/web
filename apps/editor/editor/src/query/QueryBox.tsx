@@ -19,8 +19,9 @@ export const QUERY_TEXT = {
 const ERROR_ID = 'query-error';
 
 /**
- * Puts a plan on `query`, under the compacted topic's one key, with the text
- * it was typed as. A build with no bus needs only the plan.
+ * Puts a plan on `query`, under the compacted topic's one key. The isolate
+ * adds the text it was typed as, to read back after a restart; elsewhere
+ * nothing reads it.
  */
 export type PublishQuery = (value: PublishedPlan, text: string) => Promise<void>;
 

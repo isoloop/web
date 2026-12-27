@@ -88,6 +88,37 @@ test('text that was never published goes with the crash: the box shows the query
   await expect(lineOne(page)).toHaveText('{"n":8}');
 });
 
+test('text typed into the crashed editor’s box, before the restarted one draws its own, is lost', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await openWith(page);
+  const plan = await typeQuery(page, 'n=7');
+  await outputDone(page, 1);
+  await expect(
+    page.getByRole('group', { name: 'Editor' }).locator('button[name="crash"]'),
+  ).toBeEnabled();
+  // In one task with the crash, so always before the restart.
+  const typed = await field(page).evaluate((el) => {
+    if (!(el instanceof HTMLInputElement)) throw new Error('no query field');
+    document
+      .querySelector<HTMLButtonElement>('[role="group"][aria-label="Editor"] button[name="crash"]')
+      ?.click();
+    el.value = 'n=71';
+    el.dataset['crashed'] = '';
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true }));
+    return el.value;
+  });
+  expect(typed).toBe('n=71');
+  // The restarted editor's own field, not the one typed into.
+  await expect(field(page)).not.toHaveAttribute('data-crashed', { timeout: 30_000 });
+  await expect(field(page)).toHaveValue('n=7');
+  await page.waitForTimeout(PAST_THE_PAUSE_MS);
+  await expect(field(page)).toHaveValue('n=7');
+  await expect(output(page)).toHaveAttribute('data-plan', plan);
+  await outputDone(page, 1);
+});
+
 test('a box cleared before the crash comes back empty, and stays the query published', async ({
   page,
 }) => {

@@ -421,7 +421,7 @@ for (const [act, text] of [
   ['typed', 'n=9'],
   ['only focused', 'n=7'],
 ] as const)
-  test(`the bus and the editor crash at once: the box, ${act} before the query is back, shows ${text}`, async ({
+  test(`the bus and the editor crash at once: the restarted editor’s own box, ${act} before the query reaches it, shows ${text}`, async ({
     page,
   }) => {
     test.setTimeout(120_000);
@@ -434,9 +434,9 @@ for (const [act, text] of [
     await throwInBus(page);
     await pressCrash(page, 'editor');
     await expect(page.locator('html')).toHaveAttribute('data-bus-held', '');
-    // The new editor's box: empty, since no bus has given it the query yet.
-    await expect(page.locator('.iso-snapshot')).toHaveCount(0, { timeout: 30_000 });
-    await expect(field(page)).toHaveValue('');
+    // The restarted editor has drawn its box: empty, since no bus has given it
+    // the query yet. The crashed one's still held `n=7`.
+    await expect(field(page)).toHaveValue('', { timeout: 30_000 });
     await expect(page.locator('[data-query]')).not.toHaveAttribute('data-plan');
     await field(page).focus();
     if (act === 'typed') await field(page).pressSequentially(text);

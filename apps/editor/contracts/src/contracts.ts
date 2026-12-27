@@ -67,8 +67,8 @@ const planId = z.string().min(1);
  * The current plan, from the query box, under {@link CURRENT}: compaction
  * keeps only the newest. `planId` is fresh for each plan published
  * ({@link newPlanId}); the engine runs the plan without it. `text` is what
- * was typed: an editor that restarts fills its box with it, since the plan
- * can't give it back (isoloop/web#539). The engine ignores it.
+ * was typed, from the editor's isolate: one that restarts fills its box with
+ * it, since the plan can't give it back (isoloop/web#539). The engine ignores it.
  */
 export const query = topic('query.v1', {
   schema: plan.extend({ planId, text: z.string().exactOptional() }),
