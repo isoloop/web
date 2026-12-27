@@ -72,7 +72,7 @@ In the page's header, each part has two controls (decisions 12, 93, 95 and 97): 
 - An engine that is down for good can't send its state again, so the summary goes back to "No counts yet". An editor that restarts then lists no errors and says "No errors", also for a file that has some.
 - An engine that restarted has only the errors it reported itself, not those from before its checkpoint. If the bus crashes after that, and then the editor, the error list lacks the earlier ones and says it's missing some, while the summary still counts them.
 - A query from the editor's isolate, or a file from the generator, that the bus took but the page hadn't heard when the bus crashed isn't published again.
-  - A running engine that got it carries on with it, and an engine that crashes later gets the one before it, if any. If it was a query, the output viewer then stays on that query's lines, also when another file is opened, until a different query is typed. An editor that restarts meanwhile shows the query before it in the box, and typing that one again does nothing.
+  - A running engine that got it carries on with it, and an engine that crashes later gets the one before it, if any. If it was a query, the output viewer then stays on that query's lines, also when another file is opened, until a different query is typed. An editor that restarts meanwhile shows the query before it in the box, and typing that one again does nothing. When there was none, the box is empty.
   - If the bus crashed before it delivered a query at all, the query in the box isn't applied until a different one is typed.
   - "Generate" keeps waiting until a reload, and no other file can be opened meanwhile. Where there is OPFS, the file it made is then in the stored files.
 
