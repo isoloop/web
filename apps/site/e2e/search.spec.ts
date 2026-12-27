@@ -99,6 +99,7 @@ const SEARCH_TITLES: Record<string, string> = {
   '/examples/dashboards/plant/isoloop/': 'Plant example: a live telemetry dashboard · Isoloop',
   '/examples/dashboards/markets/isoloop/':
     'Markets example: a live trading-data dashboard · Isoloop',
+  '/examples/editor/architecture/': 'Large-file editor: what runs on which thread · Isoloop',
   '/examples/dashboards/plant/architecture/': 'Plant example: what runs on which thread · Isoloop',
 };
 

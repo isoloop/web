@@ -7,6 +7,7 @@
 // measurements, with the device, the build and the tag; the cost stated
 // plainly next to what it gives. Every figure names its source in the comment
 // above it.
+import type { EDITOR_DIAGRAMS } from '../build/diagrams.ts';
 
 /** A table row: its heading, then one cell per column. */
 type Row = [string, ...string[]];
@@ -864,6 +865,41 @@ export const examplesPage = {
     after: ' covers a real deployment.',
   },
   support: 'They need Safari 16.4 or later, or a recent Chrome, Edge or Firefox.',
+};
+
+/** /examples/editor/architecture/: the large-file editor's diagrams (apps/editor/architecture). */
+export const editorArchitecture = {
+  title: 'Large-file editor: what runs on which thread',
+  description:
+    'Diagrams of the large-file editor: which thread the editor and the engine run on in each of its three builds, and how the Isoloop build starts.',
+  heading: 'What runs where in the large-file editor',
+  intro:
+    'One diagram per build shows which thread the editor, the engine and the file output run on, and what passes between them. A fourth follows the Isoloop build as it starts.',
+  // Sources: apps/editor/shell/src/threads.ts and apps/editor/architecture/README.md.
+  diagrams: [
+    {
+      name: 'isoloop',
+      link: 'Isoloop',
+      text: 'The editor and the engine are isolates, each on a worker of its own, with the bus on a third. Generating a file starts one more worker while it writes.',
+    },
+    {
+      name: 'native',
+      link: 'Native',
+      text: 'The editor and the engine both run on the main thread. A small worker writes the output to storage.',
+    },
+    {
+      name: 'native-workers',
+      link: 'Native + worker',
+      text: 'The engine runs in a worker the page starts itself. The editor stays on the main thread.',
+    },
+    {
+      name: 'start-up',
+      link: 'How the Isoloop build starts',
+      text: 'From the page load to the first progress the engine reports, with notes on what changes when a part runs on the main thread.',
+    },
+  ] satisfies { name: (typeof EDITOR_DIAGRAMS)[number]; link: string; text: string }[],
+  live: 'Open the large-file editor',
+  example: 'What it shows, what to try and its measurements',
 };
 
 const MONTHS = [

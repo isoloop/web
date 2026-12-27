@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { DIAGRAM_ORDER } from '../build/diagrams.ts';
+import { DIAGRAM_ORDER, EDITOR_DIAGRAMS } from '../build/diagrams.ts';
 import { readManifest } from '../build/docs/pages.ts';
 import { expectAccessible } from './accessible.ts';
 import { steadyLoop } from '../../../shared/steady-loop.ts';
@@ -45,6 +45,7 @@ const PAGES = [
   '/features/',
   '/how-it-works/',
   '/examples/',
+  '/examples/editor/architecture/',
   '/benchmarks/',
   '/changelog/',
   '/__specimens/',
@@ -311,10 +312,13 @@ test('a missing page gets the 404 page', async ({ page }) => {
   expect((await problems()).filter((e) => !/status of 404/.test(e))).toEqual([]);
 });
 
-for (const name of DIAGRAM_ORDER) {
-  test(`the ${name} diagram runs under the diagram pages' policy`, async ({ page }) => {
+for (const path of [
+  ...DIAGRAM_ORDER.map((name) => `/how-it-works/diagrams/${name}.html`),
+  ...EDITOR_DIAGRAMS.map((name) => `/examples/editor/architecture/${name}.html`),
+]) {
+  test(`the diagram ${path} runs under the diagram pages' policy`, async ({ page }) => {
     const problems = await watch(page);
-    const res = await page.goto(`/how-it-works/diagrams/${name}.html`);
+    const res = await page.goto(path);
     expect(res?.status()).toBe(200);
     await expect(page.locator('svg').first()).toBeVisible();
     // The theme script is there and in charge of data-theme.
@@ -324,6 +328,18 @@ for (const name of DIAGRAM_ORDER) {
     expect(await problems()).toEqual([]);
   });
 }
+
+test('the editor’s diagrams page links every diagram, the editor and its tab', async ({ page }) => {
+  await page.goto('/examples/editor/architecture/');
+  const hrefs = await page
+    .locator('main a')
+    .evaluateAll((links) => links.map((l) => l.getAttribute('href')));
+  expect(hrefs).toEqual([
+    ...EDITOR_DIAGRAMS.map((name) => `./${name}.html`),
+    '/examples/editor/',
+    '/examples/#editor',
+  ]);
+});
 
 const OFFSTAGE = 'iframe.ui-offstage[src="/examples/basic/?embed=1"]';
 
