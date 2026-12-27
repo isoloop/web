@@ -3,7 +3,9 @@
 // of the text it's about marked. Only a valid plan is published on `query`,
 // with a fresh `planId`, once typing pauses for `PUBLISH_AFTER_MS`. The
 // field is uncontrolled: in an isolate the page holds what was typed, and
-// the component only reads it from each `input` event.
+// the component only reads it from each `input` event. An editor that
+// restarted fills it with the query the output follows (isoloop/web#539).
+import type { Query } from 'editor-contracts';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { QueryError } from './parse.ts';
 import { PUBLISH_AFTER_MS, queryPublisher, type PublishedPlan } from './publish.ts';
@@ -16,8 +18,12 @@ export const QUERY_TEXT = {
 
 const ERROR_ID = 'query-error';
 
-/** Puts a value on `query`, under the compacted topic's one key. */
-export type PublishQuery = (value: PublishedPlan) => Promise<void>;
+/**
+ * Puts a plan on `query`, under the compacted topic's one key. The isolate
+ * adds the text it was typed as, to read back after a restart; elsewhere
+ * nothing reads it.
+ */
+export type PublishQuery = (value: PublishedPlan, text: string) => Promise<void>;
 
 /**
  * The text with the error's stretch marked; a stretch at the very end marks
@@ -36,14 +42,19 @@ function Marked({ text, error }: { text: string; error: QueryError }) {
   );
 }
 
-export function QueryBox({ publish }: { publish: PublishQuery }) {
+/**
+ * @param saved The newest record on `query`, where the editor can restart
+ *   and reads it back: the box shows its text until something is typed.
+ */
+export function QueryBox({ publish, saved }: { publish: PublishQuery; saved?: Query | undefined }) {
   const [shown, setShown] = useState<{ text: string; error?: QueryError }>({ text: '' });
   const [planId, setPlanId] = useState<string>();
   const [failed, setFailed] = useState(false);
+  const [restored, setRestored] = useState<string>();
   const publisher = useMemo(
     () =>
-      queryPublisher(PUBLISH_AFTER_MS, (value) => {
-        const sent = publish(value);
+      queryPublisher(PUBLISH_AFTER_MS, (value, typed) => {
+        const sent = publish(value, typed);
         sent.then(
           () => {
             setPlanId(value.planId);
@@ -56,6 +67,14 @@ export function QueryBox({ publish }: { publish: PublishQuery }) {
     [publish],
   );
   useEffect(() => publisher.stop, [publisher]);
+  // A bus restart takes the record away for a moment: the box keeps what it has.
+  useEffect(() => {
+    if (saved?.text === undefined) return;
+    const { text: savedText, ...plan } = saved;
+    if (!publisher.restore(plan)) return;
+    setRestored(savedText);
+    setPlanId(saved.planId);
+  }, [publisher, saved]);
   const { text, error } = shown;
   return (
     <div
@@ -72,6 +91,8 @@ export function QueryBox({ publish }: { publish: PublishQuery }) {
           name="query"
           autocomplete="off"
           placeholder={QUERY_TEXT.placeholder}
+          // The default, not the value: the browser drops it once the user has typed.
+          defaultValue={restored}
           aria-invalid={error ? 'true' : undefined}
           aria-describedby={error ? ERROR_ID : undefined}
           onInput={(e) => {

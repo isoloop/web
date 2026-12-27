@@ -5,7 +5,9 @@
 // control that crashes the bus, so the tests throw in its worker. An init
 // script counts the buses that have loaded, so a test never takes what the
 // page showed before the crash for what the new bus brought, and can hold a new bus
-// before it loads.
+// before it loads. Two tests keep the bus's worker busy for good instead, until
+// the kernel ends it. The query box of an editor that restarts is checked too
+// (isoloop/web#539).
 import type { Page, Worker } from '@playwright/test';
 import { currentId, filesRegion } from './drop.ts';
 import { expect, test } from './fixtures.ts';
@@ -19,12 +21,13 @@ import {
   summary,
   typeQuery,
 } from './output-file.ts';
+import { reads, readsSoFar } from './reads.ts';
 import { scrollTo, viewer } from './viewer-file.ts';
 
 const LINES = 60_000;
-const READ_MS = 500;
 
 const engineText = (page: Page) => page.getByRole('status').locator('[data-engine]');
+const field = (page: Page) => page.getByRole('textbox', { name: 'Query' });
 const editor = (page: Page) => page.locator('[data-surface="editor"] [data-part="editor"]');
 const lineOne = (page: Page) => output(page).locator('.viewer-row[data-line="1"] .viewer-text');
 const heading = (page: Page) => output(page).locator('.viewer-head [data-lines]');
@@ -109,44 +112,24 @@ async function crashEngine(page: Page, n = 1): Promise<void> {
   });
 }
 
+/**
+ * Drops a file of 3,000 lines like `{"n":1,"f":"new"}`, and doesn't wait: the
+ * page opens it once a bus has taken it.
+ */
+async function dropNew(page: Page): Promise<void> {
+  const drop = await page.evaluateHandle(() => {
+    const lines = Array.from({ length: 3_000 }, (_, n) => `{"n":${n + 1},"f":"new"}\n`);
+    const data = new DataTransfer();
+    data.items.add(new File([lines.join('')], 'new.ndjson'));
+    return data;
+  });
+  await filesRegion(page).dispatchEvent('drop', { dataTransfer: drop });
+}
+
 async function open(page: Page, path = './'): Promise<void> {
   await page.addInitScript(busShim);
   await page.goto(path);
   await expect(engineText(page)).toHaveAttribute('data-engine', 'ready');
-}
-
-/** Run in one thread: counts its reads of files in `reads`, and slows them or makes them fail. */
-function patchReads({ fail, ms }: { fail: boolean; ms: number }): void {
-  // oxlint-disable-next-line typescript/unbound-method -- called on the blob below
-  const read = Blob.prototype.arrayBuffer;
-  Blob.prototype.arrayBuffer = async function arrayBuffer(this: Blob) {
-    Reflect.set(globalThis, 'reads', Number(Reflect.get(globalThis, 'reads') ?? 0) + 1);
-    if (fail) throw new DOMException('the file changed', 'NotReadableError');
-    if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms));
-    return read.call(this);
-  };
-}
-const readsHere = (): number => Number(Reflect.get(globalThis, 'reads') ?? 0);
-
-/**
- * Has the page and its workers count their reads of files, slowed or failing
- * as `how` says. A restarted engine gets a new worker, which reads as usual.
- */
-async function reads(page: Page, how: 'count' | 'slow' | 'fail'): Promise<void> {
-  const arg = { fail: how === 'fail', ms: how === 'slow' ? READ_MS : 0 };
-  await Promise.all([
-    page.evaluate(patchReads, arg),
-    ...page.workers().map((w) => w.evaluate(patchReads, arg)),
-  ]);
-}
-
-/** How many reads {@link reads} has counted. The bus's worker, which crashes, reads none. */
-async function readsSoFar(page: Page): Promise<number> {
-  const all = await Promise.all([
-    page.evaluate(readsHere),
-    ...page.workers().map((w) => w.evaluate(readsHere)),
-  ]);
-  return all.reduce((a, b) => a + b, 0);
 }
 
 for (const path of ['./', './?engine=main', './?editor=main'])
@@ -165,6 +148,7 @@ for (const path of ['./', './?engine=main', './?editor=main'])
       await parsed(page, 20_000);
       await expect(viewer(page)).toHaveAttribute('data-total', '20000');
       await expect(output(page)).toHaveAttribute('data-plan', plan);
+      await expect(field(page)).toHaveValue('n=7');
       await outputDone(page, 1);
       await expect(lineOne(page)).toHaveText('{"n":7}');
       await expect(summary(page)).toHaveAttribute('data-records', '19998');
@@ -289,6 +273,7 @@ test('the bus and the editor crash at once after the parse: the editor comes bac
   await throwInBus(page);
   await killEditor(page);
   await expect.poll(() => buses(page), { timeout: 30_000 }).toBe(before + 1);
+  await expect(field(page)).toHaveValue('n=7');
   await expect(output(page)).toHaveAttribute('data-plan', plan);
   await outputDone(page, 1);
   await expect(lineOne(page)).toHaveText('{"n":7}');
@@ -346,14 +331,8 @@ for (const path of ['./', './?engine=main', './?editor=main'])
     await page.evaluate(() => void (document.documentElement.dataset['holdBus'] = ''));
     await throwInBus(page);
     await expect(page.locator('html')).toHaveAttribute('data-bus-held', '');
-    const drop = await page.evaluateHandle(() => {
-      const lines = Array.from({ length: 3_000 }, (_, n) => `{"n":${n + 1},"f":"new"}\n`);
-      const data = new DataTransfer();
-      data.items.add(new File([lines.join('')], 'new.ndjson'));
-      return data;
-    });
-    await filesRegion(page).dispatchEvent('drop', { dataTransfer: drop });
-    await page.getByRole('textbox', { name: 'Query' }).fill('n=9');
+    await dropNew(page);
+    await field(page).fill('n=9');
     // Past the box's pause, so it has published while no bus runs. A slower box publishes later: still the newest.
     await page.waitForTimeout(1_000);
     expect(await currentId(page)).toBe(before);
@@ -364,6 +343,7 @@ for (const path of ['./', './?engine=main', './?editor=main'])
     const id = (await currentId(page)) ?? '';
 
     const newest = async () => {
+      await expect(field(page)).toHaveValue('n=9');
       await expect(output(page)).toHaveAttribute('data-file', id);
       await expect(output(page)).not.toHaveAttribute('data-plan', older);
       await outputDone(page, 1);
@@ -386,6 +366,94 @@ for (const path of ['./', './?engine=main', './?editor=main'])
       await outputDone(page, 1);
       await expect(lineOne(page)).toHaveText('{"n":9}');
     }
+  });
+
+/** Keeps the bus's worker busy for good, from a task of its own, so it answers nothing. */
+const hangBus = (page: Page): Promise<unknown> =>
+  busOf(page).evaluate(
+    () =>
+      void setTimeout(() => {
+        for (;;);
+      }, 0),
+  );
+
+for (const path of ['./', './?editor=main'])
+  test(`${path}: a file dropped and a query typed while the bus’s worker hangs replace the ones before, once the kernel ends it`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await open(page, path);
+    await openMade(page, 'short', 2_000);
+    const older = await typeQuery(page, 'n=7');
+    await expect(output(page)).toHaveAttribute('data-plan', older);
+    await outputDone(page, 1);
+    const before = await currentId(page);
+
+    const loaded = await buses(page);
+    await hangBus(page);
+    // The page sends both to a bus that never answers. The editor on the main
+    // thread sends its query from the page; the isolate's comes from its worker.
+    await dropNew(page);
+    await field(page).fill('n=9');
+    // Past the box's pause. The kernel ends a bus that has been silent for 10 s.
+    await page.waitForTimeout(1_000);
+    expect(await currentId(page)).toBe(before);
+    expect(await buses(page)).toBe(loaded);
+    await expect.poll(() => buses(page), { timeout: 60_000 }).toBe(loaded + 1);
+    // Time for an older file or query to follow them on the new bus: it can only make the checks stricter.
+    await page.waitForTimeout(1_000);
+    await expect.poll(() => currentId(page), { timeout: 30_000 }).not.toBe(before);
+    await expect(output(page)).toHaveAttribute('data-file', (await currentId(page)) ?? '');
+    await expect(output(page)).not.toHaveAttribute('data-plan', older);
+    await parsed(page, 3_000);
+    await outputDone(page, 1);
+    await expect(lineOne(page)).toHaveText('{"n":9,"f":"new"}');
+    // The running engine ignores a query it has had, so only what the bus holds
+    // shows an older one that came last: a restarted engine runs that.
+    await crashEngine(page);
+    const next = await openMade(page, 'short', 20);
+    await expect(output(page)).toHaveAttribute('data-file', next.id);
+    await outputDone(page, 1);
+    await expect(lineOne(page)).toHaveText('{"n":9}');
+  });
+
+for (const [act, text] of [
+  ['typed', 'n=9'],
+  ['only focused', 'n=7'],
+] as const)
+  test(`the bus and the editor crash at once: the restarted editor’s own box, ${act} before the query reaches it, shows ${text}`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await open(page);
+    await openMade(page, 'short', 1_000);
+    const older = await typeQuery(page, 'n=7');
+    await outputDone(page, 1);
+    const loaded = await buses(page);
+    await page.evaluate(() => void (document.documentElement.dataset['holdBus'] = ''));
+    await throwInBus(page);
+    await pressCrash(page, 'editor');
+    await expect(page.locator('html')).toHaveAttribute('data-bus-held', '');
+    // The restarted editor has drawn its box: empty, since no bus has given it
+    // the query yet. The crashed one's still held `n=7`.
+    await expect(field(page)).toHaveValue('', { timeout: 30_000 });
+    await expect(page.locator('[data-query]')).not.toHaveAttribute('data-plan');
+    await field(page).focus();
+    if (act === 'typed') await field(page).pressSequentially(text);
+    await page.evaluate(() => delete document.documentElement.dataset['holdBus']);
+    await expect.poll(() => buses(page), { timeout: 30_000 }).toBe(loaded + 1);
+    // The plan of the box: the one from before, or the typed one's.
+    const box = page.locator('[data-query]');
+    const want = act === 'typed' ? new RegExp(`^(?!${older}$).+`) : older;
+    await expect(box).toHaveAttribute('data-plan', want, { timeout: 30_000 });
+    // Longer than the box's pause: nothing changes it after.
+    await page.waitForTimeout(1_000);
+    await expect(field(page)).toHaveValue(text);
+    await expect(box).toHaveAttribute('data-plan', want);
+    const plan = (await box.getAttribute('data-plan')) ?? '';
+    await expect(output(page)).toHaveAttribute('data-plan', plan);
+    await outputDone(page, 1);
+    await expect(lineOne(page)).toHaveText(`{"n":${text.slice(2)}}`);
   });
 
 for (const path of ['./', './?engine=main'])

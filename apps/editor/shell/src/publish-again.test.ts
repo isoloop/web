@@ -6,7 +6,7 @@ type Sent = { topic: string; value: unknown; key?: string };
 type Call = Sent & { settle: (error?: Error) => void };
 
 const file = (id: string) => ({ id, name: `${id}.ndjson`, size: 1, file: new Blob(['x']) });
-const plan = (planId: string) => ({ map: ['n'], planId });
+const plan = (planId: string) => ({ map: ['n'], planId, text: '| fields n' });
 const idOf = ({ value }: Sent): unknown =>
   Reflect.get(Object(value), 'planId') ?? Reflect.get(Object(value), 'id');
 

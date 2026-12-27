@@ -131,6 +131,72 @@ describe('the query box publishes (decision 90)', () => {
     expect(plans(published)).toEqual([{ filter: [{ field: 'a', eq: 1 }] }, {}]);
   });
 
+  it('publishes a plan with the text it was typed as', async () => {
+    const sent: [PublishedPlan, string][] = [];
+    const box = queryPublisher(PUBLISH_AFTER_MS, async (...args) => void sent.push(args));
+    box.update(' a=1 ');
+    await vi.advanceTimersByTimeAsync(PUBLISH_AFTER_MS);
+    expect(sent.map(([, text]) => text)).toEqual([' a=1 ']);
+    // Not in the value: a build with no bus passes that on to its engine.
+    expect(plans(sent.map(([value]) => value))).toEqual([{ filter: [{ field: 'a', eq: 1 }] }]);
+  });
+
+  describe('after a restart, with the query from before (isoloop/web#539)', () => {
+    const saved = {
+      planId: 'p1',
+      filter: [{ field: 'a', eq: 1 }],
+      groupBy: ['b'],
+      aggregate: { count: { fn: 'count' as const } },
+    };
+
+    it('takes it as published: the same query typed again publishes nothing', () => {
+      const { box, published } = publisher();
+      expect(box.restore(saved)).toBe(true);
+      box.update('a=1 | count by  b');
+      vi.advanceTimersByTime(PUBLISH_AFTER_MS);
+      expect(published).toEqual([]);
+      box.update('');
+      vi.advanceTimersByTime(PUBLISH_AFTER_MS);
+      expect(plans(published)).toEqual([{}]);
+    });
+
+    it('takes an empty query as published too', () => {
+      const { box, published } = publisher();
+      box.restore({ planId: 'p1' });
+      box.update(' ');
+      vi.advanceTimersByTime(PUBLISH_AFTER_MS);
+      expect(published).toEqual([]);
+    });
+
+    it('publishes what was typed before it came, unless it is the same query', () => {
+      for (const [text, count] of [
+        ['a=2', 1],
+        ['a=1 | count by b', 0],
+      ] as const) {
+        const { box, published } = publisher();
+        box.update(text);
+        expect(box.restore(saved)).toBe(true);
+        vi.advanceTimersByTime(PUBLISH_AFTER_MS);
+        expect(published).toHaveLength(count);
+      }
+    });
+
+    it('takes the newest of several, and none once it has published itself', () => {
+      const { box, published } = publisher();
+      box.restore(saved);
+      box.restore({ planId: 'p2', map: ['c'] });
+      box.update('| fields c');
+      vi.advanceTimersByTime(PUBLISH_AFTER_MS);
+      expect(published).toEqual([]);
+      box.update('a=2');
+      vi.advanceTimersByTime(PUBLISH_AFTER_MS);
+      expect(box.restore(saved)).toBe(false);
+      box.update('a=2 ');
+      vi.advanceTimersByTime(PUBLISH_AFTER_MS);
+      expect(published).toHaveLength(1);
+    });
+  });
+
   it('publishes nothing after stop', () => {
     const { box, published } = publisher();
     box.update('a=1');
