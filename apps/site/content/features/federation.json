@@ -7,7 +7,7 @@
   "experimental": true,
   "line": "An isolate that a remote exposes, built with Vite or Rsbuild, loads by URL and runs like any other.",
   "text": [
-    "`mfSource` from `@isoloop/federation` adds the `mf:` scheme to `KernelConfig.sources`. A manifest whose `src` is `mf:editor/Editor.isolate` then loads what the remote `editor` exposes as `./Editor.isolate`, in the isolate’s worker. The kernel supervises it like any other isolate, on its own worker or in a pool.",
+    "A part that a team ships as a Module Federation remote can run as an isolate, with the containment, restart and bus an isolate has. `mfSource` from `@isoloop/federation` adds the `mf:` scheme to `KernelConfig.sources`. A manifest whose `src` is `mf:editor/Editor.isolate` then loads what the remote `editor` exposes as `./Editor.isolate`, in the isolate’s worker. The kernel supervises it like any other isolate, on its own worker or in a pool.",
     "What to know before you use it:",
     [
       "Remotes load by URL, as they do on a page, and each needs an ES module entry. Any other is refused, with a message that names the remote.",

@@ -60,16 +60,20 @@ const SHOTS: {
     noHeader: true,
   },
   {
-    // A file it generated, whole, with a query: the viewers and the summary are full.
+    // A file it generated, partly parsed, with a query. Taken during the parse, so the
+    // strip has no finished parse time from this machine to read as a measurement.
     id: 'editor',
     path: '/examples/editor/',
-    waitMs: 3_000,
+    waitMs: 0,
     act: async (page) => {
       await page.getByRole('textbox', { name: 'Query' }).fill('level=error service=api');
       await page.getByRole('button', { name: 'Generate', exact: true }).click();
-      await page.getByLabel('Size').selectOption('60');
+      await page.getByLabel('Size').selectOption('200');
       await page.getByRole('button', { name: 'Generate logs' }).click();
-      await page.getByRole('status').getByText('100% parsed').waitFor({ timeout: 60_000 });
+      await page
+        .getByRole('status')
+        .getByText(/\b[3-6]\d% parsed/)
+        .waitFor({ timeout: 60_000 });
     },
     oneTheme: true,
   },
