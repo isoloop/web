@@ -713,11 +713,11 @@ test('the Editor tab says the editor runs with no policy here, and links the hos
   const line = page.locator('#editor .ex-hosting');
   await expect(line).toContainText('run with no Content Security Policy');
   await expect(line.getByRole('link')).toHaveAttribute('href', '/docs/hosting/');
-  // And it does: no policy header, and none in the pages.
+  // And its pages carry none. The server here never sends a policy header, so
+  // this can't show that Pages sends none.
   for (const build of ['', 'native/', 'native-workers/']) {
     // oxlint-disable-next-line no-await-in-loop -- one page after another
     const res = await page.request.get(`/examples/editor/${build}`);
-    expect(res.headers()['content-security-policy']).toBeUndefined();
     // oxlint-disable-next-line no-await-in-loop -- the same page's text
     expect(await res.text()).not.toContain('http-equiv="Content-Security-Policy"');
   }

@@ -27,7 +27,7 @@
     "Press Generate logs again and, while it parses, press Crash next to Engine once: a new engine starts from the last checkpoint, and the status bar counts the restart. Native + worker does the same with code of its own. In Native the parse stops until you open the file again.",
     "Press Crash next to Editor: it comes back by itself with the latest counts, and the output keeps its query, though the query box is empty. In the native builds it takes a reload.",
     "Switch Build in the header. The files you generated stay in this browser's storage, so the native builds list them under Open, and you can run the same file through all three.",
-    "Drop an NDJSON log of your own on the page. It's read in your browser and isn't sent anywhere. Press Keep for later, in the Isoloop build, to have it after a reload.",
+    "Drop an NDJSON log of your own where the page says \"or drop one here\". It's read in your browser and isn't sent anywhere. Press Keep for later, in the Isoloop build, to have it after a reload.",
     "On the Isoloop build, add `?engine=main` to the address: the same engine runs on the main thread, still on the bus. The page keeps drawing, since the parse runs in short slices, but Block for 3 s next to Engine now stops the page too. `?editor=main` moves the editor there instead.",
     "On the Isoloop build, turn on Devtools in the bar at the top and open the panel in the corner (or press Alt+Shift+D): it shows both isolates and the bus's topics."
   ],
