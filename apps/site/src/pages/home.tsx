@@ -124,7 +124,7 @@ function Home({ features, samples, alternatives, benchmarks, libraryVersion }: S
                 <b>{pattern}</b> <span class="ui-eg">e.g. {example}</span>
                 {measured ? (
                   <p>
-                    {measured.text} <a href={measured.href}>{measured.label}</a>
+                    {rich(measured.text)} <a href={measured.href}>{measured.label}</a>
                   </p>
                 ) : null}
               </li>

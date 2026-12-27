@@ -136,7 +136,7 @@ export const home = {
         'Combining parts with different owners.',
         'micro-frontends from several teams',
         {
-          text: 'The large-file editor loads two separately built parts with Module Federation. Parsing a 200 MiB log in Chromium keeps the main thread busy for 8.84 s with both parts on it, 1.06 s with the parser in a plain worker, and 0.80 s with each part in an isolate, which uses 1.00 s more CPU than the plain worker.',
+          text: 'The large-file editor loads two separately built parts with Module Federation. Parsing a 200 MiB log keeps the main thread busy for 8.84 s with both parts on it, 1.06 s with the parser in a plain worker, and 0.80 s with each part in an isolate, which uses 1.00 s more CPU than the plain worker. Measured in Chromium on bench machine 1, at isoloop/web `3612937`.',
           href: '/examples/#editor',
           label: 'How it was measured, and the other costs',
         },
