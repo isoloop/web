@@ -58,8 +58,11 @@ const useRequestPage = (): RequestPage => {
 /** Under `CURRENT`: `query` is compacted, and a keyless record would never be removed. */
 const usePublishQuery = (): PublishQuery => {
   const publish = usePublish(query);
-  return useCallback((value) => publish(value, { key: CURRENT }), [publish]);
+  return useCallback((value, text) => publish({ ...value, text }, { key: CURRENT }), [publish]);
 };
+
+/** The query the editor before a restart published, which the output follows. */
+const useSavedQuery = () => useWatch(query, { key: CURRENT });
 
 /**
  * Blocks the isolate's worker on `part.block` naming the editor (decisions 12
@@ -86,6 +89,7 @@ function Root() {
       useStats={STATS_READERS[read]}
       useErrors={useErrors}
       usePublishQuery={usePublishQuery}
+      useSavedQuery={useSavedQuery}
       useBlock={useBlock}
     />
   );

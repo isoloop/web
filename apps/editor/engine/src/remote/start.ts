@@ -50,7 +50,6 @@ import {
 } from 'editor-contracts';
 import type { EditorBus } from 'editor-contracts/bus';
 import type { Checkpoint, Engine } from '../contract/engine.ts';
-import type { QueryPlan } from '../contract/plan.ts';
 import {
   openHeld,
   type OutputDirectory,
@@ -409,7 +408,8 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): PartHan
     bus.subscribe(
       query,
       (record) => {
-        const { planId: id, ...plan }: QueryPlan & { planId: string } = record.value;
+        // The text is for the editor's box.
+        const { planId: id, text: _text, ...plan } = record.value;
         // Had already: published again after a bus restart.
         if (plans.has(id)) return;
         plans.add(id);

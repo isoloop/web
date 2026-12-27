@@ -2332,6 +2332,17 @@ describe('startEngine with a writer worker, as on the main thread (decision 80)'
     });
   });
 
+  it('runs a query without the text it was typed as (isoloop/web#539)', async () => {
+    const { bus } = memoryBus();
+    const engine = createTsEngine({ openOutput: async () => createMemoryOutput() });
+    const ran = vi.spyOn(engine, 'query');
+    stops.push(startEngine(bus, { createEngine: () => engine }).stop);
+    await bus.publish(fileOpened, small);
+    await bus.publish(query, { map: ['a'], planId: 'p1', text: '| fields a' }, { key: CURRENT });
+    await vi.waitFor(() => expect(ran).toHaveBeenCalled());
+    expect(ran.mock.calls).toEqual([[{ map: ['a'] }]]);
+  });
+
   it('keeps the output in memory where the worker has no OPFS (decision 28)', async () => {
     const { bus, values, request } = memoryBus();
     stops.push(startEngine(bus, { writer: () => fakeWriterPort(undefined) }).stop);

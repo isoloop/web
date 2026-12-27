@@ -93,8 +93,8 @@
         },
         {
           "path": "apps/editor/engine/src/remote/start.ts",
-          "line": 392,
-          "end_line": 444,
+          "line": 391,
+          "end_line": 443,
           "label": "subscribes to its topics, responds to requests",
           "anchor": "const offs = ["
         },
@@ -211,7 +211,8 @@
       "from": "editor",
       "to": "bus",
       "y": 728,
-      "label": "watch parse.progress; parse.stats by ?read=; parse.errors from earliest"
+      "label": "watch parse.progress; parse.stats by ?read=; parse.errors from earliest",
+      "note": "in an isolate it also watches query, so an editor that restarts fills its box again"
     },
     {
       "id": "m-progress",

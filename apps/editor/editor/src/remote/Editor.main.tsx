@@ -77,7 +77,8 @@ export function mountEditor(el: Element, bus: EditorBus): PartHandle {
     bus.request(resultsPage, ask, { timeoutMs: PAGE_TIMEOUT_MS });
   const useRequestPage = (): RequestPage => requestPage;
   // Under `CURRENT`: `query` is compacted, and a keyless record would never be removed.
-  const publishQuery: PublishQuery = (value) => bus.publish(query, value, { key: CURRENT });
+  const publishQuery: PublishQuery = (value, text) =>
+    bus.publish(query, { ...value, text }, { key: CURRENT });
   const usePublishQuery = (): PublishQuery => publishQuery;
   // From `latest`, while mounted: a crashed editor blocks nothing.
   const useBlock = (): void => {
