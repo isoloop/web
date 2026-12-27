@@ -1,6 +1,6 @@
 # Large-file editor diagrams
 
-What runs on which thread in each build of the large-file editor, and how the Isoloop build starts (M9, decisions 18, 20 and 99 of the [plan](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-large-file-editor.md)). The site doesn't publish them.
+What runs on which thread in each build of the large-file editor, and how the Isoloop build starts (M9, decisions 18, 20 and 99 of the [plan](https://github.com/isoloop/isoloop/blob/main/docs/plans/m9-large-file-editor.md)). The site publishes them at `/examples/editor/architecture/`, through its own diagram build (`editorDiagrams` in [`apps/site/build/diagrams.ts`](../../site/build/diagrams.ts)).
 
 | File | What it shows | Threads |
 | --- | --- | --- |
