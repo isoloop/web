@@ -4,9 +4,9 @@ The large-file editor's topics (M9, decision 10), in one module. The bus worker 
 
 | Topic | Retention | Written by | Read by |
 | --- | --- | --- | --- |
-| `file.opened.v1` | last 1, memory | the shell, the generator | the engine |
+| `file.opened.v1` | last 1, memory | the shell, the generator | the engine; the shell, to publish it again after a bus crash |
 | `file.keep.v1` | last 8, requestable | the shell asks, the engine replies | the shell |
-| `query.v1` | compacted, key `current` | the editor | the engine |
+| `query.v1` | compacted, key `current` | the editor; the shell, again after a bus crash | the engine; the shell, to publish it again |
 | `parse.progress.v1` | last 1, no key | the engine; the shell, once the engine is down for good | the shell (`kernel.watch`), the editor (`useWatch`) |
 | `parse.stats.v1` | last 1, no key | the engine | the editor (`useWatch`) |
 | `parse.errors.v1` | last 1,000 | the engine | the editor (`subscribe`) |
@@ -20,7 +20,7 @@ The shapes are the engine contract's ([`../engine/src/contract/`](../engine/src/
 
 Three fields carry a code that says why the engine can't do what was asked: `blocked` on `parse.progress.v1` when a parse stopped (`open_elsewhere` when another tab holds the file the engine writes, `no_space` when storage ran out, `failed` for any other error, or when the output is lost after the parse; `engine_down` comes from the page, not the engine: below), `unavailable` on a `results.page.v1` reply with no lines (`over_memory_cap` for output past the memory cap, `incomplete_aggregate` when the parse stopped before an aggregate had read the whole file), and `refused` on a `file.keep.v1` reply (`no_space`, `no_opfs`, `not_open` when the id isn't the file the engine has open, or `failed` for any other error, such as a name the browser refuses: the name is never changed). Each is an enum, so more reasons can join it.
 
-`engine_down` says that the engine's worker stopped for good, as after its fourth crash in a row, and only a reload brings it back ([isoloop/web#526](https://github.com/isoloop/web/issues/526)). The engine can't say so itself, so the page does: it repeats the last progress record that named a file, with this code in place of any other. The shell publishes it on the bus in the Isoloop build and sets it in the page's store in native + worker. When no record ever named a file, it says nothing.
+`engine_down` says that the engine's worker stopped for good, as after its fourth crash in a row, and only a reload brings it back ([isoloop/web#526](https://github.com/isoloop/web/issues/526)). The engine can't say so itself, so the page does: it repeats the last progress record that named a file, with this code in place of any other. The shell publishes it on the bus in the Isoloop build, again after a restart of the bus worker, and sets it in the page's store in native + worker. When no record ever named a file, it says nothing.
 
 `file.keep.v1` is "keep for later" (decision 84): the shell asks with the open file's id, and the engine copies the file into OPFS in its worker and answers with its `path`, or with `refused`. A request may come twice: the same id gets the same answer, and one copy. The shell asks the kernel, which needs no grant.
 

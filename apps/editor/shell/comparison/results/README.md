@@ -334,6 +334,6 @@ The library's [Module Federation guide](https://github.com/isoloop/isoloop/blob/
 - **Firefox's clock** gives a page whole milliseconds, and Chromium's gives tenths.
 - **CPU and memory are read in Chromium only.** They cover the page's process. The browser's own process, which does the storage work, used 2.2 to 2.3 s of CPU at 200 MiB in every build, and has no memory figure.
 - **The security policy** in every measured run was `default-src 'self'; worker-src 'self' <remotes>; script-src 'self' <remotes>; connect-src 'self' ws: wss:; style-src 'self' 'unsafe-inline'`, sent as a header with the pages and their scripts, where `<remotes>` are the two origins the remotes are served from. On the site, which GitHub Pages hosts, the editor's pages and their workers run with no Content Security Policy: GitHub Pages can't send headers, and these pages carry no policy of their own. The library's [hosting guide](https://github.com/isoloop/isoloop/blob/main/docs/guide/hosting.md) says what to send on your own server.
-- **A known limit, not measured here:** in the Isoloop build a crash of the bus's own worker loses the open file and the query ([isoloop/web#517](https://github.com/isoloop/web/issues/517)).
+- **Not measured: a crash of the bus's own worker.** The measured Isoloop build lost the open file and the query when that worker crashed. It has been fixed since ([isoloop/web#517](https://github.com/isoloop/web/issues/517)). No test here crashes the bus.
 
 </details>

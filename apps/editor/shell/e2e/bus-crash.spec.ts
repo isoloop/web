@@ -1,0 +1,391 @@
+// The bus worker crashes, alone or with a part, in the Isoloop build
+// (isoloop/web#517). The editor's topics are kept in memory, so the new bus
+// starts without them: the page publishes the open file and the query again,
+// and the engine its progress, counts, errors and checkpoint. The page has no
+// control that crashes the bus, so the tests throw in its worker. An init
+// script counts the buses that have loaded, so a test never takes what the
+// page showed before the crash for what the new bus brought, and can hold a new bus
+// before it loads.
+import type { Page, Worker } from '@playwright/test';
+import { currentId, dropFile, filesRegion } from './drop.ts';
+import { expect, test } from './fixtures.ts';
+import {
+  errorList,
+  killEditor,
+  openMade,
+  output,
+  outputDone,
+  pressCrash,
+  summary,
+  typeQuery,
+} from './output-file.ts';
+import { scrollTo, viewer } from './viewer-file.ts';
+
+const LINES = 60_000;
+const READ_MS = 500;
+
+const engineText = (page: Page) => page.getByRole('status').locator('[data-engine]');
+const editor = (page: Page) => page.locator('[data-surface="editor"] [data-part="editor"]');
+const lineOne = (page: Page) => output(page).locator('.viewer-row[data-line="1"] .viewer-text');
+const heading = (page: Page) => output(page).locator('.viewer-head [data-lines]');
+const keepButton = (page: Page) =>
+  filesRegion(page).getByRole('button', { name: /keep for later/i });
+
+const whole = (lines: number): string => `${lines.toLocaleString('en')} lines, 100% parsed`;
+const parsed = (page: Page, lines: number) =>
+  expect(engineText(page)).toHaveText(whole(lines), { timeout: 60_000 });
+
+/**
+ * An init script: `data-buses` on the page's root counts the bus workers that
+ * said they're ready. While `data-hold-bus` is there, a new one gets none of
+ * its messages, so it doesn't load; removing it sends them, in order.
+ */
+function busShim(): void {
+  const Real = globalThis.Worker;
+  globalThis.Worker = class extends Real {
+    constructor(url: string | URL, options?: WorkerOptions) {
+      super(url, options);
+      if (options?.name !== 'isoloop-bus') return;
+      // Not before: a page has no root yet when an init script runs.
+      const root = document.documentElement;
+      this.addEventListener('message', (e: MessageEvent<unknown>) => {
+        if (Reflect.get(Object(e.data), 't') === 'ready')
+          root.dataset['buses'] = String(Number(root.dataset['buses'] ?? 0) + 1);
+      });
+      if (root.dataset['holdBus'] === undefined) return;
+      const post = this.postMessage.bind(this);
+      const held: Parameters<typeof post>[] = [];
+      this.postMessage = (...args: unknown[]) => {
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the call's own arguments
+        held.push(args as Parameters<typeof post>);
+      };
+      root.dataset['busHeld'] = '';
+      new MutationObserver((_, seen) => {
+        if (root.dataset['holdBus'] !== undefined) return;
+        seen.disconnect();
+        this.postMessage = post;
+        for (const args of held) post(...args);
+      }).observe(root, { attributes: true });
+    }
+  };
+}
+
+const buses = (page: Page): Promise<number> =>
+  page.evaluate(() => Number(document.documentElement.dataset['buses'] ?? 0));
+
+/** The bus's worker, by its script. */
+function busOf(page: Page): Worker {
+  const bus = page.workers().findLast((w) => /\/bus-worker-/.test(w.url()));
+  if (!bus) throw new Error('no bus worker on the page');
+  return bus;
+}
+
+/** Throws in the bus's worker, in a task of its own. */
+const throwInBus = (page: Page): Promise<unknown> =>
+  busOf(page).evaluate(
+    () =>
+      void setTimeout(() => {
+        throw new Error('the bus crashes in this test');
+      }, 0),
+  );
+
+/**
+ * Crashes the bus, waits until a new one has loaded, and gives the page time
+ * to show what that one brings. The wait can only make a check that follows
+ * stricter: what comes later than it, `expect` waits for.
+ */
+async function crashBus(page: Page): Promise<void> {
+  const before = await buses(page);
+  await throwInBus(page);
+  await expect.poll(() => buses(page), { timeout: 30_000 }).toBe(before + 1);
+  await page.waitForTimeout(1_000);
+}
+
+/** Crashes the engine and waits for the restarted one, the page's `n`th. */
+async function crashEngine(page: Page, n = 1): Promise<void> {
+  await pressCrash(page, 'engine');
+  await expect(page.locator('.status-bar [data-restarts]')).toHaveText(`Engine restarts: ${n}`, {
+    timeout: 30_000,
+  });
+}
+
+async function open(page: Page, path = './'): Promise<void> {
+  await page.addInitScript(busShim);
+  await page.goto(path);
+  await expect(engineText(page)).toHaveAttribute('data-engine', 'ready');
+}
+
+/** Run in one thread: counts its reads of files in `reads`, and slows them or makes them fail. */
+function patchReads({ fail, ms }: { fail: boolean; ms: number }): void {
+  // oxlint-disable-next-line typescript/unbound-method -- called on the blob below
+  const read = Blob.prototype.arrayBuffer;
+  Blob.prototype.arrayBuffer = async function arrayBuffer(this: Blob) {
+    Reflect.set(globalThis, 'reads', Number(Reflect.get(globalThis, 'reads') ?? 0) + 1);
+    if (fail) throw new DOMException('the file changed', 'NotReadableError');
+    if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms));
+    return read.call(this);
+  };
+}
+const readsHere = (): number => Number(Reflect.get(globalThis, 'reads') ?? 0);
+
+/**
+ * Has the page and its workers count their reads of files, slowed or failing
+ * as `how` says. A restarted engine gets a new worker, which reads as usual.
+ */
+async function reads(page: Page, how: 'count' | 'slow' | 'fail'): Promise<void> {
+  const arg = { fail: how === 'fail', ms: how === 'slow' ? READ_MS : 0 };
+  await Promise.all([
+    page.evaluate(patchReads, arg),
+    ...page.workers().map((w) => w.evaluate(patchReads, arg)),
+  ]);
+}
+
+/** How many reads {@link reads} has counted. The bus's worker, which crashes, reads none. */
+async function readsSoFar(page: Page): Promise<number> {
+  const all = await Promise.all([
+    page.evaluate(readsHere),
+    ...page.workers().map((w) => w.evaluate(readsHere)),
+  ]);
+  return all.reduce((a, b) => a + b, 0);
+}
+
+for (const path of ['./', './?engine=main', './?editor=main'])
+  test(`${path}: a bus crash after the parse leaves the page as it was and reads nothing again`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await open(page, path);
+    await openMade(page, 'errors', 20_000);
+    // All but the two lines that aren't records.
+    await outputDone(page, 19_998);
+    const plan = await typeQuery(page, 'n=7');
+    await expect(output(page)).toHaveAttribute('data-plan', plan);
+    await outputDone(page, 1);
+    const same = async () => {
+      await parsed(page, 20_000);
+      await expect(viewer(page)).toHaveAttribute('data-total', '20000');
+      await expect(output(page)).toHaveAttribute('data-plan', plan);
+      await outputDone(page, 1);
+      await expect(lineOne(page)).toHaveText('{"n":7}');
+      await expect(summary(page)).toHaveAttribute('data-records', '19998');
+      await expect(summary(page)).toHaveAttribute('data-errors', '2');
+      await expect(errorList(page)).toHaveAttribute('data-shown', '2');
+      await expect(errorList(page)).not.toHaveAttribute('data-missed');
+    };
+    await same();
+    await reads(page, 'count');
+    await crashBus(page);
+    await same();
+    expect(await readsSoFar(page)).toBe(0);
+    if (path === './?editor=main') return;
+
+    // An editor that restarts has only what the new bus holds.
+    await killEditor(page);
+    await same();
+  });
+
+test('a bus crash with no file open: the engine shows as up, and the query stays for the next file', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await open(page);
+  const plan = await typeQuery(page, 'n=7');
+  await crashBus(page);
+  await expect(engineText(page)).toHaveText('0 lines');
+  await killEditor(page);
+  await expect(editor(page).locator('output')).toHaveAttribute('data-engine', 'ready');
+  await crashEngine(page);
+  await expect(engineText(page)).toHaveText('0 lines');
+  await openMade(page, 'short', 1_000);
+  await expect(output(page)).toHaveAttribute('data-plan', plan);
+  await outputDone(page, 1);
+  await expect(lineOne(page)).toHaveText('{"n":7}');
+});
+
+test('an engine that crashes after the bus did parses the file again, under the query typed after it', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await open(page);
+  await openMade(page, 'long', LINES);
+  await outputDone(page, LINES);
+  const plan = await typeQuery(page, 'n=7');
+  await expect(output(page)).toHaveAttribute('data-plan', plan);
+  await outputDone(page, 1);
+  await crashBus(page);
+  await crashEngine(page);
+  await parsed(page, LINES);
+  // Lines the page never asked for before come from the restarted engine.
+  await scrollTo(page, 30_000);
+  await expect(keepButton(page)).toBeEnabled();
+  // The file opened next has its own output, still under the query in the box.
+  const next = await openMade(page, 'errors7', 9);
+  await expect(output(page)).toHaveAttribute('data-file', next.id);
+  await expect(output(page)).toHaveAttribute('data-plan', plan);
+  await outputDone(page, 0);
+  await parsed(page, 9);
+});
+
+for (const [first, second] of [
+  ['bus', 'engine'],
+  ['engine', 'bus'],
+] as const)
+  test(`the ${first} and then the ${second} crash at once partway through the parse: it reaches the end under the query`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await open(page);
+    await reads(page, 'slow');
+    await openMade(page, 'long', LINES);
+    await expect(engineText(page)).toHaveText(/ lines, [1-9]\d?% parsed$/);
+    const plan = await typeQuery(page, 'n=59999');
+    const before = await buses(page);
+    const crash = {
+      bus: () => throwInBus(page),
+      engine: () => pressCrash(page, 'engine'),
+    };
+    await crash[first]();
+    await crash[second]();
+    await expect.poll(() => buses(page), { timeout: 30_000 }).toBe(before + 1);
+    await expect(page.locator('.status-bar [data-restarts]')).toHaveText('Engine restarts: 1');
+    await parsed(page, LINES);
+    await expect(output(page)).toHaveAttribute('data-plan', plan);
+    await outputDone(page, 1);
+    await expect(lineOne(page)).toContainText('{"n":59999,');
+    await expect(summary(page)).toHaveAttribute('data-records', String(LINES));
+    await expect(keepButton(page)).toBeEnabled();
+  });
+
+test('the bus and the editor crash at once after the parse: the editor comes back with the file and its output', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await open(page);
+  await openMade(page, 'errors', 20_000);
+  const plan = await typeQuery(page, 'n=7');
+  await outputDone(page, 1);
+  const before = await buses(page);
+  await throwInBus(page);
+  await killEditor(page);
+  await expect.poll(() => buses(page), { timeout: 30_000 }).toBe(before + 1);
+  await expect(output(page)).toHaveAttribute('data-plan', plan);
+  await outputDone(page, 1);
+  await expect(lineOne(page)).toHaveText('{"n":7}');
+  await expect(summary(page)).toHaveAttribute('data-records', '19998');
+  await expect(errorList(page)).toHaveAttribute('data-shown', '2');
+  await parsed(page, 20_000);
+});
+
+for (const path of ['./', './?engine=main', './?editor=main'])
+  test(`${path}: a file opened and a query typed while the bus is down replace the ones before`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await open(page, path);
+    await openMade(page, 'short', 2_000);
+    const older = await typeQuery(page, 'n=7');
+    await expect(output(page)).toHaveAttribute('data-plan', older);
+    await outputDone(page, 1);
+    const before = await currentId(page);
+
+    const loaded = await buses(page);
+    await page.evaluate(() => void (document.documentElement.dataset['holdBus'] = ''));
+    await throwInBus(page);
+    await expect(page.locator('html')).toHaveAttribute('data-bus-held', '');
+    const file = await page.evaluateHandle(
+      () =>
+        new File(
+          [Array.from({ length: 3_000 }, (_, i) => `{"n":${i + 1},"f":"new"}\n`).join('')],
+          'new.ndjson',
+        ),
+    );
+    const opening = dropFile(page, file);
+    await page.getByRole('textbox', { name: 'Query' }).fill('n=9');
+    // Past the box's pause, so it has published while no bus runs. A slower box publishes later: still the newest.
+    await page.waitForTimeout(1_000);
+    expect(await currentId(page)).toBe(before);
+    await page.evaluate(() => delete document.documentElement.dataset['holdBus']);
+    const id = await opening;
+    await expect.poll(() => buses(page)).toBe(loaded + 1);
+
+    const newest = async () => {
+      await expect(output(page)).toHaveAttribute('data-file', id);
+      await expect(output(page)).not.toHaveAttribute('data-plan', older);
+      await outputDone(page, 1);
+      await expect(lineOne(page)).toHaveText('{"n":9,"f":"new"}');
+      await parsed(page, 3_000);
+    };
+    await newest();
+    // The bus holds the newest too: a restarted editor and engine find nothing else.
+    if (path !== './?editor=main') {
+      await killEditor(page);
+      await newest();
+    }
+    if (path !== './?engine=main') {
+      await crashEngine(page);
+      await newest();
+    }
+  });
+
+for (const path of ['./', './?engine=main'])
+  test(`${path}: a stopped parse stays stopped after a bus crash, with no partial count`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await open(page, path);
+    await openMade(page, 'long', LINES);
+    await outputDone(page, LINES);
+    await reads(page, 'slow');
+    await typeQuery(page, '| count');
+    await expect(lineOne(page)).toHaveText(/^\{"count":\d+\}$/);
+    await expect(output(page)).not.toHaveAttribute('data-done');
+    if (path === './') await reads(page, 'fail');
+    else await pressCrash(page, 'engine');
+    const stopped = async () => {
+      await expect(editor(page).locator('output')).toHaveAttribute('data-blocked', 'failed');
+      await expect(editor(page).getByRole('alert')).toContainText('The parse stopped on an error.');
+      await expect(heading(page)).toHaveText('Lines not shown');
+      await expect(output(page)).toHaveAttribute('data-unavailable', 'incomplete_aggregate');
+      await expect(output(page).locator('.viewer-row')).toHaveCount(0);
+      await expect(summary(page)).toHaveAttribute('data-records', String(LINES));
+    };
+    await stopped();
+    const before = await readsSoFar(page);
+    await crashBus(page);
+    await stopped();
+    expect(await readsSoFar(page)).toBe(before);
+    await killEditor(page);
+    await stopped();
+    if (path !== './') return;
+
+    // A restarted engine counts again, as after any stop.
+    await crashEngine(page);
+    await outputDone(page, 1);
+    await expect(lineOne(page)).toHaveText(`{"count":${LINES}}`);
+    await expect(editor(page).getByRole('alert')).toHaveCount(0);
+  });
+
+test('an engine that is down for good still shows as stopped after a bus crash', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await open(page);
+  await openMade(page, 'short', 1_000);
+  await outputDone(page, 1_000);
+  for (const n of [1, 2, 3])
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one crash, then its restart, before the next
+    await crashEngine(page, n);
+  await pressCrash(page, 'engine');
+  const down = async () => {
+    await expect(page.locator('.status-bar [data-failure="engine"]')).toHaveText(
+      'The engine stopped: the crash control ended its worker',
+    );
+    await expect(editor(page).locator('output')).toHaveAttribute('data-blocked', 'engine_down');
+    await parsed(page, 1_000);
+  };
+  await down();
+  await crashBus(page);
+  await down();
+  await killEditor(page);
+  await down();
+});
