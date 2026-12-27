@@ -205,11 +205,16 @@ test('the header fits six links at 360px, with no sideways scroll', async ({ pag
 
 // The narrow form's tightest widths: a phone's, and just above 760px, where the
 // cells don't wrap. The watchers table has the longest Δ cells.
-for (const width of [390, 761]) {
-  test(`the markets tables fit their panels at ${String(width)}px`, async ({ page }) => {
+for (const [id, width] of [
+  ['markets', 390],
+  ['markets', 761],
+  ['editor', 390],
+  ['editor', 761],
+] as const) {
+  test(`the ${id} tables fit their panels at ${String(width)}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto('/examples/#markets');
-    const regions = page.locator('#markets .ui-delta-narrow .ui-table-wrap');
+    await page.goto(`/examples/#${id}`);
+    const regions = page.locator(`#${id} .ui-delta-narrow .ui-table-wrap`);
     await expect(regions.first()).toBeVisible();
     const over = await regions.evaluateAll((wraps) =>
       wraps.map((wrap) => {
@@ -223,13 +228,20 @@ for (const width of [390, 761]) {
 
 // The wide form of the watchers table: at 1280px, and at 901px, where a panel
 // is at its narrowest with the wide form shown (the page's margins grow there).
-for (const width of [901, 1280]) {
-  test(`the markets watchers table fits its panel at ${String(width)}px`, async ({ page }) => {
+for (const [id, heading, width] of [
+  ['markets', 'Price tables on watchers', 901],
+  ['markets', 'Price tables on watchers', 1280],
+  ['editor', 'The editor', 901],
+  ['editor', 'The editor', 1280],
+] as const) {
+  test(`${id}: the wide table “${heading}” fits its panel at ${String(width)}px`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto('/examples/#markets');
+    await page.goto(`/examples/#${id}`);
     const region = page
-      .locator('#markets .ex-block')
-      .filter({ has: page.getByRole('heading', { name: 'Price tables on watchers' }) })
+      .locator(`#${id} .ex-block`)
+      .filter({ has: page.getByRole('heading', { name: heading }) })
       .locator('.ui-delta-wide');
     await expect(region).toBeVisible();
     const over = await region.evaluate((wrap) => wrap.scrollWidth - wrap.clientWidth);
@@ -690,6 +702,23 @@ test('the examples hub says the examples run without the policy on this host', a
     'href',
     '/docs/hosting/',
   );
+});
+
+test('the Editor tab says the editor runs with no policy here, and links the hosting guide', async ({
+  page,
+}) => {
+  await page.goto('/examples/#editor');
+  const line = page.locator('#editor .ex-hosting');
+  await expect(line).toContainText('run with no Content Security Policy');
+  await expect(line.getByRole('link')).toHaveAttribute('href', '/docs/hosting/');
+  // And it does: no policy header, and none in the pages.
+  for (const build of ['', 'native/', 'native-workers/']) {
+    // oxlint-disable-next-line no-await-in-loop -- one page after another
+    const res = await page.request.get(`/examples/editor/${build}`);
+    expect(res.headers()['content-security-policy']).toBeUndefined();
+    // oxlint-disable-next-line no-await-in-loop -- the same page's text
+    expect(await res.text()).not.toContain('http-equiv="Content-Security-Policy"');
+  }
 });
 
 for (const [panel, frame] of [
