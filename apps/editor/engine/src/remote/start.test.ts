@@ -300,9 +300,11 @@ class Gate {
 }
 const gate = (): Gate => new Gate();
 
+/** For a wait on a parse: `vi.waitFor`'s own 1 s is short for one on a slow machine. */
+const PARSE = { timeout: 20_000 };
 /** Waits until the engine has published a checkpoint at the file's end. */
 const parsed = (values: () => Checkpoint[]) =>
-  vi.waitFor(() => expect(values().at(-1)?.offset).toBe(want.bytes), { timeout: 20_000 });
+  vi.waitFor(() => expect(values().at(-1)?.offset).toBe(want.bytes), PARSE);
 
 async function readAll(request: (r: PageRequest) => Promise<Page>, of: 'input' | 'output') {
   const lines: string[] = [];
@@ -513,12 +515,14 @@ describe('startEngine', () => {
     // A plan after the parse: its records carry its id, and its output starts again.
     const seen = values(parseProgress).length;
     await bus.publish(query, { ...PLANS['all'], planId: 'p2' }, { key: CURRENT });
-    await vi.waitFor(() =>
-      expect(lastOf(values(parseProgress))).toMatchObject({
-        planId: 'p2',
-        outputBytes: want.bytes,
-        outputLines: want.stats.records,
-      }),
+    await vi.waitFor(
+      () =>
+        expect(lastOf(values(parseProgress))).toMatchObject({
+          planId: 'p2',
+          outputBytes: want.bytes,
+          outputLines: want.stats.records,
+        }),
+      PARSE,
     );
     const second = values(parseProgress).slice(seen);
     expect(second.every((p) => p.planId === 'p2')).toBe(true);
@@ -1578,8 +1582,10 @@ describe('startEngine', () => {
       expect(first.logs.size).toBe(0);
       await again(first.bus, 'p1');
       const second = startEngine(first.bus, { publishEveryMs: 0 });
-      await vi.waitFor(() =>
-        expect(first.values(parseCheckpoint).at(-1)?.offset).toBeGreaterThan(checkpoint.offset),
+      await vi.waitFor(
+        () =>
+          expect(first.values(parseCheckpoint).at(-1)?.offset).toBeGreaterThan(checkpoint.offset),
+        PARSE,
       );
       // The engine is up this time, so the checkpoint goes out again too.
       first.crash();
@@ -1589,8 +1595,10 @@ describe('startEngine', () => {
       const before = first.values(parseProgress).length;
       stops.push(startEngine(first.bus).stop);
       // Its own records: the second engine may have reached the file's end.
-      await vi.waitFor(() =>
-        expect(first.values(parseProgress).slice(before).at(-1)?.outputBytes).toBe(want.bytes),
+      await vi.waitFor(
+        () =>
+          expect(first.values(parseProgress).slice(before).at(-1)?.outputBytes).toBe(want.bytes),
+        PARSE,
       );
       expect(lastOf(first.values(parseProgress))).toMatchObject({ id: 'f1', planId: 'p1' });
       expect(lastOf(first.values(parseProgress)).reparsedBytes).toBeGreaterThanOrEqual(kept.offset);
@@ -1602,7 +1610,7 @@ describe('startEngine', () => {
       stops.push(startEngine(bus).stop);
       await again(bus, 'p1');
       await again(bus, 'p2', { ...opened, id: 'f2' });
-      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.planId).toBe('p2'));
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.planId).toBe('p2'), PARSE);
       crash();
       // An older pair, then the newer one again, as re-sent publishes can come.
       await again(bus, 'p1');
@@ -1623,12 +1631,14 @@ describe('startEngine', () => {
       crash();
       await again(bus, 'p1');
       await again(bus, 'p2', { ...opened, id: 'f2' });
-      await vi.waitFor(() =>
-        expect(lastOf(values(parseProgress))).toMatchObject({
-          id: 'f2',
-          planId: 'p2',
-          outputBytes: want.bytes,
-        }),
+      await vi.waitFor(
+        () =>
+          expect(lastOf(values(parseProgress))).toMatchObject({
+            id: 'f2',
+            planId: 'p2',
+            outputBytes: want.bytes,
+          }),
+        PARSE,
       );
     });
 
@@ -1647,7 +1657,7 @@ describe('startEngine', () => {
         }).stop,
       );
       await again(bus, 'p1');
-      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('failed'));
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('failed'), PARSE);
       const stop = lastOf(values(parseProgress));
       crash();
       await again(bus, 'p1');
@@ -1660,11 +1670,17 @@ describe('startEngine', () => {
 
     it('sends no checkpoint again that it held back', async () => {
       // The watch never answers, so the engine publishes none before the file's end.
-      const { bus, values, crash } = memoryBus({}, 'never');
+      const { bus, values, crash, onPublish } = memoryBus({}, 'never');
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const slice = new Promise<void>((resolve) => {
+        onPublish((name, value) => {
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the topic's value
+          if (name === parseProgress.name && (value as { bytes: number }).bytes > 0) resolve();
+        });
+      });
       stops.push(startEngine(bus, { publishEveryMs: 0, watchWaitMs: 0 }).stop);
       await bus.publish(fileOpened, opened);
-      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.bytes).toBeGreaterThan(0));
+      await slice;
       crash();
       expect(values(parseProgress)).toHaveLength(1);
       expect(values(parseCheckpoint)).toEqual([]);
@@ -1678,7 +1694,7 @@ describe('startEngine', () => {
       await parsed(() => values(parseCheckpoint));
       const clean = new Blob(['{"n":1}\n']);
       await bus.publish(fileOpened, { id: 'f2', name: 'clean', size: clean.size, file: clean });
-      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.id).toBe('f2'));
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.id).toBe('f2'), PARSE);
       crash();
       expect(values(parseErrors)).toEqual([]);
       expect(values(parseProgress).map((p) => p.id)).toEqual(['f2']);

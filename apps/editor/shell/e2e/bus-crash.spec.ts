@@ -7,7 +7,7 @@
 // page showed before the crash for what the new bus brought, and can hold a new bus
 // before it loads.
 import type { Page, Worker } from '@playwright/test';
-import { currentId, dropFile, filesRegion } from './drop.ts';
+import { currentId, filesRegion } from './drop.ts';
 import { expect, test } from './fixtures.ts';
 import {
   errorList,
@@ -202,6 +202,27 @@ test('a bus crash with no file open: the engine shows as up, and the query stays
   await expect(lineOne(page)).toHaveText('{"n":7}');
 });
 
+for (const part of ['engine', 'editor'] as const)
+  test(`the bus and the ${part} crash at once with no file open: both parts come back, and the next file parses under the query`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await open(page);
+    const plan = await typeQuery(page, 'n=7');
+    const before = await buses(page);
+    await throwInBus(page);
+    await (part === 'engine' ? pressCrash(page, 'engine') : killEditor(page));
+    await expect.poll(() => buses(page), { timeout: 30_000 }).toBe(before + 1);
+    if (part === 'engine')
+      await expect(page.locator('.status-bar [data-restarts]')).toHaveText('Engine restarts: 1');
+    await expect(engineText(page)).toHaveText('0 lines');
+    await expect(editor(page).locator('output')).toHaveAttribute('data-engine', 'ready');
+    await openMade(page, 'short', 1_000);
+    await expect(output(page)).toHaveAttribute('data-plan', plan);
+    await outputDone(page, 1);
+    await expect(lineOne(page)).toHaveText('{"n":7}');
+  });
+
 test('an engine that crashes after the bus did parses the file again, under the query typed after it', async ({
   page,
 }) => {
@@ -292,21 +313,22 @@ for (const path of ['./', './?engine=main', './?editor=main'])
     await page.evaluate(() => void (document.documentElement.dataset['holdBus'] = ''));
     await throwInBus(page);
     await expect(page.locator('html')).toHaveAttribute('data-bus-held', '');
-    const file = await page.evaluateHandle(
-      () =>
-        new File(
-          [Array.from({ length: 3_000 }, (_, i) => `{"n":${i + 1},"f":"new"}\n`).join('')],
-          'new.ndjson',
-        ),
-    );
-    const opening = dropFile(page, file);
+    const drop = await page.evaluateHandle(() => {
+      const lines = Array.from({ length: 3_000 }, (_, n) => `{"n":${n + 1},"f":"new"}\n`);
+      const data = new DataTransfer();
+      data.items.add(new File([lines.join('')], 'new.ndjson'));
+      return data;
+    });
+    await filesRegion(page).dispatchEvent('drop', { dataTransfer: drop });
     await page.getByRole('textbox', { name: 'Query' }).fill('n=9');
     // Past the box's pause, so it has published while no bus runs. A slower box publishes later: still the newest.
     await page.waitForTimeout(1_000);
     expect(await currentId(page)).toBe(before);
     await page.evaluate(() => delete document.documentElement.dataset['holdBus']);
-    const id = await opening;
-    await expect.poll(() => buses(page)).toBe(loaded + 1);
+    await expect.poll(() => buses(page), { timeout: 30_000 }).toBe(loaded + 1);
+    // The page opens the file once the new bus has it.
+    await expect.poll(() => currentId(page), { timeout: 30_000 }).not.toBe(before);
+    const id = (await currentId(page)) ?? '';
 
     const newest = async () => {
       await expect(output(page)).toHaveAttribute('data-file', id);
