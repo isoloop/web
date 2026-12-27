@@ -157,6 +157,7 @@ describe('loadFeatures', () => {
       'agents',
       'devtools',
       'frameworks',
+      'federation',
       'safety',
       'cost',
     ]);

@@ -255,6 +255,11 @@ function PanelBody({
         ) : (
           <p>{rich(e.summary)}</p>
         )}
+        {p.first && e.hosting ? (
+          <p class="ex-hosting">
+            {rich(e.hosting.text)} <a href={e.hosting.see.href}>{e.hosting.see.label}</a>
+          </p>
+        ) : null}
         {!p.first && firstOf ? (
           <p>
             What it shows and what to try are on <a href={`#${firstOf.id}`}>{firstOf.name}</a>.

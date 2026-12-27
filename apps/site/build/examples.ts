@@ -96,6 +96,10 @@ export const exampleSchema = z.strictObject({
   tab: text,
   /** What the example is, in a short paragraph. */
   summary: z.string().min(1),
+  /** How this host serves it, when that differs from a real deployment, with a page of the site to read. */
+  hosting: z
+    .strictObject({ text, see: z.strictObject({ href: rootPath, label: text }) })
+    .optional(),
   /** The features it demonstrates, by id in apps/site/content/features/, shown as the features strip. */
   shows: z.array(z.string().regex(/^[a-z][a-z0-9-]*$/, 'a feature id, e.g. containment')).min(1),
   /** Concrete things to do in it, and what to watch. */
@@ -241,8 +245,6 @@ export function loadExamples(repoRoot: string): Example[] {
   const examples: Example[] = [];
   for (const id of appDirs(appsDir)) {
     if (id === 'site' || id === 'samples' || id.startsWith('bench/')) continue;
-    // The editor's parts before its example.json lands at apps/editor/ (M9, A10).
-    if (id.startsWith('editor/')) continue;
     const file = join(appsDir, id, 'example.json');
     const where = relative(repoRoot, file);
     if (!existsSync(file)) throw new Error(`${where} is missing: every app needs one for the hub`);

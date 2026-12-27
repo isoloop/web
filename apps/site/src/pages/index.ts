@@ -2,6 +2,7 @@
 import { benchmarksPage } from './benchmarks.tsx';
 import { changelogPage } from './changelog.tsx';
 import { docsIndexPage } from './doc.tsx';
+import { editorArchitecturePage } from './editor-architecture.tsx';
 import { examplesHubPage } from './examples.tsx';
 import { featuresPage } from './features.tsx';
 import { homePage } from './home.tsx';
@@ -14,6 +15,7 @@ export const PAGES: Record<string, Page> = {
   features: featuresPage,
   'how-it-works': howItWorksPage,
   examples: examplesHubPage,
+  'editor-architecture': editorArchitecturePage,
   benchmarks: benchmarksPage,
   changelog: changelogPage,
   docs: docsIndexPage,
