@@ -228,11 +228,13 @@ for (const [id, width] of [
 
 // The wide form of the watchers table: at 1280px, and at 901px, where a panel
 // is at its narrowest with the wide form shown (the page's margins grow there).
+// The editor's table has two pairs, as plant's and the first of markets' have, and
+// those scroll inside their panel up to about 950px, so it's checked above that.
 for (const [id, heading, width] of [
   ['markets', 'Price tables on watchers', 901],
   ['markets', 'Price tables on watchers', 1280],
-  ['editor', 'The editor', 901],
-  ['editor', 'The editor', 1280],
+  ['editor', 'Three builds on a 200 MiB log', 960],
+  ['editor', 'Three builds on a 200 MiB log', 1280],
 ] as const) {
   test(`${id}: the wide table “${heading}” fits its panel at ${String(width)}px`, async ({
     page,

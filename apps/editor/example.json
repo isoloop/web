@@ -37,7 +37,7 @@
     "blocks": [
       {
         "id": "builds",
-        "heading": "The editor's three builds on a 200 MiB log",
+        "heading": "Three builds on a 200 MiB log",
         "findings": [
           "Both builds with the engine off the main thread leave the page free during the parse. The main thread is busy for 8.84 s in Native, 1.06 s in Native + worker and 0.80 s in Isoloop, so a plain worker does most of that without Isoloop.",
           "Isoloop parses the file in 14.0 s, against 15.6 s in Native and 13.7 s in Native + worker.",
@@ -140,7 +140,7 @@
                 ]
               },
               {
-                "label": "Memory before a file is open (PSS)",
+                "label": "Memory before a file (PSS)",
                 "cells": [
                   ["95 MB", "108 MB", ["+13 MB", "worse"]],
                   ["92 MB", "108 MB", ["+16 MB", "worse"]]
