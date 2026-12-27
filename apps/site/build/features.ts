@@ -60,6 +60,7 @@ export const featureSchema = z.strictObject({
       'agents-code',
       'devtools-code',
       'framework-tabs',
+      'federation-links',
       'safety-facts',
       'cost-table',
     ])

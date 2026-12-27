@@ -101,8 +101,9 @@ export const home = {
     text: 'An open-source TypeScript library that lets you separate your app’s UI from the work behind it. Each part, UI or headless, runs on its own worker or in a shared pool, and is restarted by a supervisor when it fails. Parts can share state through an optional message bus that keeps its records. The UI stays responsive, and a block or a crash stays in its part while the rest of the app keeps running. React, Preact or plain DOM.',
     primary: 'See the features',
     // Basic and the processor run live on /examples/ (in its panels, idle until
-    // Start); the plant and markets dashboards open on their own pages.
-    secondary: 'The examples: two run live on the page, the dashboards on their own pages',
+    // Start); the plant and markets dashboards and the large-file editor open on their own pages.
+    secondary:
+      'The examples: two run live on the page, the dashboards and the editor on their own pages',
   },
   try: 'Try it. This is basic, the smallest example, running in this page: four isolates on three event loops. A and B have a worker each; C and D share a pool and read A’s count. Block or crash one, or block the main thread, and watch what keeps running.',
   code: {
@@ -245,7 +246,7 @@ export const featuresPage = {
   /** <title> and the link preview only (ADR 0006, as amended). */
   searchTitle: 'Features: fault isolation, message bus and replay',
   description:
-    'What Isoloop gives you, and what it costs: containment, restart and catch-up, the message bus, retention and replay, durable history, placement, automatic placement, tools for agents, devtools, your framework, safety, and the cost.',
+    'What Isoloop gives you, and what it costs: containment, restart and catch-up, the message bus, retention and replay, durable history, placement, automatic placement, tools for agents, devtools, your framework, Module Federation, safety, and the cost.',
   heading: 'What Isoloop gives you, and what it costs',
   notes: { label: 'The features, one note each, by group' },
   tabs: {
@@ -375,6 +376,10 @@ export const featuresPage = {
   devtools: {
     guide: 'The devtools guide',
     example: 'The plant dashboard with the panel open',
+  },
+  federation: {
+    guide: 'The Module Federation guide',
+    example: 'The large-file editor example, with its measurements',
   },
   frameworks: {
     tabs: [
@@ -830,10 +835,10 @@ export const examplesPage = {
   /** <title> and the link preview only (ADR 0006, as amended). */
   searchTitle: 'Live examples: dashboards, workers and pools',
   description:
-    'Isoloop examples: Basic, the plant and markets dashboards, and the processor. Each one runs live, with what it shows, what to try, and its measured results.',
+    'Isoloop examples: Basic, the plant and markets dashboards, the processor, and the large-file editor. Each one runs live, with what it shows, what to try, and its measured results.',
   heading: 'Examples',
   intro:
-    'Each example runs live in your browser on the published @isoloop packages. The dashboards come as native builds and Isoloop builds of the same code, so you can compare them side by side.',
+    'Each example runs live in your browser on the published @isoloop packages. The dashboards and the large-file editor come as native builds and Isoloop builds of the same code, so you can compare them side by side.',
   nav: {
     label: 'Examples',
     previous: 'Previous',

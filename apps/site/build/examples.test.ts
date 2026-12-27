@@ -64,6 +64,15 @@ describe('loadExamples', () => {
     ]);
   });
 
+  it('reads one example.json above an app of several packages, and none of theirs', () => {
+    const root = repo({ basic: valid, 'editor/shell': undefined, 'editor/engine': undefined });
+    writeFileSync(
+      join(root, 'apps/editor/example.json'),
+      JSON.stringify({ ...valid, title: 'Editor' }),
+    );
+    expect(loadExamples(root).map((e) => e.id)).toEqual(['basic', 'editor']);
+  });
+
   it('validates a draft but leaves it off the hub', () => {
     const root = repo({ basic: valid, processor: { ...valid, title: 'Processor', draft: true } });
     expect(loadExamples(root).map((e) => e.id)).toEqual(['basic']);

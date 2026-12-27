@@ -1,0 +1,186 @@
+{
+  "title": "Large-file editor",
+  "tab": "Editor",
+  "summary": "An editor for large NDJSON logs. It parses a file in your browser, and you can query and scroll it while the parse runs. It's made of three separately built parts: a React page, a Preact editor and a headless engine that parses the file. The page loads the other two with Module Federation. It comes in three builds of the same code: Native, with both on the main thread; Native + worker, with the engine in a plain worker; and Isoloop, with each as an isolate on a worker of its own.",
+  "hosting": {
+    "text": "On this site the editor's pages and workers run with no Content Security Policy. GitHub Pages can't send headers, a worker doesn't take the policy in a page's `<meta>` tag, and the pages carry none. The measured runs had one, sent as a header.",
+    "see": {
+      "href": "/docs/hosting/",
+      "label": "What to send from your own server"
+    }
+  },
+  "shows": [
+    "containment",
+    "restart",
+    "bus",
+    "watchers",
+    "placement",
+    "frameworks",
+    "federation",
+    "devtools",
+    "safety",
+    "cost"
+  ],
+  "try": [
+    "Under Generate, pick 200 MiB and press Generate logs. The file opens once it's written. Scroll it while it parses, and type a query such as `level=error service=api`.",
+    "While it parses, press Block for 3 s next to Editor: the editor stops answering and the page stays free. In both native builds the page stops with it.",
+    "While it parses, press Crash next to Engine once: a new engine starts from the last checkpoint, and the status bar counts the restart. Native + worker does the same with code of its own. In Native the parse stops until you open the file again.",
+    "Press Crash next to Editor: it comes back by itself with the latest counts. In the native builds it takes a reload.",
+    "Switch Build in the header. The files you generated stay in this browser's storage, so the native builds list them under Open, and you can run the same file through all three.",
+    "Drop an NDJSON log of your own on the page. It's read in your browser and isn't sent anywhere. Press Keep for later, in the Isoloop build, to have it after a reload.",
+    "On the Isoloop build, add `?engine=main` to the address: the same engine runs on the main thread, still on the bus. `?editor=main` does that for the editor.",
+    "On the Isoloop build, turn on Devtools in the bar at the top and open the panel in the corner (or press Alt+Shift+D): it shows both isolates and the bus's topics."
+  ],
+  "order": 50,
+  "measurements": {
+    "status": "measured",
+    "blocks": [
+      {
+        "id": "builds",
+        "heading": "The editor's three builds on a 200 MiB log",
+        "findings": [
+          "Both builds with the engine off the main thread leave the page free during the parse. The main thread is busy for 8.84 s in Native, 1.06 s in Native + worker and 0.80 s in Isoloop, so a plain worker does most of that without Isoloop.",
+          "Isoloop parses the file in 14.0 s, against 15.6 s in Native and 13.7 s in Native + worker.",
+          "What the editor draws in answer to a key comes later in Isoloop, because the key goes to the editor's worker and the answer comes back: 28 ms, against 8 ms in Native and 9 ms in Native + worker. The typed character itself is drawn by the browser on the main thread in every build, and wasn't timed. A jump to a part of the file not read yet takes 47 ms, against 31 ms in both native builds.",
+          "Against Native + worker, Isoloop also uses 1.00 s more CPU over all threads (about 7%), 16 MB more memory before a file is open and 32 MB more at its peak, and it loads 91 KB more scripts, gzipped.",
+          "After a crash halfway through, Isoloop's engine reports progress again in 442 ms and the page's own worker in 379 ms. Both then read about 100 MiB again. In Native nothing restarts the engine.",
+          "What Isoloop adds beyond a worker isn't a speed figure. A blocked editor doesn't block the page, a crashed one comes back without a reload, both parts get the library's restart rule, and where each runs is a setting."
+        ],
+        "caption": "Native and Native + worker, each against Isoloop, on a generated log of 200 MiB, on bench machine 1 (an x64 laptop CPU, 4 cores at 2.0 GHz), headless Chromium 158, medians of 5 rounds, 2026-12-26. The app is isoloop/web `3612937`, on `@isoloop/*` `0.3.0-next.5`.",
+        "build": {
+          "web": "3612937"
+        },
+        "pairs": [
+          {
+            "a": "Native",
+            "b": "Isoloop",
+            "label": "Native against Isoloop"
+          },
+          {
+            "a": "Native + worker",
+            "b": "Isoloop",
+            "label": "Native + worker against Isoloop"
+          }
+        ],
+        "groups": [
+          {
+            "heading": "During the parse",
+            "rows": [
+              {
+                "label": "Main thread busy",
+                "cells": [
+                  ["8.84 s", "0.80 s", ["−7.99 s", "better"]],
+                  ["1.06 s", "0.80 s", ["−0.24 s", "better"]]
+                ]
+              },
+              {
+                "label": "Parse time",
+                "cells": [
+                  ["15.60 s", "13.97 s", ["−1.62 s", "better"]],
+                  ["13.75 s", "13.97 s", ["+0.22 s", "worse"]]
+                ]
+              },
+              {
+                "label": "First output row",
+                "cells": [
+                  ["84 ms", "84 ms", ["+1 ms", "same"]],
+                  ["86 ms", "84 ms", ["−2 ms", "same"]]
+                ]
+              },
+              {
+                "label": "Key to the editor's error line",
+                "cells": [
+                  ["7.8 ms", "28.3 ms", ["+20.4 ms", "worse"]],
+                  ["9.1 ms", "28.3 ms", ["+19.3 ms", "worse"]]
+                ]
+              },
+              {
+                "label": "Jump to an unread part",
+                "cells": [
+                  ["30.9 ms", "47.3 ms", ["+16.4 ms", "worse"]],
+                  ["31.4 ms", "47.3 ms", ["+5.5 ms", "worse"]]
+                ]
+              },
+              {
+                "label": "Late frames while scrolling",
+                "cells": [
+                  ["2.5%", "0.0%", ["−2.5 pts", "better"]],
+                  ["0.0%", "0.0%", ["0.0 pts", "same"]]
+                ]
+              },
+              {
+                "label": "Longest gap between frames",
+                "cells": [
+                  ["40 ms", "20 ms", ["−19 ms", "better"]],
+                  ["24 ms", "20 ms", ["−3 ms", "better"]]
+                ]
+              }
+            ]
+          },
+          {
+            "heading": "After the engine crashes",
+            "rows": [
+              {
+                "label": "To its first progress",
+                "cells": [
+                  ["not back", "442 ms"],
+                  ["379 ms", "442 ms", ["+64 ms", "worse"]]
+                ]
+              }
+            ]
+          },
+          {
+            "heading": "Cost",
+            "rows": [
+              {
+                "label": "CPU, all threads",
+                "cells": [
+                  ["16.10 s", "14.41 s", ["−1.57 s", "better"]],
+                  ["13.40 s", "14.41 s", ["+1.00 s", "worse"]]
+                ]
+              },
+              {
+                "label": "Memory before a file is open (PSS)",
+                "cells": [
+                  ["95 MB", "108 MB", ["+13 MB", "worse"]],
+                  ["92 MB", "108 MB", ["+16 MB", "worse"]]
+                ]
+              },
+              {
+                "label": "Peak memory (RSS)",
+                "cells": [
+                  ["382 MB", "334 MB", ["−44 MB", "better"]],
+                  ["301 MB", "334 MB", ["+32 MB", "worse"]]
+                ]
+              },
+              {
+                "label": "Scripts, gzipped",
+                "cells": [
+                  ["269 KB", "360 KB", ["+91 KB", "worse"]],
+                  ["269 KB", "360 KB", ["+91 KB", "worse"]]
+                ]
+              }
+            ]
+          }
+        ],
+        "firefox": "Firefox 159: the parse takes 35.3 s in Native, 32.5 s in Native + worker and 34.6 s in Isoloop. The editor's answer to a key comes after 3.5, 3.3 and 11.5 ms, a jump takes 43, 46 and 68 ms, and the first output row 122, 136 and 152 ms. CPU and memory were read in Chromium only.",
+        "notes": [
+          "Δ is the median of the gaps measured in each round, so it can differ from the difference of the two medians.",
+          "The error line is the one under the query box, which the editor draws and which repeats the text typed. These times run until the browser is about to paint the change.",
+          "The two memory figures count shared memory differently, so they can't be compared with each other.",
+          "On small files Isoloop uses more CPU than both native builds: 0.26 s at 1 MiB, against 0.22 s in Native and 0.21 s in Native + worker."
+        ],
+        "results": "https://github.com/isoloop/web/tree/main/apps/editor/shell/comparison/results"
+      }
+    ]
+  },
+  "links": {
+    "live": "/examples/editor/",
+    "source": "https://github.com/isoloop/web/tree/main/apps/editor",
+    "results": "https://github.com/isoloop/web/tree/main/apps/editor/shell/comparison",
+    "architecture": "/examples/editor/architecture/"
+  },
+  "screenshot": {
+    "light": "screenshot.webp"
+  }
+}

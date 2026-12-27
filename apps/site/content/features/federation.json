@@ -1,0 +1,78 @@
+{
+  "id": "federation",
+  "order": 72,
+  "part": "host",
+  "tab": "tools",
+  "name": "Works with Module Federation.",
+  "experimental": true,
+  "line": "A remote built on its own, with Vite or Rsbuild, runs as an isolate.",
+  "text": [
+    "`mfSource` from `@isoloop/federation` adds the `mf:` scheme to `KernelConfig.sources`. A manifest whose `src` is `mf:editor/Editor.isolate` then loads what the remote `editor` exposes as `./Editor.isolate`, in the isolate's worker. The kernel supervises it like any other isolate, on its own worker or in a pool.",
+    "What to know before you use it:",
+    [
+      "Remotes load by URL, as they do on a page, and each needs an ES module entry. Any other is refused, with a message that names the remote.",
+      "What a remote exposes is an isolate, written with React, Preact or plain DOM. A React DOM component doesn't run in one as it is.",
+      "The page downloads a shared module such as Preact once, and each worker holds its own copy. Remotes in different workers can't share state through a singleton; they use the bus.",
+      "CSS that a remote's code imports isn't applied. Import it as a string and pass it to `ctx.styles`.",
+      "A Content Security Policy has to list the remotes' origins, and be sent as a header to reach the workers."
+    ],
+    "The large-file editor is built this way. Its page, in React, loads an editor built with Vite and an engine built with Rsbuild, and runs each as an isolate or on the main thread. The same remotes also run with no Isoloop, and the example has the measurements of all three builds.",
+    "`@isoloop/federation` and `KernelConfig.sources` are experimental, so both may still change."
+  ],
+  "demo": "federation-links",
+  "since": "0.3.0-next.2",
+  "proof": [
+    {
+      "repo": "isoloop",
+      "path": "packages/federation/src/index.ts",
+      "symbol": "mfSource"
+    },
+    {
+      "repo": "isoloop",
+      "path": "packages/federation/src/loader.ts",
+      "symbol": "defineMfLoader"
+    },
+    {
+      "repo": "isoloop",
+      "path": "packages/federation/src/remote/remote-loader.test.ts",
+      "test": "loads an exposed module, whose default export is the isolate"
+    },
+    {
+      "repo": "isoloop",
+      "path": "packages/federation/src/remote/mf-loader.test.ts",
+      "test": "gives a pool's members one federation instance, and an own worker its own"
+    },
+    {
+      "repo": "isoloop",
+      "path": "packages/federation/src/remote/remote-loader.test.ts",
+      "test": "gives the remote the loader's shared module, not its own copy"
+    },
+    {
+      "repo": "isoloop",
+      "path": "packages/federation/src/remote/mf-loader.test.ts",
+      "test": "refuses a var entry, naming the remote and saying how to build it"
+    },
+    {
+      "repo": "isoloop",
+      "path": "packages/federation/src/remote/mf-loader.test.ts",
+      "test": "applies CSS the Rsbuild remote imports as a string and passes to ctx.styles"
+    },
+    {
+      "repo": "isoloop",
+      "path": "packages/host/src/kernel/sources.test.ts",
+      "test": "starts an isolate from what the loader returns"
+    },
+    {
+      "repo": "isoloop",
+      "path": "docs/guide/module-federation.md"
+    },
+    {
+      "repo": "web",
+      "path": "apps/editor/shell/e2e/smoke.spec.ts"
+    },
+    {
+      "repo": "web",
+      "path": "apps/editor/shell/comparison/results/README.md"
+    }
+  ]
+}

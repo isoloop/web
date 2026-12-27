@@ -3,7 +3,7 @@ import { ui } from 'ui/vite';
 import { defineConfig, type Plugin } from 'vite';
 import { browserCheck } from '../../../shared/browser-check.ts';
 import { optInOutput } from '../../../shared/opt-in.ts';
-import { unindexed } from '../../../shared/search.ts';
+import { indexed, unindexed } from '../../../shared/search.ts';
 import { editorCsp } from './csp.ts';
 import { COMPARE_DIST, COMPARE_MODE } from './scripts/builds.ts';
 import { noIsoloop } from './scripts/no-isoloop.ts';
@@ -48,6 +48,16 @@ const TITLE = {
   'native-workers': 'Large-file editor (Native + worker)',
 } as const;
 
+/** The Isoloop build is the page in search; the native ones, which it's compared with, say noindex. */
+const meta = (build: Build) =>
+  build === 'isoloop'
+    ? indexed(
+        TITLE.isoloop,
+        'Open or generate a large NDJSON log, then query and scroll it while it parses. Block or crash the editor or the engine, and compare three builds.',
+        '/examples/editor/',
+      )
+    : unindexed(TITLE[build]);
+
 /** Points index.html at a native build's entry. */
 const nativeEntry = (build: Exclude<Build, 'isoloop'>): Plugin => ({
   name: 'editor-native-entry',
@@ -68,7 +78,7 @@ export default defineConfig(({ mode }) => {
         ? [isoloop({ csp: editorCsp(originsOf(bases)) })]
         : [nativeEntry(build), noIsoloop()]),
       // The thin bar back to the site, fixed dark, as on the dashboards (ADR 0003, decision 7).
-      ui({ bar: true, meta: () => unindexed(TITLE[build]) }),
+      ui({ bar: true, meta: () => meta(build) }),
     ],
     base: './',
     worker: { format: 'es', plugins: () => (build === 'isoloop' ? [] : [noIsoloop()]) },

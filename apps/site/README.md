@@ -79,9 +79,10 @@ Anything else inline fails the build, so a re-render that brings something new i
 
 ## The hub
 
-`/examples/` shows one example per panel, beside the rail that `/how-it-works/` and `/features/` also use (`src/pages/steps.tsx`, `src/demos/steps.ts`). Basic's and the Processor's pages run in the panel itself: each is a frame of the app with `?embed=1&start=manual`, which draws its idle view and starts no kernel and no worker until the hub's Start (`src/demos/examples.ts`, `shared/manual-start.ts`); leaving the panel reloads the frame idle. The page's intro is `example.json`'s `embeds[].intro`, drawn by the app and by the hub (`shared/intro.ts`). Each app has an `example.json` next to its `package.json`; the schema is in `build/examples.ts`, and unknown fields fail, so a typo can't slip through:
+`/examples/` shows one example per panel, beside the rail that `/how-it-works/` and `/features/` also use (`src/pages/steps.tsx`, `src/demos/steps.ts`). Basic's and the Processor's pages run in the panel itself: each is a frame of the app with `?embed=1&start=manual`, which draws its idle view and starts no kernel and no worker until the hub's Start (`src/demos/examples.ts`, `shared/manual-start.ts`); leaving the panel reloads the frame idle. The page's intro is `example.json`'s `embeds[].intro`, drawn by the app and by the hub (`shared/intro.ts`). Each app has an `example.json` next to its `package.json`, or, for the editor's several packages, in the folder above them; the schema is in `build/examples.ts`, and unknown fields fail, so a typo can't slip through:
 
 - `title`, `tab` (its short name in the rail), `summary` (what it is), `order`.
+- `hosting` (optional): a `text` on how this host serves the example, when that differs from a real deployment, and `see`, a link to a page of the site.
 - `group` (optional): its heading in the hub's rail, e.g. Dashboards.
 - `embeds` (optional): the pages that run live in the hub, each with an `id` (its panel), `title`, `src`, frame `height` and an optional `intro` (paragraphs, or `{ list }`; `code` and **bold** marked).
 - `shows`: feature ids from `content/features/`, shown as the landing page's features strip. An id that isn't a feature fails the build.
@@ -91,9 +92,9 @@ Anything else inline fails the build, so a re-render that brings something new i
   - `in-progress`: a `note` and the `previous` run's link, while a new run is underway.
   - `none`: a `note`, and optionally `see`, a link to where the figures are.
 - `links`: `live` (the indexable build's own URL, which is its canonical and the sitemap's, never a redirect), `source`, and optionally `results` and `architecture`.
-- `screenshot`: `{ light, dark? }`, WebPs next to `example.json`. With both, the page shows the one for its theme (`data-theme`), switching live; an app that looks the same in both themes (the dashboards) has only `light`.
+- `screenshot`: `{ light, dark? }`, WebPs next to `example.json`. With both, the page shows the one for its theme (`data-theme`), switching live; an app that looks the same in both themes (the dashboards, the editor) has only `light`.
 
-Screenshots: after building and assembling the site (above), `pnpm --filter site screenshots` writes each app's screenshots at 1280×800 and 2× density, at a fixed state: `screenshot-light.webp` and `screenshot-dark.webp` for apps that follow the theme (Basic, Processor; without the site header, and the processor after adding tasks), and one `screenshot.webp` for the dashboards. It serves the site on port 4798, or `SCREENSHOTS_PORT`, and stops if that port is taken. Run it when an app's look changes, check the images, and commit them. It isn't in CI: the dashboards' live data makes every run's images differ.
+Screenshots: after building and assembling the site (above), `pnpm --filter site screenshots` writes each app's screenshots at 1280×800 and 2× density, at a fixed state: `screenshot-light.webp` and `screenshot-dark.webp` for apps that follow the theme (Basic, Processor; without the site header, and the processor after adding tasks), and one `screenshot.webp` for the dashboards and for the editor, which is shown on a file it generated, with a query. It serves the site on port 4798, or `SCREENSHOTS_PORT`, and stops if that port is taken. Ids after the command take only those apps. The editor's remotes load from the port they were built for, so its shot is `SCREENSHOTS_PORT=4799 pnpm --filter site screenshots editor`. Run it when an app's look changes, check the images, and commit them. It isn't in CI: the dashboards' live data makes every run's images differ.
 
 ## Accessibility
 
