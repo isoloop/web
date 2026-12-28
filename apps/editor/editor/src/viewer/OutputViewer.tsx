@@ -19,7 +19,7 @@ import {
   pagesAfter,
   type OutputLines,
 } from './output-lines.ts';
-import { createPages, type RequestPage } from './pages.ts';
+import { createPages, hearDown, type RequestPage } from './pages.ts';
 import { ViewerList } from './ViewerList.tsx';
 
 /** What the viewer says when the output is over the memory cap (decision 79). */
@@ -48,18 +48,21 @@ export function OutputViewer({ progress, request }: OutputViewerProps) {
   const [output, setOutput] = useState<OutputLines>(NO_OUTPUT);
   const seen = useRef<OutputLines>(NO_OUTPUT);
   useEffect(() => {
-    // No record, as for a moment after a bus crash, says nothing of the engine.
-    if (progress) pages.setDown(progress.blocked === 'engine_down');
+    hearDown(pages, progress);
     const next = followOutput(seen.current, progress);
     // An aggregate's lines change in place while its output is made, and
     // output over the memory cap is dropped: the lines in view are asked
     // again then, so the counts are the final ones, or the page says why
-    // there are none (pagesAfter). A stop asks one page for the same reason.
+    // there are none (pagesAfter). A plain query's are asked again once it's
+    // whole, and stay until they come: a stop ends that asking, since they
+    // may never come. A stop asks one page to learn why there are no lines.
     // A record of a running parse also ends an aggregate's code when the stop
     // itself wasn't seen: only the newest record comes.
     const after = pagesAfter(next);
     if (after.pages === 'reset') pages.reset();
     if (after.pages === 'refresh') pages.refresh();
+    if (after.pages === 'renew') pages.renew();
+    if (next.turned === 'stopped') pages.hold();
     if (
       next.turned === 'resumed' ||
       (!next.output.stopped && pages.unavailable === 'incomplete_aggregate')
@@ -95,6 +98,7 @@ export function OutputViewer({ progress, request }: OutputViewerProps) {
       heightPx={unavailable ? 0 : outputHeight(output)}
       done={output.done || unavailable !== undefined}
       hidden={unavailable !== undefined}
+      down={progress?.blocked === 'engine_down'}
       topLine={(scrollTop) => outputTopLine(output, scrollTop)}
       pages={pages}
       ready={listKey === keyOf(seen.current)}
