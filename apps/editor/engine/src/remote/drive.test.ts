@@ -16,7 +16,7 @@ import { FIXTURES, generate } from '../contract/fixtures/generate.ts';
 import { PLANS } from '../contract/fixtures/plans.ts';
 import type { Engine, Page, ParseStep } from '../contract/engine.ts';
 import type { QueryPlan } from '../contract/plan.ts';
-import { createMemoryOutput } from '../ts/output.ts';
+import { createMemoryOutput, OutputLostError } from '../ts/output.ts';
 import { createTsEngine } from '../ts/ts-engine.ts';
 import { driveEngine, EMPTY_PROGRESS, type DriverState } from './drive.ts';
 import { serveEngine } from './serve.ts';
@@ -48,6 +48,9 @@ function drive(engine: Engine = createTsEngine()) {
   const done = () => vi.waitFor(() => expect(states.at(-1)?.done).toBe(true), { timeout: 20_000 });
   return { driver, states, blocked, done };
 }
+
+/** What a store's calls fail with once its writer worker is gone. */
+const gone = (): Error => new OutputLostError('the output writer ended');
 
 /** The slice made output of some of the file's lines. */
 const someLines = (step: ParseStep): boolean => step.progress.outputBytes > 0;
@@ -144,6 +147,49 @@ describe('the parse loop with no bus', () => {
     vi.spyOn(engine, 'parse').mockRejectedValueOnce(new Error('the file changed'));
     driver.open({ ...opened, id: 'f2' });
     await vi.waitFor(() => expect(blocked).toHaveLength(2));
+    expect(await output()).toEqual({ of: 'output', from: 0, lines: [], cut: [], total: 0 });
+    await driver.stop();
+    error.mockRestore();
+  });
+
+  it('still has a whole count once its output is lost, until the next plan meets the loss (isoloop/web#520)', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // As a writer worker that is gone: every call to its store fails.
+    let lost = false;
+    const { driver, states, blocked, done } = drive(
+      createTsEngine({
+        openOutput: async () => {
+          const store = createMemoryOutput();
+          return {
+            get total() {
+              return store.total;
+            },
+            get full() {
+              return store.full;
+            },
+            append: (lines) => (lost ? Promise.reject(gone()) : store.append(lines)),
+            page: (from, n) => (lost ? Promise.reject(gone()) : store.page(from, n)),
+            clear: () => (lost ? Promise.reject(gone()) : store.clear()),
+            close: () => store.close(),
+          };
+        },
+      }),
+    );
+    const output = () => driver.page({ of: 'output', from: 0, count: 2 });
+    driver.query(PLANS['count'] ?? expect.fail('no plan'), 'p1');
+    driver.open(opened);
+    await done();
+    const last = states.at(-1)?.progress;
+    // An aggregate's lines aren't in the store, so they outlive it.
+    lost = true;
+    expect(await output()).toMatchObject({ lines: want.outputs['count']?.head, total: 1 });
+    expect(blocked).toEqual([]);
+
+    // The next plan's first slice stops on the loss: the record still names the
+    // whole count, and the engine has no output to give, with no code.
+    driver.query(PLANS['count-by-service'] ?? expect.fail('no plan'), 'p2');
+    await vi.waitFor(() => expect(blocked).toHaveLength(1));
+    expect(blocked[0]).toEqual({ ...last, blocked: 'failed' });
     expect(await output()).toEqual({ of: 'output', from: 0, lines: [], cut: [], total: 0 });
     await driver.stop();
     error.mockRestore();

@@ -84,8 +84,9 @@ export interface Pages {
    * Asks for the first line, whatever the view, so a reply's `unavailable`
    * comes: for an output whose records say it has no lines, which may be
    * because the engine dropped it over the memory cap, and for one whose
-   * parse stopped. It waits for a free slot, and asks again after a failure;
-   * the pages that have come stay.
+   * parse stopped. A reply with no lines and no code sets {@link empty}. It
+   * waits for a free slot, and asks again after a failure; the pages that
+   * have come stay.
    */
   probe(): void;
   /**
@@ -103,6 +104,14 @@ export interface Pages {
   readonly unanswered: boolean;
   /** Why the lines can't be paged, from a reply, until the next `reset` or `resume`. */
   readonly unavailable: PageReply['unavailable'];
+  /** A line has come since the last `reset` or `refresh`. */
+  readonly loaded: boolean;
+  /**
+   * The last `probe`'s reply had no lines and no `unavailable`: the engine has
+   * no output, as one that restarted and stopped before its first slice.
+   * Until the next `probe`, `reset`, `refresh` or `resume`.
+   */
+  readonly empty: boolean;
 }
 
 export interface PagesOptions {
@@ -140,6 +149,8 @@ export function createPages(options: PagesOptions): Pages {
   let unavailable: PageReply['unavailable'];
   /** The probe wanted now, waiting for a slot, its reply or a retry; a new object for each. */
   let probing: { waiting: boolean; failures: number } | undefined;
+  /** The last probe's reply had no lines and no code. */
+  let empty = false;
 
   /** The next request the view needs, nearest its top first, or none. */
   const nextAsk = (): { block: number; ask: PageAsk } | { wait: number } | undefined => {
@@ -212,6 +223,9 @@ export function createPages(options: PagesOptions): Pages {
           if (reply.unavailable !== undefined) {
             unavailable = reply.unavailable;
             onChange();
+          } else if (reply.lines.length === 0) {
+            empty = true;
+            onChange();
           }
         }
         pump();
@@ -237,6 +251,7 @@ export function createPages(options: PagesOptions): Pages {
   const refresh = (): void => {
     generation += 1;
     failures = 0;
+    empty = false;
     blocks.clear();
     asking.clear();
     pump();
@@ -313,17 +328,20 @@ export function createPages(options: PagesOptions): Pages {
       blocks.clear();
       asking.clear();
       unavailable = undefined;
+      empty = false;
       probing = undefined;
       // The old view is another file's: nothing is asked until `show` gives the new one.
       view = { first: 0, end: 0, total: 0 };
     },
     probe() {
       if (stopped || unavailable !== undefined) return;
+      empty = false;
       probing = { waiting: true, failures: 0 };
       pump();
     },
     resume() {
       probing = undefined;
+      empty = false;
       if (unavailable === 'incomplete_aggregate') {
         unavailable = undefined;
         refresh();
@@ -344,6 +362,13 @@ export function createPages(options: PagesOptions): Pages {
     },
     get unavailable() {
       return unavailable;
+    },
+    get loaded() {
+      for (const block of blocks.values()) if (block.lines.length > 0) return true;
+      return false;
+    },
+    get empty() {
+      return empty;
     },
   };
 }

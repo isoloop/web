@@ -5,11 +5,13 @@
 // the output again, in a new viewport at its top (decisions 87 and 88).
 // Above the memory cap the engine says its output can't be paged, and the
 // viewer says so in place of the lines (decision 79). A parse that stops
-// before an aggregate has read the whole file leaves no lines to show either.
+// before an aggregate has read the whole file leaves no lines to show either,
+// nor does an engine that crashes before it sends a whole one's final lines.
 import type { Progress } from 'editor-contracts';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   followOutput,
+  isLost,
   isPartial,
   NO_OUTPUT,
   outputHeight,
@@ -69,8 +71,12 @@ export function OutputViewer({ progress, request }: OutputViewerProps) {
   }, [progress, pages]);
   const listKey = keyOf(output);
   // A reply's code, or what the records say by themselves: a partial count
-  // goes even when the engine has no code for it.
-  const unavailable = pages.unavailable ?? (isPartial(output) ? 'incomplete_aggregate' : undefined);
+  // goes even when the engine has no code for it, and so does a whole count
+  // whose final lines never came.
+  const down = progress?.blocked === 'engine_down';
+  const unavailable =
+    pages.unavailable ??
+    (isPartial(output) || isLost(output, pages, down) ? 'incomplete_aggregate' : undefined);
   return (
     <ViewerList
       of="output"
@@ -87,6 +93,7 @@ export function OutputViewer({ progress, request }: OutputViewerProps) {
       total={unavailable ? 0 : output.count}
       heightPx={unavailable ? 0 : outputHeight(output)}
       done={output.done || unavailable !== undefined}
+      hidden={unavailable !== undefined}
       topLine={(scrollTop) => outputTopLine(output, scrollTop)}
       pages={pages}
       ready={listKey === keyOf(seen.current)}

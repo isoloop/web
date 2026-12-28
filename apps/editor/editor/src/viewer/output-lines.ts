@@ -84,6 +84,27 @@ export const NO_OUTPUT: OutputLines = {
 export const isPartial = (output: OutputLines): boolean =>
   output.stopped && output.aggregate && !output.done && output.count > 0;
 
+/**
+ * A whole aggregate whose final lines never came, and won't: the viewer drops
+ * the lines it has when the output is whole and asks for the final ones, and
+ * the engine crashed before it sent them (isoloop/web#520). None are shown
+ * then, as for a partial count ({@link isPartial}). After an ordinary stop
+ * only an engine with no output says so (`empty`), since the lines may still
+ * be on their way; one that is down for good sends nothing more. An output
+ * with no lines has none to miss. Once any final line has come, the count
+ * stays.
+ */
+export const isLost = (
+  output: OutputLines,
+  pages: { readonly loaded: boolean; readonly empty: boolean },
+  down: boolean,
+): boolean =>
+  output.aggregate &&
+  output.done &&
+  output.count > 0 &&
+  !pages.loaded &&
+  (down || (output.stopped && pages.empty));
+
 /** The anchor's byte and the span of input bytes the second half covers. */
 function span(output: OutputLines): { from: number; bytes: number } {
   const from = output.marks?.[0]?.bytes ?? 0;
