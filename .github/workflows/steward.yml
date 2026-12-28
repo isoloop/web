@@ -120,7 +120,10 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
           prompt: ${{ steps.prompt.outputs.text }}
+          # `default` denies every tool call that --allowedTools doesn't list. Since
+          # v1.0.273 the action's own default lets other calls run after a check.
           claude_args: >-
+            --permission-mode default
             --max-turns 60
             --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(gh pr view:*),Bash(gh pr diff:*)"
             --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["pass","must-fix"]},"must_fix":{"type":"integer","minimum":0},"review":{"type":"string"}},"required":["verdict","must_fix","review"]}'
