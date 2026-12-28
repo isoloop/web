@@ -13,7 +13,7 @@ import {
   pagesAfter,
   type OutputLines,
 } from './output-lines.ts';
-import { createPages, RETRY_MS, type PageAsk, type PageReply } from './pages.ts';
+import { createPages, hearDown, RETRY_MS, type PageAsk, type PageReply } from './pages.ts';
 
 const SIZE = 200_000_000;
 const ROOM = MAX_SCROLL_PX - VIEW_PX;
@@ -473,9 +473,30 @@ describe('followOutput', () => {
     const had = feed([[100_000_000, 1_000]]);
     expect(followOutput(had, record(150_000_000, 1_500)).refresh).toBe(false);
     // Whole: an aggregate's counts are final now.
+    const count = { aggregate: true as const };
+    const counted = followOutput(
+      feed([[100_000_000, 1_000]], NO_OUTPUT, count),
+      record(SIZE, 2_000, count),
+    );
+    expect(counted).toMatchObject({ refresh: true, output: { done: true } });
+    expect(counted.renew).toBeUndefined();
+    expect(pagesAfter(counted).pages).toBe('refresh');
+    // A plain query's lines stay until they have come again.
     const whole = followOutput(had, record(SIZE, 2_000));
-    expect(whole).toMatchObject({ refresh: true, output: { done: true } });
-    expect(followOutput(whole.output, record(SIZE, 2_000)).refresh).toBe(false);
+    expect(whole).toMatchObject({ refresh: false, renew: true, output: { done: true } });
+    expect(pagesAfter(whole)).toEqual({ pages: 'renew', probe: false });
+    const after = followOutput(whole.output, record(SIZE, 2_000));
+    expect(after.refresh).toBe(false);
+    expect(after.renew).toBeUndefined();
+    // Whole with fewer lines than before, or none, or only heard from an engine that's down.
+    expect(pagesAfter(followOutput(had, record(SIZE, 900))).pages).toBe('refresh');
+    expect(pagesAfter(followOutput(feed([[1_000, 0]]), record(SIZE, 0)))).toEqual({
+      pages: 'refresh',
+      probe: true,
+    });
+    expect(
+      pagesAfter(followOutput(had, record(SIZE, 2_000, { blocked: 'engine_down' }))).pages,
+    ).toBe('keep');
     // Over the cap the engine has no output lines, at a later byte: done all the same.
     const over = followOutput(had, record(120_000_000, 0));
     expect(over.refresh).toBe(true);
@@ -515,13 +536,16 @@ const reply = (lines: string[]): PageReply => ({
 /** Output pages over a hand-run engine and clock. */
 const harness = () => {
   const pending: Pending[] = [];
+  let changes = 0;
   let clock = 0;
   const timers: { at: number; fn: () => void }[] = [];
   const pages = createPages({
     of: 'output',
     request: (ask) =>
       new Promise<PageReply>((resolve, reject) => pending.push({ ask, resolve, reject })),
-    onChange: () => {},
+    onChange: () => {
+      changes += 1;
+    },
     now: () => clock,
     later: (fn, ms) => timers.push({ at: clock + ms, fn }),
   });
@@ -532,7 +556,7 @@ const harness = () => {
       else timers.push(t);
     }
   };
-  return { pages, pending, tick };
+  return { pages, pending, tick, changes: () => changes };
 };
 
 describe('output pages', () => {
@@ -742,6 +766,227 @@ describe('output pages', () => {
     pending.splice(0)[0]?.resolve({ ...reply(['{"count":2}']), from: 1, total: 2 });
     await settle();
     expect(pages.line(1)?.text).toBe('{"count":2}');
+  });
+});
+
+/** `count` lines of the output from `from`, each naming the engine run that made it. */
+const runPage = (run: string, from: number, count: number, total: number): PageReply => ({
+  of: 'output',
+  from,
+  lines: Array.from(
+    { length: Math.max(0, Math.min(count, total - from)) },
+    (_, i) => `${run}${from + i}`,
+  ),
+  cut: [],
+  total,
+});
+
+describe('a plain query’s lines once its output is whole (`renew`)', () => {
+  const TOTAL = 1_000;
+
+  /** Pages with the lines `[first, end)` in view and loaded, made by run `a`. */
+  const loaded = async (first: number, end: number) => {
+    const all = harness();
+    /** Answers what was asked, from run `run`, with `have` lines made. */
+    const answer = async (run: string, have = TOTAL): Promise<void> => {
+      for (const { ask, resolve } of all.pending.splice(0))
+        resolve(runPage(run, ask.from, ask.count, have));
+      await settle();
+    };
+    /** Which runs the lines `[from, to)` come from; `-` for a line that isn't there. */
+    const runs = (from: number, to: number): string => {
+      const seen = new Set<string>();
+      for (let i = from; i < to; i += 1) seen.add(all.pages.line(i)?.text[0] ?? '-');
+      return [...seen].toSorted().join('');
+    };
+    all.pages.show(first, end, TOTAL);
+    await answer('a');
+    expect(runs(first, end)).toBe('a');
+    return { ...all, answer, runs };
+  };
+
+  it('keeps the lines when the engine never answers', async () => {
+    const { pages, pending, runs, tick } = await loaded(0, 50);
+    pages.renew();
+    expect(pending.map((p) => p.ask)).toEqual([{ of: 'output', from: 0, count: 200 }]);
+    expect(runs(0, 50)).toBe('a');
+    for (let i = 0; i < 5; i += 1) {
+      pending.splice(0).forEach((p) => p.reject(new Error('no reply')));
+      // oxlint-disable-next-line no-await-in-loop
+      await settle();
+      tick(RETRY_MS * 100);
+    }
+    expect(runs(0, 200)).toBe('a');
+    // The crash was the fourth: nothing more is asked.
+    pages.setDown(true);
+    pages.hold();
+    pending.splice(0).forEach((p) => p.reject(new Error('no reply')));
+    await settle();
+    tick(RETRY_MS * 100);
+    pages.show(1, 51, TOTAL);
+    expect(pending).toHaveLength(0);
+    expect(runs(0, 200)).toBe('a');
+  });
+
+  it('replaces them in one step, which redraws, and drops the ones out of view too', async () => {
+    const { pages, pending, answer, runs, changes } = await loaded(0, 200);
+    pages.show(300, 350, TOTAL);
+    await answer('a');
+    pages.renew();
+    const before = changes();
+    expect(runs(200, 400)).toBe('a');
+    await answer('b');
+    expect(changes()).toBe(before + 1);
+    expect(runs(200, 400)).toBe('b');
+    expect(runs(0, 200)).toBe('-');
+    expect(pending).toHaveLength(0);
+    // Done: the lines are kept as any others.
+    pages.show(0, 50, TOTAL);
+    await answer('b');
+    pages.show(300, 350, TOTAL);
+    expect(pending).toHaveLength(0);
+  });
+
+  it('asks an engine with no lines at most once per block and RETRY_MS, and not after a stop', async () => {
+    const { pages, pending, answer, runs, tick } = await loaded(150, 250);
+    const asked = async (): Promise<number> => {
+      let asks = 0;
+      for (let i = 0; i < 40; i += 1) {
+        asks += pending.length;
+        // oxlint-disable-next-line no-await-in-loop
+        await answer('b', 0);
+        // Moving the view asks for nothing more either.
+        pages.show(150 + (i % 2), 250, TOTAL);
+        tick(RETRY_MS);
+      }
+      return asks;
+    };
+    pages.renew();
+    expect(await asked()).toBe(2 * 40);
+    pages.hold();
+    await answer('b', 0);
+    expect(await asked()).toBe(0);
+    expect(runs(150, 250)).toBe('a');
+    // The parse goes on.
+    pages.resume();
+    expect(pending.map((p) => p.ask.from)).toEqual([0, 200]);
+    await answer('b');
+    expect(runs(150, 250)).toBe('b');
+    // Once they have come, neither a stop nor a restart asks again.
+    pages.hold();
+    pages.resume();
+    expect(pending).toHaveLength(0);
+  });
+
+  it('says nothing of an answer to come when the lost request fails after a stop', async () => {
+    const { pages, pending, runs, tick } = await loaded(0, 50);
+    pages.renew();
+    const [lost] = pending.splice(0);
+    pages.hold();
+    pages.probe();
+    pending.splice(0)[0]?.resolve(runPage('b', 0, 1, 0));
+    await settle();
+    lost?.reject(new Error('timeout'));
+    await settle();
+    for (let i = 0; i < 40; i += 1) tick(RETRY_MS);
+    expect(pages.reads.failed).toBe(1);
+    expect(pending).toHaveLength(0);
+    expect(pages.unanswered).toBe(false);
+    expect(runs(0, 50)).toBe('a');
+  });
+
+  it('drops nothing for the stop’s one-line reply, or a reply from before', async () => {
+    const { pages, pending, runs } = await loaded(0, 50);
+    pages.show(300, 350, TOTAL);
+    const [late] = pending.splice(0);
+    pages.renew();
+    const [again] = pending.splice(0);
+    pages.hold();
+    pages.probe();
+    late?.resolve(runPage('b', 200, 200, TOTAL));
+    await settle();
+    const probe = pending.find((p) => p.ask.count === 1);
+    probe?.resolve(runPage('b', 0, 1, TOTAL));
+    await settle();
+    expect(late?.ask.from).toBe(200);
+    expect(probe).toBeDefined();
+    expect(runs(0, 200)).toBe('a');
+    expect(runs(200, 400)).toBe('-');
+    // The answer itself still counts after the stop.
+    again?.resolve(runPage('b', 200, 200, TOTAL));
+    await settle();
+    expect(runs(200, 400)).toBe('b');
+    expect(runs(0, 200)).toBe('-');
+  });
+
+  it('shows the lines of a view that jumps to the one block that came', async () => {
+    const { pages, pending, runs, changes } = await loaded(150, 250);
+    pages.renew();
+    const [first, second] = pending.splice(0);
+    const before = changes();
+    second?.resolve(runPage('b', 200, 200, TOTAL));
+    await settle();
+    expect(changes()).toBe(before + 1);
+    expect(runs(150, 200)).toBe('-');
+    first?.reject(new Error('lost'));
+    await settle();
+    pages.show(210, 300, TOTAL);
+    expect(runs(210, 300)).toBe('b');
+  });
+
+  it('never puts new lines beside old ones after a stop, a half-loaded block’s included', async () => {
+    const all = harness();
+    const { pages, pending } = all;
+    // The engine had made 100 lines of the block when they were asked for.
+    pages.show(0, 150, 150);
+    pending.splice(0)[0]?.resolve(runPage('a', 0, 150, 100));
+    await settle();
+    // Asked at once, though the block was waiting for its other lines.
+    pages.renew();
+    const [lost] = pending.splice(0);
+    expect(lost?.ask).toEqual({ of: 'output', from: 0, count: 150 });
+    lost?.reject(new Error('lost'));
+    await settle();
+    pages.hold();
+    all.tick(RETRY_MS);
+    const [again] = pending.splice(0);
+    expect(again?.ask).toEqual({ of: 'output', from: 0, count: 150 });
+    again?.resolve(runPage('b', 0, 150, 150));
+    await settle();
+    expect([pages.line(0)?.text, pages.line(149)?.text]).toEqual(['b0', 'b149']);
+  });
+
+  it('replaces every line from before a crash partway, whatever came during the second read', async () => {
+    const { pages, answer, runs } = await loaded(0, 50);
+    const had = feed([[SIZE / 2, 500]]);
+    // The next engine starts over; the view moves on to lines the first never sent.
+    const restarted = followOutput(had, record(SIZE / 4, 250));
+    expect(pagesAfter(restarted).pages).toBe('keep');
+    pages.show(200, 250, TOTAL);
+    await answer('b');
+    const whole = followOutput(restarted.output, record(SIZE, TOTAL));
+    expect(pagesAfter(whole)).toEqual({ pages: 'renew', probe: false });
+    pages.renew();
+    await answer('b');
+    expect(runs(200, 400)).toBe('b');
+    pages.show(0, 50, TOTAL);
+    await answer('b');
+    expect(runs(0, 400)).toBe('b');
+  });
+});
+
+describe('whether the engine is down for good (`hearDown`)', () => {
+  it('follows the newest record, and leaves it as it was while there is none', () => {
+    const { pages } = harness();
+    hearDown(pages, record(SIZE, 1, { blocked: 'engine_down' }));
+    expect(pages.down).toBe(true);
+    // As for a moment after a bus crash.
+    hearDown(pages, undefined);
+    expect(pages.down).toBe(true);
+    hearDown(pages, record(SIZE, 1, { blocked: 'failed' }));
+    expect(pages.down).toBe(false);
+    hearDown(pages, undefined);
+    expect(pages.down).toBe(false);
   });
 });
 

@@ -9,7 +9,7 @@
 import type { Progress } from 'editor-contracts';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { follow, isDone, NO_LINES, roomOf, topLine, type Lines } from './lines.ts';
-import { createPages, type RequestPage } from './pages.ts';
+import { createPages, hearDown, type RequestPage } from './pages.ts';
 import { ViewerList } from './ViewerList.tsx';
 
 export type InputViewerProps = {
@@ -28,8 +28,7 @@ export function InputViewer({ progress, request }: InputViewerProps) {
   const [lines, setLines] = useState<Lines>(NO_LINES);
   const seen = useRef<Lines>(NO_LINES);
   useEffect(() => {
-    // No record, as for a moment after a bus crash, says nothing of the engine.
-    if (progress) pages.setDown(progress.blocked === 'engine_down');
+    hearDown(pages, progress);
     const next = follow(seen.current, progress);
     if (next.drop) pages.reset();
     if (next.lines !== seen.current) {
@@ -50,6 +49,7 @@ export function InputViewer({ progress, request }: InputViewerProps) {
       total={lines.count}
       heightPx={lines.heightPx ?? 0}
       done={isDone(lines)}
+      down={progress?.blocked === 'engine_down'}
       topLine={(scrollTop) => topLine(lines, scrollTop)}
       pages={pages}
       ready={lines.id === seen.current.id}
