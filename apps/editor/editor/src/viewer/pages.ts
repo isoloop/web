@@ -90,7 +90,9 @@ export interface Pages {
   renew(): void;
   /**
    * The parse stopped, so lines asked for again ({@link renew}) may never
-   * come: only lines that hadn't loaded are asked for, until `resume`.
+   * come. Until `resume`, only the view's blocks with lines missing are asked
+   * for, each from its first line, and a reply with lines still replaces the
+   * earlier ones.
    */
   hold(): void;
   /**
