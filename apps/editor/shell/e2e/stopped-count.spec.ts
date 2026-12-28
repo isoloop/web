@@ -82,6 +82,59 @@ const workerReads = (page: Page, how: 'slow' | 'fail') =>
     ),
   );
 
+/**
+ * Drops the engine's page replies that have `text` in them, as if it crashed
+ * before it sent them: with real timing that moment is too short to hit
+ * (isoloop/web#520). A restarted engine gets a new worker, which sends as
+ * usual.
+ */
+const dropReplies = (page: Page, text: string) =>
+  Promise.all(
+    page.workers().map((w) =>
+      w.evaluate((want) => {
+        Reflect.set(globalThis, 'dropped', 0);
+        // A worker's own postMessage (native + worker), and a port's (the bus).
+        for (const target of [globalThis, MessagePort.prototype]) {
+          const post: unknown = Reflect.get(target, 'postMessage');
+          if (typeof post !== 'function') continue;
+          Reflect.set(target, 'postMessage', function drop(this: unknown, ...args: unknown[]) {
+            let sent = '';
+            try {
+              sent = JSON.stringify(args[0]) ?? '';
+            } catch {
+              // Not a page reply: those are plain data.
+            }
+            if (sent.includes('"lines":[') && sent.includes(want)) {
+              Reflect.set(globalThis, 'dropped', Number(Reflect.get(globalThis, 'dropped')) + 1);
+              return;
+            }
+            Reflect.apply(post, this ?? globalThis, args);
+          });
+        }
+      }, text),
+    ),
+  );
+
+/** How many replies {@link dropReplies} has dropped. */
+const dropped = async (page: Page): Promise<number> => {
+  const each = await Promise.all(
+    page.workers().map((w) => w.evaluate(() => Number(Reflect.get(globalThis, 'dropped') ?? 0))),
+  );
+  return each.reduce((a, b) => a + b, 0);
+};
+
+/** The final count of LINES lines, as a page reply's JSON has it. */
+const FINAL_COUNT = JSON.stringify(`{"count":${LINES}}`);
+
+/** Types `| count` and waits until it's whole, its final line dropped on the way. */
+async function finalCountDropped(page: Page): Promise<void> {
+  await dropReplies(page, FINAL_COUNT);
+  await typeQuery(page, '| count');
+  await outputDone(page, 1);
+  await expect.poll(() => dropped(page)).toBeGreaterThan(0);
+  await expect(lineOne(page)).toHaveText('');
+}
+
 /** Ends the engine's writer worker, as a browser short of memory can. */
 async function loseWriter(page: Page): Promise<void> {
   const writer = page.workers().findLast((w) => /\/writer\.worker-/.test(w.url()));
@@ -338,6 +391,77 @@ for (const [build, path] of [
   ['isoloop', './'],
   ['native + worker', './native-workers/'],
 ] as const) {
+  test(`${build}: a whole count whose final line never came shows no lines when the restarted engine can't read the file`, async ({
+    page,
+    browserName,
+  }, info) => {
+    test.skip(browserName === 'firefox', 'Firefox reads on in a file that changed');
+    test.setTimeout(120_000);
+    const file = info.outputPath('growing.ndjson');
+    await openDisk(page, file, () => page.goto(path));
+    await finalCountDropped(page);
+    await pressCrash(page, 'engine');
+    await appendFile(file, line(LINES + 1));
+    await stopped(page);
+    await showsNoCount(page);
+    // The final line's own request fails 5 s after it was sent: the engine
+    // has answered since, so the page doesn't say that it isn't answering.
+    await page.waitForTimeout(6_000);
+    await showsNoCount(page);
+    await expect(output(page).locator('[data-unanswered]')).toHaveCount(0);
+
+    // Opened again, it's counted again.
+    const input = page.getByRole('region', { name: 'Files' }).locator('input[type=file]');
+    await input.setInputFiles(file);
+    await outputDone(page, 1);
+    await expect(lineOne(page)).toHaveText(`{"count":${LINES + 1}}`);
+    await expect(heading(page)).toHaveText('1 lines');
+  });
+
+  test(`${build}: a plain query whose lines are all loaded keeps them when the engine crashes at its end`, async ({
+    page,
+    browserName,
+  }, info) => {
+    test.skip(browserName === 'firefox', 'Firefox reads on in a file that changed');
+    test.setTimeout(120_000);
+    const file = info.outputPath('growing.ndjson');
+    await openDisk(page, file, () => page.goto(path));
+    await workerReads(page, 'slow');
+    await typeQuery(page, '| fields n');
+    await expect(lineOne(page)).toHaveText('{"n":1}');
+    await expect(output(page)).not.toHaveAttribute('data-done');
+    // Nothing the engine sends of the first page comes from here on.
+    await dropReplies(page, JSON.stringify('{"n":1}'));
+    await outputDone(page, LINES);
+    await pressCrash(page, 'engine');
+    await appendFile(file, line(LINES + 1));
+    await stopped(page);
+    await afterStopPage(page);
+    await expect(lineOne(page)).toHaveText('{"n":1}');
+    await expect(heading(page)).toHaveText(`${LINES.toLocaleString('en')} lines`);
+    await expect(output(page)).not.toHaveAttribute('data-unavailable');
+  });
+
+  test(`${build}: a whole count whose final line never came shows no lines after the engine's fourth crash`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto(path);
+    await openMade(page, 'long', LINES);
+    await outputDone(page, LINES);
+    await crashThrice(page);
+    await finalCountDropped(page);
+    await pressCrash(page, 'engine');
+    await engineDown(page);
+    await showsNoCount(page);
+    await expect(editor(page).locator('output')).toHaveAttribute('data-blocked', 'engine_down');
+    if (build === 'isoloop') {
+      // An editor that restarts has no line of it either.
+      await killEditor(page);
+      await showsNoCount(page);
+    }
+  });
+
   test(`${build}: a count the engine's fourth crash stops partway shows no lines, whatever comes after`, async ({
     page,
   }) => {

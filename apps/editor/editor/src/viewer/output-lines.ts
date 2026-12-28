@@ -84,6 +84,27 @@ export const NO_OUTPUT: OutputLines = {
 export const isPartial = (output: OutputLines): boolean =>
   output.stopped && output.aggregate && !output.done && output.count > 0;
 
+/**
+ * A whole aggregate whose final lines never came, and won't: the viewer drops
+ * the lines it has when the output is whole and asks for the final ones, and
+ * the engine crashed before it sent them (isoloop/web#520). None are shown
+ * then, as for a partial count ({@link isPartial}). After an ordinary stop
+ * only an engine with no output says so (`empty`), since the lines may still
+ * be on their way; one that is down for good sends nothing more. An output
+ * with no lines has none to miss. Once any final line has come, the count
+ * stays.
+ */
+export const isLost = (
+  output: OutputLines,
+  pages: { readonly loaded: boolean; readonly empty: boolean },
+  down: boolean,
+): boolean =>
+  output.aggregate &&
+  output.done &&
+  output.count > 0 &&
+  !pages.loaded &&
+  (down || (output.stopped && pages.empty));
+
 /** The anchor's byte and the span of input bytes the second half covers. */
 function span(output: OutputLines): { from: number; bytes: number } {
   const from = output.marks?.[0]?.bytes ?? 0;
@@ -108,11 +129,13 @@ export interface Followed {
   /** The pages are another output's: drop them. */
   drop: boolean;
   /**
-   * Lines may have changed in place: the output was just made from the whole
-   * file (an aggregate's counts change until then), it has fewer lines than
-   * before at a later byte (the engine dropped it over the memory cap,
+   * Lines may have changed in place: an aggregate was just made from the
+   * whole file (its counts change until then), the output has fewer lines
+   * than before at a later byte (the engine dropped it over the memory cap,
    * decision 79), or its partial counts were hidden ({@link isPartial}) and
-   * are being counted again.
+   * are being counted again. A plain query's lines don't change, so they stay
+   * when its output becomes whole; with no lines there are none to keep, and
+   * the cap may be why ({@link pagesAfter}).
    */
   refresh: boolean;
   /**
@@ -172,8 +195,8 @@ export function followOutput(output: OutputLines, progress: Progress | undefined
   // lines it has are from before, so they're partial, and stay so.
   const done = whole && !(down && aggregate && !fresh && !had.done);
   const shrank = pair.bytes > had.last.bytes && pair.lines < had.last.lines;
-  const refresh =
-    !down && !fresh && ((done && !had.done) || shrank || (isPartial(had) && !stopped));
+  const settled = done && !had.done && (aggregate || count === 0);
+  const refresh = !down && !fresh && (settled || shrank || (isPartial(had) && !stopped));
   if (
     !fresh &&
     last === had.last &&

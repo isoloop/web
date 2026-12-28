@@ -5,6 +5,7 @@ import {
   followOutput,
   HALF_LINES,
   HALF_PX,
+  isLost,
   isPartial,
   NO_OUTPUT,
   outputHeight,
@@ -468,13 +469,22 @@ describe('followOutput', () => {
     expect(next.output).toMatchObject({ id: 'g', planId: 'p', count: 1, size: 1_000 });
   });
 
-  it('asks for the lines again once the output is whole, and when it drops at the memory cap', () => {
-    const had = feed([[100_000_000, 1_000]]);
-    expect(followOutput(had, record(150_000_000, 1_500)).refresh).toBe(false);
-    // Whole: an aggregate's counts are final now.
-    const whole = followOutput(had, record(SIZE, 2_000));
+  it('asks for an aggregate’s lines again once it is whole, and never for a plain query’s', () => {
+    const count = { aggregate: true as const };
+    const had = feed([[100_000_000, 1_000]], NO_OUTPUT, count);
+    expect(followOutput(had, record(150_000_000, 1_500, count)).refresh).toBe(false);
+    // Whole: its counts are final now.
+    const whole = followOutput(had, record(SIZE, 2_000, count));
     expect(whole).toMatchObject({ refresh: true, output: { done: true } });
-    expect(followOutput(whole.output, record(SIZE, 2_000)).refresh).toBe(false);
+    expect(followOutput(whole.output, record(SIZE, 2_000, count)).refresh).toBe(false);
+    // A plain query's lines don't change, so the ones loaded stay (isoloop/web#520).
+    const plain = followOutput(feed([[100_000_000, 1_000]]), record(SIZE, 2_000));
+    expect(plain).toMatchObject({ refresh: false, output: { done: true, count: 2_000 } });
+    expect(pagesAfter(plain)).toEqual({ pages: 'keep', probe: false });
+  });
+
+  it('asks for the lines again when the output drops at the memory cap', () => {
+    const had = feed([[100_000_000, 1_000]]);
     // Over the cap the engine has no output lines, at a later byte: done all the same.
     const over = followOutput(had, record(120_000_000, 0));
     expect(over.refresh).toBe(true);
@@ -741,5 +751,141 @@ describe('output pages', () => {
     pending.splice(0)[0]?.resolve({ ...reply(['{"count":2}']), from: 1, total: 2 });
     await settle();
     expect(pages.line(1)?.text).toBe('{"count":2}');
+  });
+});
+
+describe('a whole count whose final lines never came (isoloop/web#520)', () => {
+  const count = { aggregate: true as const };
+  const failed = { ...count, blocked: 'failed' as const };
+  const down = { ...count, blocked: 'engine_down' as const };
+
+  /** A count of `lines` lines that was just made from the whole file: its final lines are asked for. */
+  const finishing = async (lines = 1) => {
+    const all = harness();
+    const had = feed([[1_000, lines]], NO_OUTPUT, count);
+    all.pages.show(0, lines, lines);
+    all.pending.splice(0)[0]?.resolve(reply(Array.from({ length: lines }, () => '{"count":1}')));
+    await settle();
+    const whole = followOutput(had, record(SIZE, lines, count));
+    expect(pagesAfter(whole)).toEqual({ pages: 'refresh', probe: false });
+    all.pages.refresh();
+    expect(all.pages.loaded).toBe(false);
+    const [final] = all.pending.splice(0);
+    if (!final) throw new Error('the final lines were not asked for');
+    return { ...all, whole: whole.output, final };
+  };
+
+  it('hides it once the engine that restarted says it has no output, and not before', async () => {
+    const { pages, pending, whole } = await finishing();
+    // On its way, with no stop.
+    expect(isLost(whole, pages, false)).toBe(false);
+    // The restarted engine stopped before its first slice.
+    const next = followOutput(whole, record(0, 0, failed));
+    expect(pagesAfter(next)).toEqual({ pages: 'keep', probe: true });
+    pages.probe();
+    expect(isLost(next.output, pages, false)).toBe(false);
+    pending.splice(0)[0]?.resolve(reply([]));
+    await settle();
+    expect(pages.unavailable).toBeUndefined();
+    expect(isLost(next.output, pages, false)).toBe(true);
+    // The records alone don't say so.
+    expect(isPartial(next.output)).toBe(false);
+  });
+
+  it('keeps the count when its final line comes, before or after the stop’s reply', async () => {
+    for (const lineFirst of [true, false]) {
+      // oxlint-disable eslint/no-await-in-loop -- one order after the other
+      const { pages, pending, whole, final } = await finishing();
+      const { output } = followOutput(whole, record(SIZE, 1, failed));
+      pages.probe();
+      const [probe] = pending.splice(0);
+      if (lineFirst) final.resolve(reply(['{"count":60000}']));
+      else probe?.resolve(reply([]));
+      await settle();
+      expect(isLost(output, pages, false)).toBe(!lineFirst);
+      if (lineFirst) probe?.resolve(reply([]));
+      else final.resolve(reply(['{"count":60000}']));
+      await settle();
+      expect(isLost(output, pages, false)).toBe(false);
+      expect(isLost(output, pages, true)).toBe(false);
+      expect(pages.line(0)?.text).toBe('{"count":60000}');
+      // oxlint-enable eslint/no-await-in-loop
+    }
+  });
+
+  it('keeps waiting while the engine still has the count, or gives no answer', async () => {
+    const { pages, pending, whole } = await finishing();
+    const { output } = followOutput(whole, record(SIZE, 1, failed));
+    pages.probe();
+    pending.splice(0)[0]?.reject(new Error('no reply'));
+    await settle();
+    expect(isLost(output, pages, false)).toBe(false);
+    pages.probe();
+    pending.splice(0)[0]?.resolve(reply(['{"count":60000}']));
+    await settle();
+    expect(isLost(output, pages, false)).toBe(false);
+  });
+
+  it('hides it at once when the engine is down for good, also in an editor that starts after', async () => {
+    const { pages, whole } = await finishing();
+    const next = followOutput(whole, record(SIZE, 1, down));
+    expect(pagesAfter(next)).toEqual({ pages: 'keep', probe: false });
+    expect(isPartial(next.output)).toBe(false);
+    expect(isLost(next.output, pages, true)).toBe(true);
+    const fresh = followOutput(NO_OUTPUT, record(SIZE, 1, down)).output;
+    expect(isLost(fresh, harness().pages, true)).toBe(true);
+  });
+
+  it('leaves "0 lines" for a count by with no groups, and a plain query’s lines', () => {
+    const none = { loaded: false, empty: true };
+    for (const opts of [failed, down]) {
+      const groups = followOutput(feed([[SIZE, 0]], NO_OUTPUT, count), record(SIZE, 0, opts));
+      expect(groups.output).toMatchObject({ done: true, count: 0 });
+      expect(isLost(groups.output, none, opts === down)).toBe(false);
+      const { aggregate: _aggregate, ...stop } = opts;
+      const plain = followOutput(feed([[SIZE, 10]]), record(SIZE, 10, stop));
+      expect(isLost(plain.output, none, opts === down)).toBe(false);
+    }
+  });
+
+  it('brings the count back when an engine counts again', async () => {
+    const { pages, pending, whole } = await finishing();
+    const lost = followOutput(whole, record(0, 0, failed)).output;
+    pages.probe();
+    pending.splice(0)[0]?.resolve(reply([]));
+    await settle();
+    expect(isLost(lost, pages, false)).toBe(true);
+    // The viewer shows no lines, so it asks for none.
+    pages.show(0, 0, 0);
+    const again = followOutput(lost, record(1_000, 1, count));
+    expect(again.turned).toBe('resumed');
+    pages.resume();
+    expect(pages.empty).toBe(false);
+    expect(isLost(again.output, pages, false)).toBe(false);
+    pages.show(0, 1, 1);
+    pending.splice(0)[0]?.resolve(reply(['{"count":9344}']));
+    await settle();
+    const end = followOutput(again.output, record(SIZE, 1, count));
+    expect(end).toMatchObject({ refresh: true, output: { done: true } });
+    pages.refresh();
+    pending.splice(0)[0]?.resolve(reply(['{"count":60000}']));
+    await settle();
+    expect(pages.line(0)?.text).toBe('{"count":60000}');
+  });
+
+  it('forgets the empty reply with the pages it was about', async () => {
+    const { pages, pending } = harness();
+    for (const act of ['probe', 'reset', 'refresh', 'resume'] as const) {
+      pages.probe();
+      pending.splice(0)[0]?.resolve(reply([]));
+      // oxlint-disable-next-line no-await-in-loop
+      await settle();
+      expect(pages.empty).toBe(true);
+      pages[act]();
+      expect(pages.empty).toBe(false);
+      pending.splice(0)[0]?.resolve(reply(['{"n":1}']));
+      // oxlint-disable-next-line no-await-in-loop
+      await settle();
+    }
   });
 });
