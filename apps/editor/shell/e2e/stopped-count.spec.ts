@@ -377,6 +377,40 @@ const engineDown = (page: Page) =>
     'The engine stopped: the crash control ended its worker',
   );
 
+/** The editor's one message for an engine that is down, and none from its viewers (isoloop/web#533). */
+async function saysReload(page: Page): Promise<void> {
+  await expect(editor(page).getByRole('alert')).toHaveText(
+    'The engine stopped. Reload the page to start it again.',
+  );
+  await expect(page.locator('[data-unanswered]')).toHaveCount(0);
+}
+
+/** Longer than a page request waits for its reply: one left waiting has failed since. */
+const afterTimeout = (page: Page) => page.waitForTimeout(6_000);
+
+const VIEWERS = ['input', 'output'] as const;
+const viewer = (page: Page, of: (typeof VIEWERS)[number]) => page.locator(`[data-viewer="${of}"]`);
+
+/** Scrolls both viewers to their ends. */
+const toEnds = (page: Page) =>
+  Promise.all(
+    VIEWERS.map((of) =>
+      viewer(page, of)
+        .locator('.viewer-port')
+        .evaluate((el) => {
+          el.scrollTop = el.scrollHeight;
+        }),
+    ),
+  );
+
+/** Page requests both viewers have had an answer to, or none in time. */
+const requests = (page: Page) =>
+  Promise.all(
+    VIEWERS.map((of) =>
+      viewer(page, of).evaluate((el) => [el.dataset['pageReplies'], el.dataset['pageFailed']]),
+    ),
+  );
+
 /** Crashes the engine three times, each once it's up, and waits for it to come back. */
 async function crashThrice(page: Page): Promise<void> {
   for (let n = 1; n <= 3; n += 1) {
@@ -431,10 +465,16 @@ for (const [build, path] of [
     await engineDown(page);
     await showsNoCount(page);
     await expect(editor(page).locator('output')).toHaveAttribute('data-blocked', 'engine_down');
+    await saysReload(page);
+    // The final line's own request was still waiting.
+    await afterTimeout(page);
+    await showsNoCount(page);
+    await saysReload(page);
     if (build === 'isoloop') {
       // An editor that restarts has no line of it either.
       await killEditor(page);
       await showsNoCount(page);
+      await saysReload(page);
     }
   });
 
@@ -454,8 +494,8 @@ for (const [build, path] of [
     const noCount = async () => {
       await showsNoCount(page);
       await expect(editor(page).locator('output')).toHaveAttribute('data-blocked', 'engine_down');
-      // The status bar says why; the editor has no message for it.
-      await expect(editor(page).getByRole('alert')).toHaveCount(0);
+      // The status bar says why.
+      await saysReload(page);
     };
     await noCount();
 
@@ -469,6 +509,112 @@ for (const [build, path] of [
       await killEditor(page);
       await noCount();
     }
+  });
+
+  test(`${build}: once the engine is down the editor says to reload, and the viewers ask it for nothing more`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto(path);
+    await openMade(page, 'long', LINES);
+    await outputDone(page, LINES);
+    await crashThrice(page);
+    // A plan's id, so a query typed later would show.
+    const plan = await typeQuery(page, '| fields n, msg');
+    await expect(output(page)).toHaveAttribute('data-plan', plan);
+    await outputDone(page, LINES);
+    const file = (await output(page).getAttribute('data-file')) ?? '';
+    await expect(lineOne(page)).toHaveText(/^\{"n":1,/);
+    await pressCrash(page, 'engine');
+    await engineDown(page);
+    await saysReload(page);
+    const before = await requests(page);
+    await toEnds(page);
+    const blank = async () => {
+      for (const of of VIEWERS) {
+        // oxlint-disable eslint/no-await-in-loop -- one viewer, then the other
+        const last = viewer(page, of).locator(`.viewer-row[data-line="${LINES}"]`);
+        await expect(last).toHaveAttribute('data-pending', '');
+        await expect(viewer(page, of).locator('[data-lines]')).toHaveText(
+          `${LINES.toLocaleString('en')} lines`,
+        );
+        // oxlint-enable eslint/no-await-in-loop
+      }
+    };
+    await blank();
+    await afterTimeout(page);
+    await blank();
+    await saysReload(page);
+
+    // Another query and another file change nothing: the page's record names the ones from before.
+    await typeQuery(page, '| count by n');
+    const other = await openMade(page, 'short', 1_000);
+    expect(other.id).not.toBe(file);
+    await afterStopPage(page);
+    await expect(output(page)).toHaveAttribute('data-plan', plan);
+    for (const of of VIEWERS)
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one viewer, then the other
+      await expect(viewer(page, of)).toHaveAttribute('data-file', file);
+    await blank();
+    await saysReload(page);
+    expect(await requests(page)).toEqual(before);
+    if (build !== 'isoloop') return;
+
+    // An editor that restarts now has no lines, and asks for none.
+    await killEditor(page);
+    await saysReload(page);
+    await afterTimeout(page);
+    await saysReload(page);
+    expect(await requests(page)).toEqual([
+      ['0', '0'],
+      ['0', '0'],
+    ]);
+  });
+
+  test(`${build}: a page request that fails while the engine restarts says that lines will show, and they do`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto(path);
+    await openMade(page, 'long', LINES);
+    await outputDone(page, LINES);
+    // The third restart in a row waits a second: time to scroll with no engine.
+    for (let n = 1; n <= 2; n += 1) {
+      // oxlint-disable eslint/no-await-in-loop -- one crash, then its restart, before the next
+      await pressCrash(page, 'engine');
+      await expect(page.locator('.status-bar [data-restarts]')).toHaveText(`Engine restarts: ${n}`);
+      // oxlint-enable eslint/no-await-in-loop
+    }
+    await outputDone(page, LINES);
+    // The message goes as soon as the engine answers, so the page notes it.
+    await Promise.all(
+      VIEWERS.map((of) =>
+        viewer(page, of).evaluate((el) => {
+          new MutationObserver(() => {
+            const said = el.querySelector('[data-unanswered]')?.textContent;
+            if (said) el.dataset['said'] = said;
+          }).observe(el, { subtree: true, childList: true });
+        }),
+      ),
+    );
+    await pressCrash(page, 'engine');
+    await page.waitForTimeout(200);
+    await toEnds(page);
+    for (const of of VIEWERS) {
+      // oxlint-disable eslint/no-await-in-loop -- one viewer, then the other
+      // On the bus a request fails only after 5 s.
+      await expect(viewer(page, of)).toHaveAttribute(
+        'data-said',
+        'The engine isn’t answering; lines will show when it does.',
+        { timeout: 15_000 },
+      );
+      await expect(
+        viewer(page, of).locator(`.viewer-row[data-line="${LINES}"] .viewer-text`),
+      ).toHaveText(new RegExp(`^\\{"n":${LINES},`), { timeout: 15_000 });
+      await expect(viewer(page, of).locator('[data-unanswered]')).toHaveCount(0);
+      // oxlint-enable eslint/no-await-in-loop
+    }
+    await expect(editor(page).getByRole('alert')).toHaveCount(0);
   });
 
   test(`${build}: a whole count and a plain query’s lines stay after the engine's fourth crash`, async ({

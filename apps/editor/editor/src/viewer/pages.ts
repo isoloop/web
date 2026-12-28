@@ -97,6 +97,15 @@ export interface Pages {
    * could still say the aggregate is incomplete.
    */
   resume(): void;
+  /**
+   * Whether the engine is down for good (`engine_down`, decision 78): nothing
+   * is asked of it, the lines that have come stay, and `unanswered` is false,
+   * since it won't answer. If an engine comes back after all, the view's
+   * missing lines, and a probe still wanted, are asked for again at once.
+   */
+  setDown(on: boolean): void;
+  /** What {@link setDown} last said. */
+  readonly down: boolean;
   /** Stops asking; replies on the way are ignored. */
   stop(): void;
   readonly reads: Readonly<PageReads>;
@@ -139,6 +148,8 @@ export function createPages(options: PagesOptions): Pages {
   /** Bumped by `reset`, `refresh` and `resume`, so replies to an earlier generation are dropped. */
   let generation = 0;
   let stopped = false;
+  /** The engine is down for good: nothing is asked. */
+  let down = false;
   /** When the soonest wake-up already set fires (`now()` time), or Infinity for none. */
   let wakeAt = Infinity;
   /** Requests on the way, of any generation: a reset doesn't free their slots. */
@@ -258,7 +269,7 @@ export function createPages(options: PagesOptions): Pages {
   };
 
   const pump = (): void => {
-    if (stopped) return;
+    if (stopped || down) return;
     sendProbe();
     while (outstanding < IN_FLIGHT) {
       const next = nextAsk();
@@ -299,9 +310,11 @@ export function createPages(options: PagesOptions): Pages {
           if (asked !== generation) return pump();
           asking.delete(block);
           reads.failed += 1;
-          failures += 1;
+          // An engine that's down won't answer: a request it left waiting says nothing new.
+          if (!down) failures += 1;
           const have = blocks.get(block) ?? { lines: [], cut: new Set<number>(), notBefore: 0 };
-          have.notBefore = now() + Math.min(RETRY_MS * 2 ** (failures - 1), MAX_RETRY_MS);
+          have.notBefore =
+            now() + Math.min(RETRY_MS * 2 ** Math.max(0, failures - 1), MAX_RETRY_MS);
           blocks.set(block, have);
           if (failures === 1) onChange();
           pump();
@@ -352,6 +365,17 @@ export function createPages(options: PagesOptions): Pages {
       pump();
     },
     refresh,
+    setDown(on) {
+      if (on === down) return;
+      down = on;
+      failures = 0;
+      for (const block of blocks.values()) block.notBefore = 0;
+      onChange();
+      pump();
+    },
+    get down() {
+      return down;
+    },
     stop() {
       stopped = true;
       generation += 1;

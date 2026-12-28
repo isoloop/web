@@ -510,6 +510,9 @@ test('an engine that is down for good still shows as stopped after a bus crash',
       'The engine stopped: the crash control ended its worker',
     );
     await expect(editor(page).locator('output')).toHaveAttribute('data-blocked', 'engine_down');
+    await expect(editor(page).getByRole('alert')).toHaveText(
+      'The engine stopped. Reload the page to start it again.',
+    );
     await parsed(page, 1_000);
   };
   await down();
@@ -517,4 +520,42 @@ test('an engine that is down for good still shows as stopped after a bus crash',
   await down();
   await killEditor(page);
   await down();
+});
+
+test('once the bus is down for good, a viewer scrolled to lines that hadn’t loaded says that the engine isn’t answering', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await open(page);
+  await openMade(page, 'long', LINES);
+  await outputDone(page, LINES);
+  // The kernel restarts the bus three times.
+  for (let n = 1; n <= 3; n += 1)
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one crash, then its restart, before the next
+    await crashBus(page);
+  const loaded = await buses(page);
+  await throwInBus(page);
+  await expect
+    .poll(() => page.workers().filter((w) => /\/bus-worker-/.test(w.url())).length)
+    .toBe(0);
+  for (const of of ['input', 'output'] as const) {
+    const list = page.locator(`[data-viewer="${of}"]`);
+    // oxlint-disable eslint/no-await-in-loop -- one viewer, then the other
+    await list.locator('.viewer-port').evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(list.locator('[data-unanswered]')).toHaveText(
+      'The engine isn’t answering; lines will show when it does.',
+      { timeout: 15_000 },
+    );
+    await expect(list.locator(`.viewer-row[data-line="${LINES}"]`)).toHaveAttribute(
+      'data-pending',
+      '',
+    );
+    // oxlint-enable eslint/no-await-in-loop
+  }
+  // No fifth bus: longer than the kernel waited before the last one.
+  await page.waitForTimeout(3_000);
+  expect(await buses(page)).toBe(loaded);
+  await expect(page.locator('[data-unanswered]')).toHaveCount(2);
 });
