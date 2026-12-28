@@ -37,3 +37,62 @@ test('stopping one chart isolate leaves the others drawing', async ({ page }) =>
     }),
   );
 });
+
+/**
+ * Where a line chart's title and its series label sit in the canvas's top row,
+ * in px from its left edge, read from the picture: an isolate draws in a worker,
+ * where the test can't see the calls. The title is grey and the label has the
+ * series' colour.
+ */
+async function topRow(page: Page, slot: string) {
+  const png = (await chart(page, slot).screenshot({ scale: 'css' })).toString('base64');
+  return page.evaluate(async (data) => {
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const { width } = image;
+    const ctx = new OffscreenCanvas(width, image.height).getContext('2d');
+    if (!ctx) throw new Error('no 2D context');
+    ctx.drawImage(image, 0, 0);
+    // Rows 3 to 14: the text's, above the axis labels and the plot.
+    const { data: px } = ctx.getImageData(0, 3, width, 12);
+    const title = { left: width, right: -1 };
+    const label = { left: width, right: -1 };
+    for (let i = 0; i < px.length; i += 4) {
+      const rgb = [px[i] ?? 0, px[i + 1] ?? 0, px[i + 2] ?? 0];
+      const [lo, hi] = [Math.min(...rgb), Math.max(...rgb)];
+      const box = hi - lo > 60 ? label : lo > 100 ? title : null;
+      if (!box) continue;
+      const x = (i / 4) % width;
+      box.left = Math.min(box.left, x);
+      box.right = Math.max(box.right, x);
+    }
+    return { width, title, label };
+  }, png);
+}
+
+// The label used to start at a fixed 128px, inside any longer title.
+for (const build of ['isoloop', 'native'] as const) {
+  for (const width of [390, 820, 1280, 1920]) {
+    test(`${build} at ${width}px: a chart's series label stays clear of its title`, async ({
+      page,
+    }) => {
+      test.setTimeout(60_000);
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/${build}/?size=normal&speed=1`);
+      await Promise.all(
+        ['spread', 'vwap'].map(async (slot) => {
+          await expect(chart(page, slot)).toHaveAttribute('data-drawn', /./, { timeout: 30_000 });
+          await expect(async () => {
+            const row = await topRow(page, slot);
+            const at = `${slot}: ${JSON.stringify(row)}`;
+            // Both are drawn, so the check below compares two real boxes.
+            expect(row.title.right - row.title.left, at).toBeGreaterThan(80);
+            expect(row.label.right - row.label.left, at).toBeGreaterThan(40);
+            expect(row.label.left, at).toBeGreaterThan(row.title.right);
+            expect(row.label.right, at).toBeLessThan(row.width - 2);
+          }).toPass({ timeout: 10_000 });
+        }),
+      );
+    });
+  }
+}
