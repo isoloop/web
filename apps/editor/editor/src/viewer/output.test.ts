@@ -826,6 +826,19 @@ describe('a whole count whose final lines never came (isoloop/web#520)', () => {
     expect(isLost(output, pages, false)).toBe(false);
   });
 
+  it('hides it when the next query stops before its first slice, as on an output that was lost', async () => {
+    const { pages, pending, whole } = await finishing();
+    // The stop's record still names the count, whole; the engine is on the next query, with no output yet.
+    const next = followOutput(whole, record(SIZE, 1, failed));
+    expect(next.output.planId).toBe(whole.planId);
+    expect(pagesAfter(next)).toEqual({ pages: 'keep', probe: true });
+    pages.probe();
+    pending.splice(0)[0]?.resolve(reply([]));
+    await settle();
+    expect(isPartial(next.output)).toBe(false);
+    expect(isLost(next.output, pages, false)).toBe(true);
+  });
+
   it('hides it at once when the engine is down for good, also in an editor that starts after', async () => {
     const { pages, whole } = await finishing();
     const next = followOutput(whole, record(SIZE, 1, down));
