@@ -102,3 +102,62 @@ for (const { name, path } of PAGES.slice(0, 2))
     await expect(page.locator('.query-error')).toBeVisible();
     expect((await boxes(page)).input.y).toBe(before);
   });
+
+// A file name has no break points: 400 characters with no spaces must wrap in
+// the Files region, not widen the page (web#460).
+const LONG_NAME = `${'z'.repeat(400)}.ndjson`;
+for (const { name, path } of PAGES)
+  for (const width of [360, 1100])
+    test(`${name}: a long file name with no spaces keeps the page ${width} px wide`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(path);
+      await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
+        'data-engine',
+        'ready',
+      );
+      await dropText(page, TEXT, LONG_NAME);
+      await expect(page.locator('[data-current]')).toContainText(LONG_NAME);
+      const { scroll, client } = await page.evaluate(() => ({
+        scroll: document.documentElement.scrollWidth,
+        client: document.documentElement.clientWidth,
+      }));
+      expect(scroll).toBeLessThanOrEqual(client);
+      const region = await box(page.getByRole('region', { name: 'Files' }));
+      expect(region.x + region.width).toBeLessThanOrEqual(client);
+    });
+
+// A stored file's button names it too: 200 characters with no spaces must wrap
+// inside the window as well (web#460).
+const STORED_NAME = `${'y'.repeat(200)}.ndjson`;
+for (const { name, path } of PAGES)
+  for (const width of [360, 1100])
+    test(`${name}: a stored file with a long name keeps its button in a ${width} px window`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(path);
+      await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
+        'data-engine',
+        'ready',
+      );
+      await page.evaluate(async (fileName) => {
+        const root = await navigator.storage.getDirectory();
+        const editor = await root.getDirectoryHandle('editor', { create: true });
+        const dir = await editor.getDirectoryHandle('files', { create: true });
+        const writer = await (await dir.getFileHandle(fileName, { create: true })).createWritable();
+        await writer.write('{"n":1}\n');
+        await writer.close();
+      }, STORED_NAME);
+      await page.reload();
+      const stored = page.locator('.stored-files').getByRole('button', { name: STORED_NAME });
+      await expect(stored).toBeVisible();
+      const b = await box(stored);
+      const { scroll, client } = await page.evaluate(() => ({
+        scroll: document.documentElement.scrollWidth,
+        client: document.documentElement.clientWidth,
+      }));
+      expect(scroll).toBeLessThanOrEqual(client);
+      expect(b.x + b.width).toBeLessThanOrEqual(client);
+    });

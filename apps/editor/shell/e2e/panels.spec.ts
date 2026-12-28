@@ -183,3 +183,38 @@ test('editor=isolate: lists the open file’s first errors again after a restart
   await expect(errorList(page)).toContainText('The first 100 of 2,000,000 lines with errors.');
   await expectNoNote(page);
 });
+
+// An isolate's page shows an element its host doesn't allow as a `div`, so
+// the editor's own boxes must be elements both placements render.
+test('the editor, its viewers and its panels are the same elements in both placements', async ({
+  page,
+}) => {
+  const boxes = [
+    '[data-part="editor"]',
+    '[data-viewer="input"]',
+    '[data-viewer="output"]',
+    '[data-panel="summary"]',
+    '[data-panel="errors"]',
+  ];
+  const tags = (): Promise<string[]> =>
+    Promise.all(
+      boxes.map(async (box) => `${box} ${await page.locator(box).evaluate((el) => el.localName)}`),
+    );
+  const placed: Record<string, string[][]> = {};
+  for (const editor of ['isolate', 'main']) {
+    // oxlint-disable-next-line no-await-in-loop
+    await ready(page, editor);
+    // Before a file, the summary is its "no counts yet" panel.
+    // oxlint-disable-next-line no-await-in-loop
+    await expect(summary(page)).toContainText('No counts yet');
+    // oxlint-disable-next-line no-await-in-loop
+    const before = await tags();
+    // oxlint-disable-next-line no-await-in-loop
+    await openMade(page, 'errors', 1_000);
+    // oxlint-disable-next-line no-await-in-loop
+    await expect(summary(page)).toHaveAttribute('data-records', '998', { timeout: 30_000 });
+    // oxlint-disable-next-line no-await-in-loop
+    placed[editor] = [before, await tags()];
+  }
+  expect(placed['isolate']).toEqual(placed['main']);
+});

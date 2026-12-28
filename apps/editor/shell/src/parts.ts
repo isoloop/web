@@ -23,9 +23,12 @@ export type Stop = () => void;
  * What the parts need of the kernel: spawning, its `failed` event, and the
  * bus calls a main-thread part gets, through `fromKernel`.
  */
-export type PartsKernel = KernelBus & {
+export type PartsKernel = Omit<KernelBus, 'on'> & {
   spawn(manifest: IsolateManifest): { stop(): Promise<void> };
-  on(event: 'isolate:failed', fn: (e: KernelEvents['isolate:failed']) => void): () => void;
+  on<E extends 'isolate:failed' | 'bus:crash'>(
+    event: E,
+    fn: (e: KernelEvents[E]) => void,
+  ): () => void;
 };
 
 export { PARTS } from './remotes.ts';

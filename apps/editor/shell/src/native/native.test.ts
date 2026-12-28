@@ -81,6 +81,62 @@ describe('the native store', () => {
   });
 });
 
+describe('the native store once the engine is down for good (isoloop/web#526)', () => {
+  it('repeats the last progress that named a file, past a restarted engine’s first record', () => {
+    const failed = vi.fn();
+    const store = createParseStore(failed);
+    store.started();
+    store.state(state([], 5));
+    store.started();
+    store.failed('gone');
+    expect(store.progress.get()).toEqual({ ...state([], 5).progress, blocked: 'engine_down' });
+    expect(failed).toHaveBeenCalledWith('gone');
+  });
+
+  it('replaces a stop’s code, whose advice no longer helps', () => {
+    const store = createParseStore(() => {});
+    store.blocked({ ...STARTED, id: 'f1', lines: 3, blocked: 'failed' });
+    store.failed('gone');
+    expect(store.progress.get()).toMatchObject({ id: 'f1', lines: 3, blocked: 'engine_down' });
+  });
+
+  it('says nothing when no file was open, or the engine never started', () => {
+    const store = createParseStore(() => {});
+    store.failed('gone');
+    expect(store.progress.get()).toBeUndefined();
+    store.started();
+    store.failed('gone');
+    expect(store.progress.get()).toEqual(STARTED);
+  });
+
+  it('hears it from the worker’s fourth crash in a row, and not before', () => {
+    const store = createParseStore(() => {});
+    const ports: ((e: { data: EngineEvent }) => void)[] = [];
+    const engine = workerEngine(
+      () => ({
+        postMessage: () => {},
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- only messages are sent here
+        addEventListener: ((type: string, fn: (e: { data: EngineEvent }) => void) => {
+          if (type === 'message') ports.push(fn);
+        }) as EnginePort['addEventListener'],
+        terminate: () => {},
+      }),
+      store,
+      { now: () => 0, after: (_ms, fn) => (fn(), () => {}) },
+    );
+    for (let n = 1; n <= 4; n += 1) {
+      const port = ports.at(-1);
+      port?.({ data: { event: 'started' } });
+      port?.({ data: { event: 'state', state: state([], n) } });
+      expect(store.progress.get()?.blocked).toBeUndefined();
+      engine.crash();
+      // What the ended worker had still sent changes nothing.
+      port?.({ data: { event: 'state', state: state([], 99) } });
+    }
+    expect(store.progress.get()).toMatchObject({ lines: 4, blocked: 'engine_down' });
+  });
+});
+
 /** A parse loop as `./Engine`'s `driveDefaultEngine` gives it. */
 const driver = () => ({
   open: vi.fn(),

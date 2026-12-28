@@ -1,4 +1,5 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { OutputLostError } from '../ts/output.ts';
 import { fakeDirectory, fakeWriterPort } from './writer.fake.ts';
 import { writerClient, writerOutput, type WriterPort } from './writer.ts';
 
@@ -37,9 +38,18 @@ describe('the writer worker (decision 80)', () => {
   it('gives back another tab’s hold as the DOMException it was (decision 30)', async () => {
     const dir = fakeDirectory();
     dir.refuse = () => new DOMException('taken', 'NoModificationAllowedError');
-    const error = await writerClient(fakeWriterPort(dir))
-      .openOutput('f1')
-      .catch((e: unknown) => e);
+    // The first open tries a held file again for about 5 s.
+    vi.useFakeTimers();
+    let error: unknown;
+    try {
+      const opening = writerClient(fakeWriterPort(dir))
+        .openOutput('f1')
+        .catch((e: unknown) => e);
+      await vi.runAllTimersAsync();
+      error = await opening;
+    } finally {
+      vi.useRealTimers();
+    }
     expect(error).toBeInstanceOf(DOMException);
     expect(error).toMatchObject({ name: 'NoModificationAllowedError', message: 'taken' });
   });
@@ -98,6 +108,39 @@ describe('the writer worker (decision 80)', () => {
     const store = await client.openOutput('f1');
     port.fail('the worker crashed');
     await expect(store.close()).resolves.toBeUndefined();
+  });
+
+  it('fails every call once the worker ends with no error event', async () => {
+    const port = fakeWriterPort(fakeDirectory());
+    const client = writerClient(port);
+    const store = await client.openOutput('f1');
+    await store.append(['x']);
+    expect(client.failed).toBe(false);
+    port.end();
+    await expect(store.page(0, 1)).rejects.toThrow(OutputLostError);
+    expect(client.failed).toBe(true);
+    await expect(store.page(0, 1)).rejects.toThrow('the output writer ended');
+    expect(client.unclosed).toEqual(['f1']);
+  });
+
+  it('keeps the error a worker stopped on when it ends after it', async () => {
+    const port = fakeWriterPort(fakeDirectory());
+    const client = writerClient(port);
+    const store = await client.openOutput('f1');
+    port.fail('out of memory');
+    port.end();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await expect(store.page(0, 1)).rejects.toThrow('the output writer stopped: out of memory');
+  });
+
+  it('doesn’t count a worker it ended itself as failed', async () => {
+    const port = fakeWriterPort(fakeDirectory());
+    const client = writerClient(port);
+    await client.openOutput('f1');
+    client.terminate();
+    expect(port.terminated).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(client.failed).toBe(false);
   });
 
   it('removes a failed writer’s output file through the next writer', async () => {
@@ -164,13 +207,39 @@ describe('the writer worker (decision 80)', () => {
     }
   });
 
+  it('tries a removal again when it fails with InvalidStateError, the other name for a held file', async () => {
+    const dir = fakeDirectory();
+    await (await writerClient(fakeWriterPort(dir)).openOutput('late')).append(['x']);
+    // Held for the first try only.
+    dir.holdsRemove = () => {
+      dir.holdsRemove = undefined;
+      return new DOMException('still held', 'InvalidStateError');
+    };
+    vi.useFakeTimers();
+    try {
+      await writerClient(fakeWriterPort(dir)).removeOutput('late');
+      await vi.runAllTimersAsync();
+      expect(dir.holdsRemove).toBeUndefined();
+      expect([...dir.files.keys()]).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('forgets an open the worker refused, which left no file of this tab’s', async () => {
     const dir = fakeDirectory();
     dir.refuse = () => new DOMException('taken', 'NoModificationAllowedError');
     const client = writerClient(fakeWriterPort(dir));
-    await expect(client.openOutput('refused')).rejects.toMatchObject({
-      name: 'NoModificationAllowedError',
-    });
+    vi.useFakeTimers();
+    try {
+      const opening = expect(client.openOutput('refused')).rejects.toMatchObject({
+        name: 'NoModificationAllowedError',
+      });
+      await vi.runAllTimersAsync();
+      await opening;
+    } finally {
+      vi.useRealTimers();
+    }
     expect(client.unclosed).toEqual([]);
   });
 

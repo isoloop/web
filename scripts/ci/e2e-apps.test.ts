@@ -30,7 +30,14 @@ const PKGS: Pkg[] = [
   {
     dir: 'apps/editor/shell',
     name: 'editor',
-    deps: ['editor-contracts', 'editor-editor', 'editor-engine', 'editor-generator', 'ui'],
+    deps: [
+      'compare',
+      'editor-contracts',
+      'editor-editor',
+      'editor-engine',
+      'editor-generator',
+      'ui',
+    ],
     e2e: true,
   },
   { dir: 'packages/compare', name: 'compare', deps: [], e2e: false },
@@ -117,6 +124,7 @@ void describe('affectedApps', () => {
     assert.deepEqual(run(['packages/compare/src/pairs.ts']), [
       'dashboards/markets',
       'dashboards/plant',
+      'editor/shell',
       'processor',
     ]);
   });

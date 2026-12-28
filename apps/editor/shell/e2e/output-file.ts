@@ -136,9 +136,13 @@ export async function pressCrash(page: Page, part: 'engine' | 'editor'): Promise
  * Crashes the editor's isolate with the page's Crash control, and waits for
  * the kernel to start it again: the parts drawn before the crash are marked,
  * and it returns once every part is drawn by the new editor, so what a test
- * checks next comes from after the restart.
+ * checks next comes from after the restart. With a query published, it also
+ * waits until the new box has it (isoloop/web#539): its plan's id is the one
+ * from before.
  */
 export async function killEditor(page: Page): Promise<void> {
+  const box = page.locator('[data-query]');
+  const plan = await box.getAttribute('data-plan');
   // A locator, not querySelectorAll: the editor draws in a shadow root.
   const marked = await page
     .locator(EDITOR_PARTS)
@@ -151,4 +155,5 @@ export async function killEditor(page: Page): Promise<void> {
       expect(page.locator(part)).toHaveCount(1, { timeout: 30_000 }),
     ),
   );
+  if (plan !== null) await expect(box).toHaveAttribute('data-plan', plan, { timeout: 30_000 });
 }

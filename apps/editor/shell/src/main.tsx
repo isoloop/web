@@ -15,9 +15,11 @@ import { StrictMode, useCallback, useEffect, useMemo, useState, useSyncExternalS
 import { createRoot } from 'react-dom/client';
 import { Controls, type PartControl } from './Controls.tsx';
 import { watchDurability } from './durability.ts';
+import { watchEngineDown } from './engine-down.ts';
 import { watchEngineReady } from './engine-ready.ts';
 import { createFiles, type Current } from './files.ts';
 import generatorSrc from './generator.ts?isolate';
+import { openFeed } from './compare-feed.ts';
 import { createEditorKernel } from './kernel.ts';
 import { startDevtools } from './devtools.ts';
 import { webLocks } from './locks.ts';
@@ -28,6 +30,7 @@ import { modesFrom, readFrom } from './mode.ts';
 import { watchParts } from './part-status.ts';
 import { startParts } from './parts.ts';
 import { basesFrom, entriesOf, type RemoteName } from './remotes.ts';
+import { publishAgain } from './publish-again.ts';
 import { watchCrashCause } from './crash-cause.ts';
 import { failureText, Shell, type Failures } from './Shell.tsx';
 import '../../../../shared/booted.ts';
@@ -47,14 +50,22 @@ const kernel = createEditorKernel(entries);
 startDevtools(kernel);
 // Before anything else, so the one-time event is never missed.
 const durability = watchDurability(kernel);
+// The open file and the query go out again after the bus restarts (isoloop/web#517): what
+// publishes either in this page does it through here. Before the parts start.
+const publish = publishAgain(kernel);
 // Before the engine starts, so its first record is heard.
 const engineReady = watchEngineReady(kernel);
+// Says on `parse.progress` that the engine is down for good, since it can't (isoloop/web#526).
+watchEngineDown(kernel, parseProgress);
 // Before the parts are spawned, so no ready is missed: the controls wait for it.
 const partStatus = watchParts(kernel);
 // Before the parts are spawned too: says when the crash control caused a part's last crash.
 const crashCause = watchCrashCause(kernel);
 // One reader, for the crash control (decision 95). `@experimental`.
 const inspector = kernel.inspect();
+// Only in the comparison's own build (`--mode compare`, vite.config.ts): the published
+// one drops this line, and scripts/check-builds.ts checks that it did.
+if (import.meta.env.MODE === 'compare') openFeed(inspector);
 // With the engine on the main thread, the host answers `results.page`
 // (decisions 70 and 71). The responder reads from `latest`, so it's
 // registered here, before the editor isolate starts and asks, and once: the
@@ -97,7 +108,7 @@ function App() {
   const files = useMemo(
     () =>
       createFiles({
-        kernel,
+        kernel: { ...kernel, publish },
         locks,
         generatorSrc,
         newId: newFileId,
@@ -163,7 +174,7 @@ function App() {
   const onSurface = useCallback(
     (surface: HTMLElement) =>
       startParts(
-        kernel,
+        { ...kernel, publish },
         modes,
         surface,
         mainThread,

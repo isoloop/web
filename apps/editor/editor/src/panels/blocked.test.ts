@@ -33,6 +33,13 @@ describe('why the parse stopped (decision 78)', () => {
     );
   });
 
+  it('says to reload for an engine that is down for good, until a record without the code (isoloop/web#533)', () => {
+    expect(blockedText({ ...ofFile, blocked: 'engine_down' })).toBe(
+      'The engine stopped. Reload the page to start it again.',
+    );
+    expect(blockedText(ofFile)).toBeUndefined();
+  });
+
   it('keeps the other codes’ text, whatever the record names', () => {
     for (const code of ['open_elsewhere', 'no_space'] as const) {
       expect(blockedText({ ...ofFile, blocked: code })).toBe(BLOCKED_TEXT[code]);

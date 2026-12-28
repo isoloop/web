@@ -8,6 +8,7 @@
 - **Amended:** 2026-11-23, decision 1: `/changelog/` shows the library's public packages only, one section per package (see [the amendment](#amended-changelog-shows-the-librarys-packages-2026-11-23)); Proposed
 - **Amended:** 2026-12-08, decision 6: a sync of `main` into a library milestone branch passes the steward check without a review, and one with a resolved conflict is reviewed on the resolution only (see [the amendment](#amended-syncs-of-main-in-the-library-2026-12-08)); Proposed
 - **Amended:** 2026-12-09, wording only: the author and the steward check are named by role, with the same meaning; no decision changes; Proposed
+- **Amended:** 2026-12-28, decisions 5 and 8: tags may share a commit, with `site-v*` pushed first (see [the amendment](#amended-tags-may-share-a-commit-2026-12-28)); Accepted
 - **Answers:** how a shipped change reaches the changelogs and `isoloop.dev`, who checks it, and what keeps the site in order. Grilled 2026-11-17 (Q1–Q14, G1–G14). Covers `isoloop/isoloop` and `isoloop/web`.
 
 ## Context
@@ -78,7 +79,7 @@ Everything else goes only into the changelog. The author decides; the steward (d
 - checks: the site job, the link check, axe
 - the steward's review
 - a copy PR to the maintainer
-- after the maintainer's OK: a release tag on a fresh commit, then a live check once the CDN serves it
+- after the maintainer's OK: a release tag on a fresh commit (see [the amendment](#amended-tags-may-share-a-commit-2026-12-28)), then a live check once the CDN serves it
 
 **Feature entries become data,** like `example.json`. Each feature on `/features/` is `apps/site/content/features/<id>.json`:
 - title, claim, section text, which demo it uses, and `since`
@@ -110,6 +111,10 @@ A workflow reads each merged PR's Site impact line in both repos. "Update needed
 ### 8. After a deploy
 
 A CI job checks the live pages once the CDN serves the new version, and reports in the release run. Each deploy tag goes on its own commit: GitHub Pages names a deployment after its commit, so a second deploy of the same commit doesn't replace the first (seen on 2026-11-14).
+
+#### Amended: tags may share a commit (2026-12-28)
+
+Tags may share a commit, such as a release PR's merge: Pages keeps the first deploy of a commit, so `site-v*` is pushed first, then the app tags, one per push.
 
 ### Amended: two labels for the maintainer (2026-11-20)
 

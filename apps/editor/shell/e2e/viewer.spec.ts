@@ -22,6 +22,7 @@ import {
   MAX_REPLY_BYTES,
   lineAtTop,
   openBigFile,
+  openEven,
   openHugeFirst,
   openTagged,
   port,
@@ -29,6 +30,7 @@ import {
   scrollTo,
   setTop,
   settled,
+  shownBelowTop,
   total,
   viewer,
 } from './viewer-file.ts';
@@ -165,6 +167,27 @@ for (const editor of ['isolate', 'main'] as const) {
   });
 }
 
+test('a row that ends within half a pixel under the top edge is still the top line', async ({
+  page,
+}) => {
+  await page.goto('./?editor=isolate&engine=isolate');
+  await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
+    'data-engine',
+    'ready',
+  );
+  // Lines of one length, so what an offset shows doesn't depend on how the
+  // parse reported them: offset 749 is line 38 with 0.3 px of its row left.
+  await openEven(page, 100);
+  await expect.poll(() => total(page)).toBe(100);
+  await expect(viewer(page)).toHaveAttribute('data-height', '2000');
+  await setTop(page, 749);
+  await expect(viewer(page)).toHaveAttribute('data-top-line', '38');
+  const shown = await shownBelowTop(page, 38);
+  expect(shown).toBeGreaterThan(0);
+  expect(shown).toBeLessThan(0.5);
+  expect(await lineAtTop(page)).toBe(38);
+});
+
 for (const editor of ['isolate', 'main'] as const) {
   test(`editor=${editor}: a view left alone keeps its line while the parse runs on to the end`, async ({
     page,
@@ -183,7 +206,14 @@ for (const editor of ['isolate', 'main'] as const) {
     // One offset, halfway down the part parsed so far, whatever the parse's
     // speed: a search for a given line could let the parse reach the end first.
     const parsedPx = Number(await viewer(page).getAttribute('data-parsed-px'));
-    const offset = await setTop(page, Math.floor(parsedPx / 2));
+    let offset = await setTop(page, Math.floor(parsedPx / 2));
+    // An engine rounds where it draws a row, so a line with a small fraction
+    // of a pixel left at the top edge can be drawn as gone, and the line at
+    // the edge would then not be `data-top-line`. A scroll pixel here is
+    // almost 3 px of rows, so one more leaves such a boundary behind.
+    if ((await shownBelowTop(page, await topLineAttr(page))) < 1) {
+      offset = await setTop(page, offset + 1);
+    }
     const line = await topLineAttr(page);
     await expect(
       viewer(page).locator(`.viewer-row[data-line="${line}"] .viewer-text`),

@@ -8,6 +8,7 @@ import type { KernelBus } from 'editor-contracts/bus';
 import { bytesOf, FILES_DIR, generatedName, type GenerateConfig } from 'editor-generator';
 import { fileLock, type Locks } from './locks.ts';
 import { fileOpener, type Current, type Files, type OpenedFile } from './open-file.ts';
+import { GENERATOR_ID } from './threads.ts';
 
 export { GONE, type Current, type Files, type OpenedFile } from './open-file.ts';
 
@@ -147,7 +148,7 @@ export function createFiles({
       const expected = [...FILES_DIR, name].join('/');
       const [mine, file] = await Promise.all([take(id), locks.hold(fileLock(expected), 'shared')]);
       generators += 1;
-      const isolate = `generator-${generators}`;
+      const isolate = `${GENERATOR_ID}-${generators}`;
       let off: Array<() => void> = [];
       let kept = false;
       try {

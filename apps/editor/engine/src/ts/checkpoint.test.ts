@@ -1,7 +1,7 @@
 // The checkpoint, beyond what the conformance suite asks of every engine:
 // where each one falls, and how the TypeScript engine reports a resume.
 /* oxlint-disable eslint/no-await-in-loop -- engine calls are one at a time */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Checkpoint, Engine, ParseStep } from '../contract/engine.ts';
 import { FIXTURES, generate } from '../contract/fixtures/generate.ts';
 import { createTsEngine } from './ts-engine.ts';
@@ -27,17 +27,51 @@ async function steps(engine: Engine, until?: (step: ParseStep) => boolean): Prom
   }
 }
 
+/** The file's start, a line's end or the file's end, with the lines before it. */
+function expectPosition({ offset, line, stats }: Checkpoint): void {
+  expect(offset === 0 || offset === bytes.length || bytes[offset - 1] === 0x0a).toBe(true);
+  expect(line).toBe(linesBefore(offset));
+  expect(stats.records + stats.errors + stats.blank).toBe(line);
+}
+
 describe('the checkpoint', () => {
   it('falls just after a line end, with the lines before it, at every step', async () => {
     const engine = createTsEngine();
     await engine.open(file);
     const all = await steps(engine);
     expect(all.length).toBeGreaterThan(10);
+    let last = 0;
     for (const { checkpoint } of all) {
-      const { offset } = checkpoint;
-      expect(offset === bytes.length || bytes[offset - 1] === 0x0a).toBe(true);
-      expect(checkpoint.line).toBe(linesBefore(offset));
+      expectPosition(checkpoint);
+      expect(checkpoint.offset).toBeGreaterThanOrEqual(last);
+      last = checkpoint.offset;
     }
+  });
+
+  it('is at the file’s start when a slice ends before the first line', async () => {
+    const engine = createTsEngine();
+    await engine.open(file);
+    // Each look at the clock is 1 ms after the last, so the slice has ended
+    // before the engine starts on anything.
+    let now = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 1));
+    let first: ParseStep;
+    try {
+      first = await engine.parse({ sliceMs: 1 });
+    } finally {
+      clock.mockRestore();
+    }
+    expect(first.done).toBe(false);
+    expect(first.checkpoint).toMatchObject({ offset: 0, line: 0, stats: { records: 0 } });
+    expectPosition(first.checkpoint);
+
+    const done = (await steps(engine)).at(-1) ?? expect.fail('no step');
+
+    const second = createTsEngine();
+    await second.open(file, first.checkpoint);
+    const last = (await steps(second)).at(-1) ?? expect.fail('no step');
+    expect(last.stats).toEqual(done.stats);
+    expect(last.checkpoint).toEqual(done.checkpoint);
   });
 
   it('stays at the one resumed from while the engine reads again, then moves on', async () => {

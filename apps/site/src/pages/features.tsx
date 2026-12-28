@@ -23,6 +23,8 @@ const PROCESSOR = '/examples/processor/';
 const AGENTS_GUIDE = '/docs/agents/';
 const DEVTOOLS_GUIDE = '/docs/devtools/';
 const PLANT_DEVTOOLS = '/examples/dashboards/plant/isoloop/?devtools=1';
+const FEDERATION_GUIDE = '/docs/module-federation/';
+const EDITOR = '/examples/#editor';
 const MARKETS_TOOLS =
   'https://github.com/isoloop/web/blob/main/apps/dashboards/markets/src/isoloop/contracts.ts';
 
@@ -276,6 +278,16 @@ function Features({ samples, features, examples, alternatives }: SiteData): VNod
               key === 'react' ? samples.react : key === 'preact' ? samples.preact : samples.vanilla,
           }))}
         />
+      </>
+    ),
+    'federation-links': (
+      <>
+        <p>
+          <a href={FEDERATION_GUIDE}>{f.federation.guide}</a>
+        </p>
+        <p>
+          <a href={EDITOR}>{f.federation.example}</a>
+        </p>
       </>
     ),
     'safety-facts': (

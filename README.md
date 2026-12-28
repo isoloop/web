@@ -16,6 +16,7 @@ The [Isoloop](https://github.com/isoloop/isoloop) website, its examples and its 
 | [`apps/bench/plant`](apps/bench/plant) | plant-bench: a frozen copy of the plant dashboard, pinned exactly, measured on bench machine 1 at every minor and major Isoloop release. Its results are the figures the site publishes. Never deployed. |
 | [`apps/bench/js`](apps/bench/js) | js-bench: plain JavaScript work (no components, no DOM) on the main thread, in plain Workers and in Isoloop's placements, in operations per second. Run on bench machine 1 before every Isoloop release ([the machines](apps/bench/machines.md)). Never deployed. |
 | [`apps/processor`](apps/processor) | Background work as headless isolates, placed by `@isoloop/balancer`. The Playground: add tasks, set each one's CPU, block or crash it, and watch the balancer move it between worker pools. The File processor: groups of processors share a seeded stream of synthetic files through the bus's consumer groups, measured on a worker each, in one pool and with the balancer ([results](apps/processor/comparison/README.md)). [Live](https://isoloop.dev/examples/processor/) |
+| [`apps/editor`](apps/editor) | An editor for large NDJSON logs, from three separately built parts: a React shell, and a Preact editor and a headless parsing engine it loads with Module Federation. Query and scroll a file while it parses, and block or crash either part. Three builds of the same parts: native, native with the engine in a worker, and Isoloop ([measured](apps/editor/shell/comparison/results)). [Live on the preview site](https://next.isoloop.dev/examples/editor/) |
 
 ## Browser support
 
@@ -48,7 +49,7 @@ Each app keeps a `CHANGELOG.md`, written by [Changesets](.changeset/README.md) (
 
 1. **Every change** to an app or a shared package adds a changeset (`pnpm changeset`), or carries the `no-changeset` label when it's internal-only. CI checks it.
 2. **To release,** run `pnpm release:version` on a branch (not `pnpm version`, which is pnpm's own command). It bumps each app's version from the pending changesets and writes its changelog section. Merge that PR.
-3. **Tag** the merge commit `<app>-v<version>`, with the version from the app's `package.json` (for example `plant-v0.2.1`). Each tag goes on its own commit, since GitHub Pages names a deployment after its commit.
+3. **Tag** the merge commit `<app>-v<version>`, with the version from the app's `package.json` (for example `plant-v0.2.1`; the editor's is `apps/editor/shell/package.json`). Tags can share that commit: GitHub Pages keeps the first deploy of a commit, so push `site-v*` first, then the app tags, one per push ([AGENTS.md](AGENTS.md#releases)).
 4. **The release run** checks, deploys, and then creates a GitHub Release for the tag with the changelog section as its notes.
 
 ### Publishing queue
