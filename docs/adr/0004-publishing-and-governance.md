@@ -110,7 +110,7 @@ A workflow reads each merged PR's Site impact line in both repos. "Update needed
 
 ### 8. After a deploy
 
-A CI job checks the live pages once the CDN serves the new version, and reports in the release run. Each deploy tag goes on its own commit: GitHub Pages names a deployment after its commit, so a second deploy of the same commit doesn't replace the first (seen on 2026-11-14). (See [the amendment](#amended-tags-may-share-a-commit-2026-12-28).)
+A CI job checks the live pages once the CDN serves the new version, and reports in the release run. Each deploy tag goes on its own commit: GitHub Pages names a deployment after its commit, so a second deploy of the same commit doesn't replace the first (seen on 2026-11-14).
 
 #### Amended: tags may share a commit (2026-12-28)
 
