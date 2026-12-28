@@ -1,7 +1,8 @@
-// The app tags release.yml runs on: each one's E2E and its release notes point
-// at that app's own folder. An app missing from the E2E expression would run
-// markets' tests instead, and one missing from release-notes.sh would fail the
-// run after the deploy.
+// The app tags release.yml runs on: each one's E2E, its release notes and its
+// smoke test on the live site (deploy.yml) point at that app's own folder. An
+// app missing from the E2E expression would run markets' tests instead, one
+// missing from release-notes.sh would fail the run after the deploy, and one
+// missing from the smoke matrix would ship with nothing checking it live.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -12,6 +13,22 @@ const tags = [...(/^ {4}tags: \[(.*)\]$/m.exec(yaml)?.[1] ?? '').matchAll(/'([a-
   (m) => m[1] ?? '',
 );
 const apps = tags.filter((t) => t !== 'site' && t !== 'next');
+
+/** Where the site serves each app, under /examples/ (scripts/assemble-site.sh). */
+const ADDRESS: Readonly<Record<string, string>> = {
+  markets: 'dashboards/markets',
+  plant: 'dashboards/plant',
+  basic: 'basic',
+  processor: 'processor',
+  editor: 'editor',
+};
+
+/** deploy.yml's smoke matrix: each app's folder under apps/, and its address. */
+const smoke = [
+  ...readFileSync('.github/workflows/deploy.yml', 'utf8').matchAll(
+    /^ {10}- \{ app: (\S+), path: (\S+) \}$/gm,
+  ),
+].map((m) => `apps/${m[1]} at ${m[2]}`);
 
 /** The app the `apps:` expression gives a tag: its own case, or the last value for any other. */
 function e2eApp(tag: string): string | undefined {
@@ -44,6 +61,12 @@ void describe('release.yml app tags', () => {
       assert.equal(notesDir(tag), dir);
     });
   }
+  void it('each app has one smoke test on the live site, at its own address', () => {
+    assert.deepEqual(
+      smoke.toSorted(),
+      apps.map((app) => `apps/${e2eApp(`${app}-v0.1.0`)} at ${ADDRESS[app]}`).toSorted(),
+    );
+  });
   void it('site-v*: its notes are the site’s', () => {
     assert.equal(notesDir('site-v0.1.0'), 'apps/site');
   });
