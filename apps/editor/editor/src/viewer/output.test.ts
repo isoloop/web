@@ -878,6 +878,23 @@ describe('a plain query’s lines once its output is whole (`renew`)', () => {
     expect(pending).toHaveLength(0);
   });
 
+  it('says nothing of an answer to come when the lost request fails after a stop', async () => {
+    const { pages, pending, runs, tick } = await loaded(0, 50);
+    pages.renew();
+    const [lost] = pending.splice(0);
+    pages.hold();
+    pages.probe();
+    pending.splice(0)[0]?.resolve(runPage('b', 0, 1, 0));
+    await settle();
+    lost?.reject(new Error('timeout'));
+    await settle();
+    for (let i = 0; i < 40; i += 1) tick(RETRY_MS);
+    expect(pages.reads.failed).toBe(1);
+    expect(pending).toHaveLength(0);
+    expect(pages.unanswered).toBe(false);
+    expect(runs(0, 50)).toBe('a');
+  });
+
   it('drops nothing for the stop’s one-line reply, or a reply from before', async () => {
     const { pages, pending, runs } = await loaded(0, 50);
     pages.show(300, 350, TOTAL);

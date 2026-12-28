@@ -85,8 +85,9 @@ const workerReads = (page: Page, how: 'slow' | 'fail') =>
 /**
  * Drops the engine's page replies that have `text` in them, as if it crashed
  * before it sent them: with real timing that moment is too short to hit
- * (isoloop/web#520). A restarted engine gets a new worker, which sends as
- * usual.
+ * (isoloop/web#520). In native + worker a restarted engine gets a new worker,
+ * which sends as usual. In the default build the bus's worker drops them too,
+ * so it goes on after the engine restarts.
  */
 const dropReplies = (page: Page, text: string) =>
   Promise.all(
@@ -434,6 +435,7 @@ async function showsPlainLines(page: Page): Promise<void> {
     '{"n":30}',
   );
   await expect(output(page).locator('.viewer-row[data-pending]')).toHaveCount(0);
+  await expect(output(page).locator('[data-unanswered]')).toHaveCount(0);
 }
 
 /** Crashes the engine three times, each once it's up, and waits for it to come back. */
@@ -445,6 +447,46 @@ async function crashThrice(page: Page): Promise<void> {
     // oxlint-enable eslint/no-await-in-loop
   }
 }
+
+test('isoloop: a request for lines scrolled past that gets no answer says nothing once every line in view has loaded (isoloop/web#551)', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('./?editor=main');
+  await openMade(page, 'long', LINES);
+  await outputDone(page, LINES);
+  const to = (n: number) =>
+    output(page)
+      .locator('.viewer-port')
+      .evaluate(
+        (el, top) => {
+          el.scrollTop = top;
+        },
+        (n - 1) * 20,
+      );
+  const row = (n: number) => output(page).locator(`.viewer-row[data-line="${n}"]`);
+  const unanswered = output(page).locator('[data-unanswered]');
+  // As when a bus crash loses the answer to the middle's lines.
+  await dropReplies(page, '"from":30000,');
+  await to(30_051);
+  await expect(row(30_051)).toHaveAttribute('data-pending', '');
+  await expect.poll(() => dropped(page)).toBeGreaterThan(0);
+  await to(50_051);
+  await expect(row(50_051).locator('.viewer-text')).toHaveText(/^\{"n":50051,/);
+  // The first request fails 5 s after it was sent.
+  await expect(output(page)).not.toHaveAttribute('data-page-failed', '0', { timeout: 15_000 });
+  await afterStopPage(page);
+  await expect(output(page).locator('.viewer-row[data-pending]')).toHaveCount(0);
+  await expect(unanswered).toHaveCount(0);
+
+  // Back at the missing lines it does say it, and it goes with them out of view.
+  await to(30_051);
+  await expect(unanswered).toHaveText('The engine isn’t answering; lines will show when it does.', {
+    timeout: 15_000,
+  });
+  await to(50_051);
+  await expect(unanswered).toHaveCount(0);
+});
 
 for (const [build, path] of [
   ['isoloop', './'],

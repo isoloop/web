@@ -448,6 +448,47 @@ describe('createPages', () => {
     expect(waited).toBe(RETRY_MS);
   });
 
+  it('says that the engine isn’t answering only while a line in view is missing (isoloop/web#551)', async () => {
+    const e = fakeEngine(100_000);
+    e.pages.show(0, 50, 100_000);
+    await e.flush();
+    // Asked for, then scrolled past: its request fails after the reply for the view.
+    e.pages.show(50_000, 50_050, 100_000);
+    const [passed] = e.pending.splice(0);
+    e.pages.show(90_000, 90_050, 100_000);
+    await e.flush();
+    passed?.reject(new Error('timeout'));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(e.pages.reads.failed).toBe(1);
+    expect(e.pages.unanswered).toBe(false);
+    e.tick(MAX_RETRY_MS);
+    expect(e.pending).toHaveLength(0);
+
+    // The view moves to a missing line, and the engine doesn't answer.
+    e.pages.show(50_000, 50_050, 100_000);
+    e.pending.splice(0).forEach((p) => p.reject(new Error('timeout')));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(e.pages.unanswered).toBe(true);
+    // Back to lines that are there, and again to the missing ones: each redraws.
+    let before = e.changes;
+    e.pages.show(0, 50, 100_000);
+    expect(e.pages.unanswered).toBe(false);
+    expect(e.changes).toBe(before + 1);
+    before = e.changes;
+    // One line past the end of a loaded block is enough.
+    e.pages.show(150, 201, 100_000);
+    expect(e.pages.unanswered).toBe(true);
+    expect(e.changes).toBe(before + 1);
+    before = e.changes;
+    // The last missing line comes.
+    e.tick(MAX_RETRY_MS);
+    await e.flush();
+    expect(e.pages.unanswered).toBe(false);
+    expect(e.changes).toBeGreaterThan(before);
+  });
+
   it('asks nothing of an engine that is down for good, and says nothing of an answer to come', async () => {
     const e = fakeEngine(1_000);
     e.pages.show(0, 200, 1_000);

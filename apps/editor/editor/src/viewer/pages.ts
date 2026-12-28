@@ -125,7 +125,11 @@ export interface Pages {
   /** Stops asking; replies on the way are ignored. */
   stop(): void;
   readonly reads: Readonly<PageReads>;
-  /** The last request failed and no reply has come since: the engine isn't answering. */
+  /**
+   * The view has lines missing, and a request for lines has failed since the
+   * last reply: the engine isn't answering. False while every line in view is
+   * there, whatever became of a request for others (isoloop/web#551).
+   */
   readonly unanswered: boolean;
   /** Why the lines can't be paged, from a reply, until the next `reset` or `resume`. */
   readonly unavailable: PageReply['unavailable'];
@@ -212,6 +216,18 @@ export function createPages(options: PagesOptions): Pages {
     }
     return wait === undefined ? undefined : { wait };
   };
+
+  /** A line in view hasn't come. */
+  const missing = (): boolean => {
+    if (view.end <= view.first) return false;
+    for (let b = blockOf(view.first); b <= blockOf(view.end - 1); b += 1) {
+      const start = b * BLOCK_LINES;
+      const loaded = start + (blocks.get(b)?.lines.length ?? 0);
+      if (loaded < Math.min(start + BLOCK_LINES, view.end)) return true;
+    }
+    return false;
+  };
+  const unanswered = (): boolean => failures > 0 && missing();
 
   /** Keeps the blocks nearest the view, dropping the farthest past KEEP_BLOCKS. */
   const trim = (): void => {
@@ -365,7 +381,9 @@ export function createPages(options: PagesOptions): Pages {
 
   return {
     show(first, end, total) {
+      const said = unanswered();
       view = { first: Math.max(0, first), end: Math.min(end, total), total };
+      if (unanswered() !== said) onChange();
       pump();
     },
     line(index) {
@@ -434,7 +452,7 @@ export function createPages(options: PagesOptions): Pages {
     },
     reads,
     get unanswered() {
-      return failures > 0;
+      return unanswered();
     },
     get unavailable() {
       return unavailable;
