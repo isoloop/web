@@ -13,7 +13,7 @@
 // reply comes. A reply that says the output can't be paged (`unavailable`,
 // decision 79) stops the asking until the next `reset`, or, for an aggregate
 // the parse stopped in the middle of, until the parse goes on (`resume`).
-import type { PageReply } from 'editor-contracts';
+import type { PageReply, Progress } from 'editor-contracts';
 import { busSize } from './size.ts';
 
 export type { PageReply };
@@ -81,6 +81,19 @@ export interface Pages {
    */
   refresh(): void;
   /**
+   * Asks for the view's lines again and keeps every page until a reply has
+   * some: for a plain query's lines once its output is whole. An engine that
+   * crashes before it answers leaves the lines that had come. The first reply
+   * with lines drops all the earlier ones as it puts its own in, so the pages
+   * never hold lines from before and after it. {@link hold} ends the asking.
+   */
+  renew(): void;
+  /**
+   * The parse stopped, so lines asked for again ({@link renew}) may never
+   * come: only lines that hadn't loaded are asked for, until `resume`.
+   */
+  hold(): void;
+  /**
    * Asks for the first line, whatever the view, so a reply's `unavailable`
    * comes: for an output whose records say it has no lines, which may be
    * because the engine dropped it over the memory cap, and for one whose
@@ -93,8 +106,9 @@ export interface Pages {
    * The parse goes on after a stop, as when its engine restarted: an
    * aggregate that was incomplete is being made again, so its lines are asked
    * for again. Any other output's pages, and one over the memory cap, stay
-   * as they are. Replies on the way are ignored: one from before the restart
-   * could still say the aggregate is incomplete.
+   * as they are, and what {@link hold} ended goes on. Replies on the way are
+   * ignored: one from before the restart could still say the aggregate is
+   * incomplete.
    */
   resume(): void;
   /**
@@ -134,6 +148,14 @@ export interface PagesOptions {
   later?: (fn: () => void, ms: number) => void;
 }
 
+/**
+ * Tells the pages whether the engine is down for good, from the newest
+ * record. No record, as for a moment after a bus crash, says nothing of it.
+ */
+export function hearDown(pages: Pick<Pages, 'setDown'>, progress: Progress | undefined): void {
+  if (progress) pages.setDown(progress.blocked === 'engine_down');
+}
+
 const blockOf = (index: number): number => Math.floor(index / BLOCK_LINES);
 
 export function createPages(options: PagesOptions): Pages {
@@ -145,7 +167,7 @@ export function createPages(options: PagesOptions): Pages {
   const asking = new Set<number>();
   const reads: PageReads = { replies: 0, failed: 0, maxBytes: 0, maxCount: 0 };
   let view = { first: 0, end: 0, total: 0 };
-  /** Bumped by `reset`, `refresh` and `resume`, so replies to an earlier generation are dropped. */
+  /** Bumped by `reset`, `refresh`, `renew` and `resume`, so replies to an earlier generation are dropped. */
   let generation = 0;
   let stopped = false;
   /** The engine is down for good: nothing is asked. */
@@ -162,6 +184,8 @@ export function createPages(options: PagesOptions): Pages {
   let probing: { waiting: boolean; failures: number } | undefined;
   /** The last probe's reply had no lines and no code. */
   let empty = false;
+  /** Every page is from before the last `renew`; `held` once the parse stopped (`hold`). */
+  let renewing: 'asking' | 'held' | undefined;
 
   /** The next request the view needs, nearest its top first, or none. */
   const nextAsk = (): { block: number; ask: PageAsk } | { wait: number } | undefined => {
@@ -172,7 +196,10 @@ export function createPages(options: PagesOptions): Pages {
       const start = b * BLOCK_LINES;
       const stop = Math.min(start + BLOCK_LINES, view.total);
       const have = blocks.get(b);
-      const from = start + (have?.lines.length ?? 0);
+      const loaded = start + (have?.lines.length ?? 0);
+      if (loaded >= stop && renewing !== 'asking') continue;
+      // A reply that replaces the pages starts at a block's first line.
+      const from = renewing === undefined ? loaded : start;
       if (from >= stop) continue;
       const due = have?.notBefore ?? 0;
       if (due > now()) {
@@ -199,6 +226,10 @@ export function createPages(options: PagesOptions): Pages {
       unavailable = reply.unavailable;
       onChange();
       return;
+    }
+    if (renewing !== undefined && reply.from === b * BLOCK_LINES && reply.lines.length > 0) {
+      renewing = undefined;
+      blocks.clear();
     }
     const block = blocks.get(b) ?? { lines: [], cut: new Set<number>(), notBefore: 0 };
     // Only lines that carry on from what the block has: a reply for an
@@ -263,9 +294,16 @@ export function createPages(options: PagesOptions): Pages {
     generation += 1;
     failures = 0;
     empty = false;
+    renewing = undefined;
     blocks.clear();
     asking.clear();
     pump();
+  };
+
+  /** Asks for the view's lines again, over the ones that have come. */
+  const askAgain = (): void => {
+    renewing = 'asking';
+    for (const block of blocks.values()) block.notBefore = 0;
   };
 
   const pump = (): void => {
@@ -342,6 +380,7 @@ export function createPages(options: PagesOptions): Pages {
       asking.clear();
       unavailable = undefined;
       empty = false;
+      renewing = undefined;
       probing = undefined;
       // The old view is another file's: nothing is asked until `show` gives the new one.
       view = { first: 0, end: 0, total: 0 };
@@ -362,9 +401,20 @@ export function createPages(options: PagesOptions): Pages {
       }
       generation += 1;
       asking.clear();
+      if (renewing === 'held') askAgain();
       pump();
     },
     refresh,
+    renew() {
+      generation += 1;
+      failures = 0;
+      asking.clear();
+      askAgain();
+      pump();
+    },
+    hold() {
+      if (renewing === 'asking') renewing = 'held';
+    },
     setDown(on) {
       if (on === down) return;
       down = on;
