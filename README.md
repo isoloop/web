@@ -49,7 +49,7 @@ Each app keeps a `CHANGELOG.md`, written by [Changesets](.changeset/README.md) (
 
 1. **Every change** to an app or a shared package adds a changeset (`pnpm changeset`), or carries the `no-changeset` label when it's internal-only. CI checks it.
 2. **To release,** run `pnpm release:version` on a branch (not `pnpm version`, which is pnpm's own command). It bumps each app's version from the pending changesets and writes its changelog section. Merge that PR.
-3. **Tag** the merge commit `<app>-v<version>`, with the version from the app's `package.json` (for example `plant-v0.2.1`). Each tag goes on its own commit, since GitHub Pages names a deployment after its commit.
+3. **Tag** the merge commit `<app>-v<version>`, with the version from the app's `package.json` (for example `plant-v0.2.1`; the editor's is `apps/editor/shell/package.json`). Tags can share that commit: GitHub Pages keeps the first deploy of a commit, so push `site-v*` first, then the app tags, one per push ([AGENTS.md](AGENTS.md#releases)).
 4. **The release run** checks, deploys, and then creates a GitHub Release for the tag with the changelog section as its notes.
 
 ### Publishing queue
