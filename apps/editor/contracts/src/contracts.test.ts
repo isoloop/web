@@ -39,6 +39,13 @@ const valid = (schema: (typeof list.topics)[number]['schema'], value: unknown): 
   return r.issues === undefined;
 };
 
+/** What the bus keeps of a `query` record. */
+const readQuery = (value: unknown): unknown => {
+  const r = query.schema['~standard'].validate(value);
+  if (r instanceof Promise || r.issues) throw new Error('refused');
+  return r.value;
+};
+
 const keys = (n: number): Record<string, number> =>
   Object.fromEntries(Array.from({ length: n }, (_, i) => [`k${i}`, 1]));
 const statsWith = (map: 'byLevel' | 'byService' | 'fields', value: Record<string, number>) => ({
@@ -74,8 +81,8 @@ describe('the editor topics', () => {
   });
 
   it('carry the engine contract’s shapes', () => {
-    // The query box adds the plan's id (decision 88); the rest is the contract's plan.
-    expectTypeOf<Omit<OutputOf<typeof query>, 'planId'>>().toEqualTypeOf<QueryPlan>();
+    // The query box adds the plan's id (decision 88) and the typed text; the rest is the contract's plan.
+    expectTypeOf<Omit<OutputOf<typeof query>, 'planId' | 'text'>>().toEqualTypeOf<QueryPlan>();
     expectTypeOf<OutputOf<typeof query>['planId']>().toEqualTypeOf<string>();
     // The engine's bus wiring adds the open file's id and size (decisions 85
     // and 86), the plan's id and the output's line count (decision 88); the
@@ -216,6 +223,17 @@ describe('the editor topics', () => {
     expect(valid(query.schema, { groupBy: ['service'], planId: newPlanId() })).toBe(true);
     expect(valid(query.schema, {})).toBe(false);
     expect(valid(query.schema, { planId: '' })).toBe(false);
+  });
+
+  it('keep the text a query was typed as, which a record may lack (isoloop/web#539)', () => {
+    const typed = { filter: [{ field: 'n', eq: 7 }], planId: 'p1', text: 'n=7 ' };
+    // The bus keeps what the schema gives, and it drops a field it doesn't know.
+    expect(readQuery(typed)).toEqual(typed);
+    expect(readQuery({ planId: 'p1', text: '' })).toEqual({ planId: 'p1', text: '' });
+    expect(readQuery({ planId: 'p1' })).toEqual({ planId: 'p1' });
+    expect(valid(query.schema, { planId: 'p1', text: 7 })).toBe(false);
+    // An editor that restarts reads it back.
+    expect(EDITOR_GRANTS.subscribe).toContain(query.name);
   });
 
   it('give each plan a fresh id', () => {

@@ -82,6 +82,60 @@ const workerReads = (page: Page, how: 'slow' | 'fail') =>
     ),
   );
 
+/**
+ * Drops the engine's page replies that have `text` in them, as if it crashed
+ * before it sent them: with real timing that moment is too short to hit
+ * (isoloop/web#520). In native + worker a restarted engine gets a new worker,
+ * which sends as usual. In the default build the bus's worker drops them too,
+ * so it goes on after the engine restarts.
+ */
+const dropReplies = (page: Page, text: string) =>
+  Promise.all(
+    page.workers().map((w) =>
+      w.evaluate((want) => {
+        Reflect.set(globalThis, 'dropped', 0);
+        // A worker's own postMessage (native + worker), and a port's (the bus).
+        for (const target of [globalThis, MessagePort.prototype]) {
+          const post: unknown = Reflect.get(target, 'postMessage');
+          if (typeof post !== 'function') continue;
+          Reflect.set(target, 'postMessage', function drop(this: unknown, ...args: unknown[]) {
+            let sent = '';
+            try {
+              sent = JSON.stringify(args[0]) ?? '';
+            } catch {
+              // Not a page reply: those are plain data.
+            }
+            if (sent.includes('"lines":[') && sent.includes(want)) {
+              Reflect.set(globalThis, 'dropped', Number(Reflect.get(globalThis, 'dropped')) + 1);
+              return;
+            }
+            Reflect.apply(post, this ?? globalThis, args);
+          });
+        }
+      }, text),
+    ),
+  );
+
+/** How many replies {@link dropReplies} has dropped. */
+const dropped = async (page: Page): Promise<number> => {
+  const each = await Promise.all(
+    page.workers().map((w) => w.evaluate(() => Number(Reflect.get(globalThis, 'dropped') ?? 0))),
+  );
+  return each.reduce((a, b) => a + b, 0);
+};
+
+/** The final count of LINES lines, as a page reply's JSON has it. */
+const FINAL_COUNT = JSON.stringify(`{"count":${LINES}}`);
+
+/** Types `| count` and waits until it's whole, its final line dropped on the way. */
+async function finalCountDropped(page: Page): Promise<void> {
+  await dropReplies(page, FINAL_COUNT);
+  await typeQuery(page, '| count');
+  await outputDone(page, 1);
+  await expect.poll(() => dropped(page)).toBeGreaterThan(0);
+  await expect(lineOne(page)).toHaveText('');
+}
+
 /** Ends the engine's writer worker, as a browser short of memory can. */
 async function loseWriter(page: Page): Promise<void> {
   const writer = page.workers().findLast((w) => /\/writer\.worker-/.test(w.url()));
@@ -324,6 +378,66 @@ const engineDown = (page: Page) =>
     'The engine stopped: the crash control ended its worker',
   );
 
+/** The editor's one message for an engine that is down, and none from its viewers (isoloop/web#533). */
+async function saysReload(page: Page): Promise<void> {
+  await expect(editor(page).getByRole('alert')).toHaveText(
+    'The engine stopped. Reload the page to start it again.',
+  );
+  await expect(page.locator('[data-unanswered]')).toHaveCount(0);
+}
+
+/** Longer than a page request waits for its reply: one left waiting has failed since. */
+const afterTimeout = (page: Page) => page.waitForTimeout(6_000);
+
+const VIEWERS = ['input', 'output'] as const;
+const viewer = (page: Page, of: (typeof VIEWERS)[number]) => page.locator(`[data-viewer="${of}"]`);
+
+/** Scrolls both viewers to their ends. */
+const toEnds = (page: Page) =>
+  Promise.all(
+    VIEWERS.map((of) =>
+      viewer(page, of)
+        .locator('.viewer-port')
+        .evaluate((el) => {
+          el.scrollTop = el.scrollHeight;
+        }),
+    ),
+  );
+
+/** Page requests both viewers have had an answer to, or none in time. */
+const requests = (page: Page) =>
+  Promise.all(
+    VIEWERS.map((of) =>
+      viewer(page, of).evaluate((el) => [el.dataset['pageReplies'], el.dataset['pageFailed']]),
+    ),
+  );
+
+/**
+ * Types `| fields n`, and waits until its output is whole: its first page has
+ * loaded, and the engine's answer when that page is asked for again is dropped.
+ */
+async function plainLinesDropped(page: Page): Promise<void> {
+  await workerReads(page, 'slow');
+  await typeQuery(page, '| fields n');
+  await expect(lineOne(page)).toHaveText('{"n":1}');
+  await expect(output(page)).not.toHaveAttribute('data-done');
+  await dropReplies(page, JSON.stringify('{"n":1}'));
+  await outputDone(page, LINES);
+  await expect.poll(() => dropped(page)).toBeGreaterThan(0);
+}
+
+/** The loaded lines of `| fields n` are in view, every row of it, under the whole output's line count. */
+async function showsPlainLines(page: Page): Promise<void> {
+  await expect(heading(page)).toHaveText(`${LINES.toLocaleString('en')} lines`);
+  await expect(output(page)).not.toHaveAttribute('data-unavailable');
+  await expect(lineOne(page)).toHaveText('{"n":1}');
+  await expect(output(page).locator('.viewer-row[data-line="30"] .viewer-text')).toHaveText(
+    '{"n":30}',
+  );
+  await expect(output(page).locator('.viewer-row[data-pending]')).toHaveCount(0);
+  await expect(output(page).locator('[data-unanswered]')).toHaveCount(0);
+}
+
 /** Crashes the engine three times, each once it's up, and waits for it to come back. */
 async function crashThrice(page: Page): Promise<void> {
   for (let n = 1; n <= 3; n += 1) {
@@ -334,10 +448,153 @@ async function crashThrice(page: Page): Promise<void> {
   }
 }
 
+test('isoloop: a request for lines scrolled past that gets no answer says nothing once every line in view has loaded (isoloop/web#551)', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('./?editor=main');
+  await openMade(page, 'long', LINES);
+  await outputDone(page, LINES);
+  const to = (n: number) =>
+    output(page)
+      .locator('.viewer-port')
+      .evaluate(
+        (el, top) => {
+          el.scrollTop = top;
+        },
+        (n - 1) * 20,
+      );
+  const row = (n: number) => output(page).locator(`.viewer-row[data-line="${n}"]`);
+  const unanswered = output(page).locator('[data-unanswered]');
+  // As when a bus crash loses the answer to the middle's lines.
+  await dropReplies(page, '"from":30000,');
+  await to(30_051);
+  await expect(row(30_051)).toHaveAttribute('data-pending', '');
+  await expect.poll(() => dropped(page)).toBeGreaterThan(0);
+  await to(50_051);
+  await expect(row(50_051).locator('.viewer-text')).toHaveText(/^\{"n":50051,/);
+  // The first request fails 5 s after it was sent.
+  await expect(output(page)).not.toHaveAttribute('data-page-failed', '0', { timeout: 15_000 });
+  await afterStopPage(page);
+  await expect(output(page).locator('.viewer-row[data-pending]')).toHaveCount(0);
+  await expect(unanswered).toHaveCount(0);
+
+  // Back at the missing lines it does say it, and it goes with them out of view.
+  await to(30_051);
+  await expect(unanswered).toHaveText('The engine isn’t answering; lines will show when it does.', {
+    timeout: 15_000,
+  });
+  await to(50_051);
+  await expect(unanswered).toHaveCount(0);
+});
+
 for (const [build, path] of [
   ['isoloop', './'],
   ['native + worker', './native-workers/'],
 ] as const) {
+  test(`${build}: a plain query keeps its loaded lines when the engine crashes at its end and can't read the file again`, async ({
+    page,
+    browserName,
+  }, info) => {
+    test.skip(browserName === 'firefox', 'Firefox reads on in a file that changed');
+    test.setTimeout(120_000);
+    const file = info.outputPath('growing.ndjson');
+    await openDisk(page, file, () => page.goto(path));
+    await plainLinesDropped(page);
+    await pressCrash(page, 'engine');
+    await appendFile(file, line(LINES + 1));
+    await stopped(page);
+    await afterStopPage(page);
+    await showsPlainLines(page);
+    // The lost request has failed since, and nothing more is asked.
+    await afterTimeout(page);
+    await showsPlainLines(page);
+    const before = await requests(page);
+    await page.waitForTimeout(2_000);
+    expect(await requests(page)).toEqual(before);
+  });
+
+  test(`${build}: a plain query keeps its loaded lines after the engine's fourth crash at its end`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto(path);
+    await openMade(page, 'long', LINES);
+    await outputDone(page, LINES);
+    await crashThrice(page);
+    await plainLinesDropped(page);
+    // The lost request fails with the engine in native + worker: its message
+    // never shows beside the one that says to reload, not even for a frame.
+    await editor(page).evaluate((el) => {
+      new MutationObserver(() => {
+        const down = el
+          .querySelector('[role="alert"]')
+          ?.textContent?.startsWith('The engine stopped');
+        if (down && el.querySelector('[data-unanswered]')) el.dataset['saidBoth'] = '';
+      }).observe(el, { subtree: true, childList: true });
+    });
+    await pressCrash(page, 'engine');
+    await engineDown(page);
+    await showsPlainLines(page);
+    await afterTimeout(page);
+    await showsPlainLines(page);
+    await saysReload(page);
+    await expect(editor(page)).not.toHaveAttribute('data-said-both');
+  });
+
+  test(`${build}: a whole count whose final line never came shows no lines when the restarted engine can't read the file`, async ({
+    page,
+    browserName,
+  }, info) => {
+    test.skip(browserName === 'firefox', 'Firefox reads on in a file that changed');
+    test.setTimeout(120_000);
+    const file = info.outputPath('growing.ndjson');
+    await openDisk(page, file, () => page.goto(path));
+    await finalCountDropped(page);
+    await pressCrash(page, 'engine');
+    await appendFile(file, line(LINES + 1));
+    await stopped(page);
+    await showsNoCount(page);
+    // The final line's own request fails 5 s after it was sent: the engine
+    // has answered since, so the page doesn't say that it isn't answering.
+    await page.waitForTimeout(6_000);
+    await showsNoCount(page);
+    await expect(output(page).locator('[data-unanswered]')).toHaveCount(0);
+
+    // Opened again, it's counted again.
+    const input = page.getByRole('region', { name: 'Files' }).locator('input[type=file]');
+    await input.setInputFiles(file);
+    await outputDone(page, 1);
+    await expect(lineOne(page)).toHaveText(`{"count":${LINES + 1}}`);
+    await expect(heading(page)).toHaveText('1 lines');
+  });
+
+  test(`${build}: a whole count whose final line never came shows no lines after the engine's fourth crash`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto(path);
+    await openMade(page, 'long', LINES);
+    await outputDone(page, LINES);
+    await crashThrice(page);
+    await finalCountDropped(page);
+    await pressCrash(page, 'engine');
+    await engineDown(page);
+    await showsNoCount(page);
+    await expect(editor(page).locator('output')).toHaveAttribute('data-blocked', 'engine_down');
+    await saysReload(page);
+    // The final line's own request was still waiting.
+    await afterTimeout(page);
+    await showsNoCount(page);
+    await saysReload(page);
+    if (build === 'isoloop') {
+      // An editor that restarts has no line of it either.
+      await killEditor(page);
+      await showsNoCount(page);
+      await saysReload(page);
+    }
+  });
+
   test(`${build}: a count the engine's fourth crash stops partway shows no lines, whatever comes after`, async ({
     page,
   }) => {
@@ -354,8 +611,8 @@ for (const [build, path] of [
     const noCount = async () => {
       await showsNoCount(page);
       await expect(editor(page).locator('output')).toHaveAttribute('data-blocked', 'engine_down');
-      // The status bar says why; the editor has no message for it.
-      await expect(editor(page).getByRole('alert')).toHaveCount(0);
+      // The status bar says why.
+      await saysReload(page);
     };
     await noCount();
 
@@ -369,6 +626,112 @@ for (const [build, path] of [
       await killEditor(page);
       await noCount();
     }
+  });
+
+  test(`${build}: once the engine is down the editor says to reload, and the viewers ask it for nothing more`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto(path);
+    await openMade(page, 'long', LINES);
+    await outputDone(page, LINES);
+    await crashThrice(page);
+    // A plan's id, so a query typed later would show.
+    const plan = await typeQuery(page, '| fields n, msg');
+    await expect(output(page)).toHaveAttribute('data-plan', plan);
+    await outputDone(page, LINES);
+    const file = (await output(page).getAttribute('data-file')) ?? '';
+    await expect(lineOne(page)).toHaveText(/^\{"n":1,/);
+    await pressCrash(page, 'engine');
+    await engineDown(page);
+    await saysReload(page);
+    const before = await requests(page);
+    await toEnds(page);
+    const blank = async () => {
+      for (const of of VIEWERS) {
+        // oxlint-disable eslint/no-await-in-loop -- one viewer, then the other
+        const last = viewer(page, of).locator(`.viewer-row[data-line="${LINES}"]`);
+        await expect(last).toHaveAttribute('data-pending', '');
+        await expect(viewer(page, of).locator('[data-lines]')).toHaveText(
+          `${LINES.toLocaleString('en')} lines`,
+        );
+        // oxlint-enable eslint/no-await-in-loop
+      }
+    };
+    await blank();
+    await afterTimeout(page);
+    await blank();
+    await saysReload(page);
+
+    // Another query and another file change nothing: the page's record names the ones from before.
+    await typeQuery(page, '| count by n');
+    const other = await openMade(page, 'short', 1_000);
+    expect(other.id).not.toBe(file);
+    await afterStopPage(page);
+    await expect(output(page)).toHaveAttribute('data-plan', plan);
+    for (const of of VIEWERS)
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one viewer, then the other
+      await expect(viewer(page, of)).toHaveAttribute('data-file', file);
+    await blank();
+    await saysReload(page);
+    expect(await requests(page)).toEqual(before);
+    if (build !== 'isoloop') return;
+
+    // An editor that restarts now has no lines, and asks for none.
+    await killEditor(page);
+    await saysReload(page);
+    await afterTimeout(page);
+    await saysReload(page);
+    expect(await requests(page)).toEqual([
+      ['0', '0'],
+      ['0', '0'],
+    ]);
+  });
+
+  test(`${build}: a page request that fails while the engine restarts says that lines will show, and they do`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto(path);
+    await openMade(page, 'long', LINES);
+    await outputDone(page, LINES);
+    // The third restart in a row waits a second: time to scroll with no engine.
+    for (let n = 1; n <= 2; n += 1) {
+      // oxlint-disable eslint/no-await-in-loop -- one crash, then its restart, before the next
+      await pressCrash(page, 'engine');
+      await expect(page.locator('.status-bar [data-restarts]')).toHaveText(`Engine restarts: ${n}`);
+      // oxlint-enable eslint/no-await-in-loop
+    }
+    await outputDone(page, LINES);
+    // The message goes as soon as the engine answers, so the page notes it.
+    await Promise.all(
+      VIEWERS.map((of) =>
+        viewer(page, of).evaluate((el) => {
+          new MutationObserver(() => {
+            const said = el.querySelector('[data-unanswered]')?.textContent;
+            if (said) el.dataset['said'] = said;
+          }).observe(el, { subtree: true, childList: true });
+        }),
+      ),
+    );
+    await pressCrash(page, 'engine');
+    await page.waitForTimeout(200);
+    await toEnds(page);
+    for (const of of VIEWERS) {
+      // oxlint-disable eslint/no-await-in-loop -- one viewer, then the other
+      // On the bus a request fails only after 5 s.
+      await expect(viewer(page, of)).toHaveAttribute(
+        'data-said',
+        'The engine isn’t answering; lines will show when it does.',
+        { timeout: 15_000 },
+      );
+      await expect(
+        viewer(page, of).locator(`.viewer-row[data-line="${LINES}"] .viewer-text`),
+      ).toHaveText(new RegExp(`^\\{"n":${LINES},`), { timeout: 15_000 });
+      await expect(viewer(page, of).locator('[data-unanswered]')).toHaveCount(0);
+      // oxlint-enable eslint/no-await-in-loop
+    }
+    await expect(editor(page).getByRole('alert')).toHaveCount(0);
   });
 
   test(`${build}: a whole count and a plain query’s lines stay after the engine's fourth crash`, async ({

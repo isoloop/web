@@ -5,7 +5,8 @@
 // of the file will never be finished. Not the last record as it is: a
 // restarted engine's first names no file, and the viewer keeps its lines then.
 //
-// The Isoloop build publishes it on the bus (`watchEngineDown`); native +
+// The Isoloop build publishes it on the bus (`watchEngineDown`), and again when
+// the bus restarts, since it has lost the record then (isoloop/web#517); native +
 // worker's page store sets it (src/native/store.ts). Only types come from
 // Isoloop, erased at build, so the native builds carry none of its code: the
 // page hands `watchEngineDown` its topic.
@@ -32,7 +33,10 @@ export function lastNamed(): LastNamed {
 
 /** What the watch needs of the kernel. */
 export type DownKernel = Pick<KernelBus, 'subscribe' | 'publish'> & {
-  on(event: 'isolate:failed', fn: (e: KernelEvents['isolate:failed']) => void): () => void;
+  on<E extends 'isolate:failed' | 'bus:crash'>(
+    event: E,
+    fn: (e: KernelEvents[E]) => void,
+  ): () => void;
 };
 
 /**
@@ -44,7 +48,9 @@ export type DownKernel = Pick<KernelBus, 'subscribe' | 'publish'> & {
  * once more first. The kernel ends the engine's connection before
  * `isolate:failed`, and the new subscription and the publish follow on the
  * same channel: what it reads is the engine's last record, and nothing of the
- * engine's can come after the page's.
+ * engine's can come after the page's. A bus that crashed since the page last
+ * heard the engine may hold no record to read: the page then publishes from
+ * what it heard at once, and again if the bus does hold one.
  * @param topic `parse.progress`.
  * @param engineId The engine isolate's id (src/parts.ts).
  * @returns Stops watching.
@@ -55,10 +61,29 @@ export function watchEngineDown(
   engineId = 'engine',
 ): () => void {
   const named = lastNamed();
+  let failed = false;
+  /** The bus crashed since the last record the page heard: it may hold none. */
+  let emptied = false;
+  const say = (): void => {
+    const down = named.down();
+    if (down) kernel.publish(topic, down).catch((err: unknown) => console.error(err));
+  };
   const offs = [
-    kernel.subscribe(topic, (r) => named.heard(r.value), { from: 'earliest' }),
+    kernel.subscribe(
+      topic,
+      (r) => {
+        emptied = false;
+        named.heard(r.value);
+      },
+      { from: 'earliest' },
+    ),
+    kernel.on('bus:crash', () => {
+      emptied = true;
+      if (failed) say();
+    }),
     kernel.on('isolate:failed', (e) => {
       if (e.id !== engineId) return;
+      failed = true;
       let said = false;
       const off = kernel.subscribe(
         topic,
@@ -66,13 +91,15 @@ export function watchEngineDown(
           if (said) return;
           said = true;
           off();
+          // The page's own, from below or after a bus crash: said already.
+          if (r.value.blocked === 'engine_down') return;
           named.heard(r.value);
-          const down = named.down();
-          if (down) kernel.publish(topic, down).catch((err: unknown) => console.error(err));
+          say();
         },
         { from: 'earliest' },
       );
       offs.push(off);
+      if (emptied) say();
     }),
   ];
   return () => {

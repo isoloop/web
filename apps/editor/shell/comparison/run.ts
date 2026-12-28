@@ -37,13 +37,13 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
-  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { cpus, readArgs } from './args.ts';
+import { forSummary } from './figures.ts';
 import { logFile, requireDisk, SEED, warm } from './files.ts';
 import { stoppedLabel } from 'compare/stopped';
 import { Cleanup, removeFolder } from './cleanup.ts';
@@ -153,7 +153,8 @@ function readResults(dir: string, unreadable: string[] = []): Recorded[] {
     .flatMap((f) => {
       try {
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- files this runner wrote
-        return [JSON.parse(readFileSync(join(dir, f), 'utf8')) as Recorded];
+        const r = JSON.parse(readFileSync(join(dir, f), 'utf8')) as Recorded;
+        return [{ ...r, figures: forSummary(r.pass, r.figures, r.raw) }];
       } catch {
         unreadable.push(join(dir, f));
         return [];
@@ -188,7 +189,7 @@ function writeSummary(out: string): void {
   writeFileSync(join(out, 'summary.md'), text);
 }
 
-/** What each build's page loaded in one undisturbed run, and the code behind the topics, which the native pages load and never use. */
+/** What each build's page loaded in one undisturbed run, and the code behind the topics: the native pages load it and build the schemas with it, but never publish or read a topic. */
 function writeLoaded(out: string, maps: string): void {
   const runs = readResults(join(out, 'undisturbed'));
   const loaded: Partial<Record<Build, ReturnType<typeof sized>>> = {};
@@ -218,9 +219,6 @@ async function main(): Promise<void> {
     const built = spawnSync('pnpm', ['build'], { cwd: DIR, stdio: 'inherit' });
     if (built.status !== 0) throw new Error('the build failed');
   }
-  // For loaded.json, from the pages of this pass.
-  const maps = args.passes.includes('undisturbed') ? buildMaps(args.build) : undefined;
-  if (maps !== undefined) cleanup.add(() => rmSync(maps, { recursive: true, force: true }));
   const readers = args.passes.includes('readers');
   // Always built again: it takes a second, and an old one would be another commit's.
   if (readers && spawnSync('pnpm', ['build:compare'], { cwd: DIR, stdio: 'inherit' }).status !== 0)
@@ -234,7 +232,11 @@ async function main(): Promise<void> {
   // A folder of its own: the only one this run removes.
   const profiles = mkdtempSync(join(parent, 'editor-compare-'));
   cleanup.add(() => removeFolder(profiles));
+  // For loaded.json, from the pages of this pass.
+  const maps = args.passes.includes('undisturbed') ? join(profiles, 'maps') : undefined;
   try {
+    // Before the servers: it may build what they serve again.
+    if (maps !== undefined) await buildMaps(maps, args.build);
     servers.push(await servePublished());
     if (readers) servers.push(await serveCompare());
     const options: PassOptions = {

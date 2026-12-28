@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crashProblem, figuresOf, median, quantile, rejections } from './figures.ts';
+import { crashProblem, figuresOf, forSummary, median, quantile, rejections } from './figures.ts';
 import { Overran, settle, type Measured } from './passes.ts';
 import type { Snapshot } from './probe.ts';
 
@@ -62,8 +62,16 @@ describe('figuresOf', () => {
     expect(figuresOf('files', page({ actions }))).toMatchObject({ keepMs: 1, generateMs: 5 });
   });
   it('times the parse from the open', () => {
-    const f = figuresOf('undisturbed', page({ firstProgress: 1_020, firstOutputRow: 1_050 }));
-    expect(f).toMatchObject({ parseMs: 4_000, firstProgressMs: 20, firstOutputMs: 50 });
+    const f = figuresOf(
+      'undisturbed',
+      page({ firstProgress: 1_020, firstOutputRow: { changed: 1_050, painted: 1_060 } }),
+    );
+    expect(f).toMatchObject({
+      parseMs: 4_000,
+      firstProgressMs: 20,
+      firstOutputChangedMs: 50,
+      firstOutputPaintedMs: 60,
+    });
   });
 
   it('measures a key from when it was sent, not from when the page heard it', () => {
@@ -72,26 +80,33 @@ describe('figuresOf', () => {
       stamp: at + 40,
       heard: at + 40,
       frame: at + 45,
-      echo: at + 50,
+      changed: at + 50,
+      painted: at + 60,
     }));
     const f = figuresOf('typing', page({ keys }, { sent }));
-    expect(f).toMatchObject({ echoSamples: 30, echoP50Ms: 50, keyFrameP50Ms: 45, unshownKeys: 0 });
+    expect(f).toMatchObject({
+      keyPaintedSamples: 30,
+      keyChangedP50Ms: 50,
+      keyPaintedP50Ms: 60,
+      keyFrameP50Ms: 45,
+      unshownKeys: 0,
+    });
   });
 
   it('counts only keys sent during the parse, and gives no median for a few', () => {
     const sent = [900, 1_100, 4_900, 5_100];
-    const keys = sent.map((at) => ({ stamp: at, heard: at, echo: at + 5 }));
+    const keys = sent.map((at) => ({ stamp: at, heard: at, changed: at + 5, painted: at + 6 }));
     const f = figuresOf('typing', page({ keys }, { sent }));
-    expect(f['echoSamples']).toBe(2);
-    expect(f).not.toHaveProperty('echoP50Ms');
+    expect(f['keyPaintedSamples']).toBe(2);
+    expect(f).not.toHaveProperty('keyPaintedP50Ms');
   });
 
   it('gives no 95th percentile from a few dozen keys', () => {
     const sent = range(30).map((i) => 1_100 + i * 100);
-    const keys = sent.map((at) => ({ stamp: at, heard: at, echo: at + 5 }));
+    const keys = sent.map((at) => ({ stamp: at, heard: at, changed: at + 5, painted: at + 6 }));
     const f = figuresOf('typing', page({ keys }, { sent }));
-    expect(f).toHaveProperty('echoP50Ms');
-    expect(f).not.toHaveProperty('echoP95Ms');
+    expect(f).toHaveProperty('keyPaintedP50Ms');
+    expect(f).not.toHaveProperty('keyPaintedP95Ms');
   });
 
   it('takes frames from the scrolled stretches only', () => {
@@ -104,11 +119,12 @@ describe('figuresOf', () => {
   it('counts a page read from when the jump was due, and leaves out kept rows', () => {
     const jumps = range(25).map((i) => ({
       due: i * 100,
-      filled: i * 100 + 30,
+      changed: i * 100 + 30,
+      painted: i * 100 + 40,
       replies: i < 5 ? 0 : 1,
     }));
     const f = figuresOf('scroll', page({ jumps: [...jumps, { due: 9_000, replies: 0 }] }));
-    expect(f).toMatchObject({ readSamples: 20, readP50Ms: 30 });
+    expect(f).toMatchObject({ readPaintedSamples: 20, readChangedP50Ms: 30, readPaintedP50Ms: 40 });
   });
 
   it('times the restart from the crash to the new engine’s records, and sums what each open read again', () => {
@@ -138,6 +154,47 @@ describe('figuresOf', () => {
     const crashed = { size: 9, crash: { at: 1_990, bytes: 1 }, restarts: [1_995] };
     const f = figuresOf('crash', page({ ...crashed, progress: again }));
     expect(f).toMatchObject({ againMiB: 7 });
+  });
+});
+
+const memory = (samples: number) => ({
+  memory: { startMb: 1, peakMb: 9, hwmMb: 12, samples, sampleMs: 1 },
+});
+
+describe('forSummary', () => {
+  it('gives no sampled peak from a few samples, and keeps the kernel’s', () => {
+    const figures = { peakMb: 9, hwmMb: 12 };
+    expect(forSummary('undisturbed', figures, memory(2))).toEqual({ hwmMb: 12, memorySamples: 2 });
+    // A 10 MiB parse in the published run has 5.
+    expect(forSummary('undisturbed', figures, memory(5))).not.toHaveProperty('peakMb');
+    expect(forSummary('undisturbed', figures, memory(9))).not.toHaveProperty('peakMb');
+    expect(forSummary('undisturbed', figures, memory(10))).toMatchObject({ peakMb: 9 });
+    expect(figures).toHaveProperty('peakMb');
+  });
+  it('leaves out an older run’s next frame, which was stamped at another point', () => {
+    const old = { echoP50Ms: 20, keyFrameSamples: 30, keyFrameP50Ms: 8 };
+    expect(forSummary('typing', old, {})).toEqual({ echoP50Ms: 20 });
+    const now = { keyPaintedSamples: 30, keyFrameP50Ms: 8 };
+    expect(forSummary('typing', now, {})).toEqual(now);
+  });
+  it('counts the frames of each page read, and not the one its jump was due in', () => {
+    const frames = [0, 16, 32, 48, 64, 80, 96];
+    const jumps = [
+      { due: 10, painted: 33, replies: 1 },
+      { due: 10, painted: 49, replies: 1 },
+      { due: 10, painted: 97, replies: 1 },
+      // Kept rows, and rows never painted.
+      { due: 10, painted: 33, replies: 0 },
+      { due: 10, replies: 1 },
+    ];
+    const raw = { snapshot: snapshot({ frames, jumps }) };
+    expect(forSummary('scroll', { readPaintedSamples: 3 }, raw)).toEqual({
+      readPaintedSamples: 3,
+      'readFrames:2': 1,
+      'readFrames:3': 1,
+      'readFrames:4': 0,
+      'readFrames:5': 1,
+    });
   });
 });
 

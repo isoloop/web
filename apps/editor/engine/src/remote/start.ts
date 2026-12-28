@@ -15,6 +15,12 @@
 // - What the parse loop sends after a slice goes out on the bus together:
 //   errors on `parse.errors`, then `parse.progress`, `parse.stats` and
 //   `parse.checkpoint`. A stopped parse's code goes on `parse.progress`.
+// - The topics are kept in memory, so a bus that restarts has lost them
+//   (isoloop/web#517). The engine then publishes again what it last sent on
+//   each of its own, a stop's code included, and the shell publishes the file
+//   and the plan again (its src/publish-again.ts). A file or a plan the engine
+//   has had before changes nothing: a running parse goes on, a stopped one
+//   stays stopped, and an older one never replaces a newer one.
 // - `results.page` is answered from the loop, at most a slice late
 //   (decision 26).
 // - `file.keep` copies the open file into OPFS in pieces, between which the
@@ -37,11 +43,13 @@ import {
   query,
   resultsPage,
   type KeepReply,
+  type LineError,
   type PartHandle,
+  type Progress,
+  type Stats,
 } from 'editor-contracts';
 import type { EditorBus } from 'editor-contracts/bus';
 import type { Checkpoint, Engine } from '../contract/engine.ts';
-import type { QueryPlan } from '../contract/plan.ts';
 import {
   openHeld,
   type OutputDirectory,
@@ -152,6 +160,40 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): PartHan
    */
   let viewed = false;
 
+  /**
+   * What the engine last published on each of its topics, for a bus that has
+   * lost them. Only what went out: no checkpoint that was held back while
+   * `viewed` was false. `errors` are the progress's file's, by line, at most
+   * ERRORS_PER_FILE of them.
+   */
+  const sent: {
+    progress: Progress;
+    stats?: Stats;
+    checkpoint?: Checkpoint;
+    errors: Map<number, LineError>;
+  } = { progress: EMPTY_PROGRESS, errors: new Map() };
+  /** Keeps the progress about to go out; another file's drops the errors of the last. */
+  const keepProgress = (progress: Progress): void => {
+    if (progress.id !== sent.progress.id) sent.errors.clear();
+    sent.progress = progress;
+  };
+  /**
+   * Publishes {@link sent} again on a bus that restarted, handed over in one
+   * go and in `onState`'s order, for the same reason.
+   */
+  const publishAgain = (): void => {
+    if (stopped) return;
+    const { progress, stats, checkpoint, errors } = sent;
+    Promise.all([
+      ...[...errors.values()].map((error) => bus.publish(parseErrors, error)),
+      bus.publish(parseProgress, progress),
+      ...(stats ? [bus.publish(parseStats, stats)] : []),
+      ...(checkpoint ? [bus.publish(parseCheckpoint, checkpoint, { key: CURRENT })] : []),
+    ]).catch((e: unknown) =>
+      console.error('The engine could not publish its state again after the bus restarted:', e),
+    );
+  };
+
   const driver = driveEngine({
     engine: (
       options.createEngine ?? (() => createDefaultEngine(writer && ((id) => writer.openOutput(id))))
@@ -166,6 +208,10 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): PartHan
      * once, well under the 1,000 calls the bus lets wait.
      */
     onState: async ({ errors, progress, stats, checkpoint, done }) => {
+      keepProgress(progress);
+      for (const error of errors) sent.errors.set(error.line, error);
+      sent.stats = stats;
+      if (viewed || done) sent.checkpoint = checkpoint;
       await Promise.all([
         ...errors.map((error) => bus.publish(parseErrors, error)),
         bus.publish(parseProgress, progress),
@@ -173,9 +219,19 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): PartHan
         ...(viewed || done ? [bus.publish(parseCheckpoint, checkpoint, { key: CURRENT })] : []),
       ]);
     },
-    onBlocked: (progress) => void bus.publish(parseProgress, progress),
+    onBlocked: (progress) => {
+      keepProgress(progress);
+      void bus.publish(parseProgress, progress);
+    },
   });
 
+  /**
+   * Every file and plan the engine has taken, by id: each open and each plan
+   * has a fresh one. They only grow: one id per open and per published plan,
+   * for the engine's life.
+   */
+  const files = new Set<string>();
+  const plans = new Set<string>();
   /** The newest `file.opened` record. */
   let opened: Opened | undefined;
   /** The newest checkpoint read from the bus for each file id. */
@@ -352,7 +408,11 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): PartHan
     bus.subscribe(
       query,
       (record) => {
-        const { planId: id, ...plan }: QueryPlan & { planId: string } = record.value;
+        // The text is for the editor's box.
+        const { planId: id, text: _text, ...plan } = record.value;
+        // Had already: published again after a bus restart.
+        if (plans.has(id)) return;
+        plans.add(id);
         driver.query(plan, id);
       },
       { from: 'earliest' },
@@ -360,6 +420,9 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): PartHan
     bus.subscribe(
       fileOpened,
       (record) => {
+        // As with the plans: this one is open or was replaced since.
+        if (files.has(record.value.id)) return;
+        files.add(record.value.id);
         opened = record.value;
         if (primed) {
           open();
@@ -373,7 +436,8 @@ export function startEngine(bus: EditorBus, options: StartOptions = {}): PartHan
           prime();
         }, watchWaitMs);
       },
-      { from: 'earliest' },
+      // One of the engine's topics is enough: a bus restart empties them all.
+      { from: 'earliest', onReset: publishAgain },
     ),
     bus.respond(fileKeep, ({ id }) => keepFile(id)),
     bus.respond(resultsPage, (request) => driver.page(request)),

@@ -30,6 +30,7 @@ import { modesFrom, readFrom } from './mode.ts';
 import { watchParts } from './part-status.ts';
 import { startParts } from './parts.ts';
 import { basesFrom, entriesOf, type RemoteName } from './remotes.ts';
+import { publishAgain } from './publish-again.ts';
 import { watchCrashCause } from './crash-cause.ts';
 import { failureText, Shell, type Failures } from './Shell.tsx';
 import '../../../../shared/booted.ts';
@@ -49,6 +50,9 @@ const kernel = createEditorKernel(entries);
 startDevtools(kernel);
 // Before anything else, so the one-time event is never missed.
 const durability = watchDurability(kernel);
+// The open file and the query go out again after the bus restarts (isoloop/web#517): what
+// publishes either in this page does it through here. Before the parts start.
+const publish = publishAgain(kernel);
 // Before the engine starts, so its first record is heard.
 const engineReady = watchEngineReady(kernel);
 // Says on `parse.progress` that the engine is down for good, since it can't (isoloop/web#526).
@@ -104,7 +108,7 @@ function App() {
   const files = useMemo(
     () =>
       createFiles({
-        kernel,
+        kernel: { ...kernel, publish },
         locks,
         generatorSrc,
         newId: newFileId,
@@ -170,7 +174,7 @@ function App() {
   const onSurface = useCallback(
     (surface: HTMLElement) =>
       startParts(
-        kernel,
+        { ...kernel, publish },
         modes,
         surface,
         mainThread,

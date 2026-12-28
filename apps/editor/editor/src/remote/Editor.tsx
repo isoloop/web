@@ -3,10 +3,10 @@
 // `useWatch` and `useRequest` from `@isoloop/preact` in an isolate, the
 // shell's kernel on the main thread. It shows where it runs, whether the
 // engine is up, why the engine stopped when it did (another tab holds the
-// file, storage is full, or another error; decision 78), the input viewer
-// (A5a), the query box's input (A4b), and the output viewer, the summary and
-// the error list (A5b).
-import type { LineError, Progress, Stats, StatsReader } from 'editor-contracts';
+// file, storage is full, another error, or it's down for good; decision 78),
+// the input viewer (A5a), the query box's input (A4b), and the output viewer,
+// the summary and the error list (A5b).
+import type { LineError, Progress, Query, Stats, StatsReader } from 'editor-contracts';
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
 import {
   addError,
@@ -48,12 +48,20 @@ export type EditorProps = {
   /** Puts a plan on `query` under `CURRENT`; the function must be stable. */
   usePublishQuery: () => PublishQuery;
   /**
+   * The newest `query` record, or `undefined` while there is none, for an
+   * editor that restarted. In an isolate only: on the main thread an editor
+   * comes back with a reload, which empties the topic.
+   */
+  useSavedQuery?: () => Query | undefined;
+  /**
    * Listens for the block control while the editor is mounted, and blocks
    * the thread it runs on (decision 12): `part.block` in the Isoloop build
    * (decision 95), the shell's call in the native builds.
    */
   useBlock: () => void;
 };
+
+const noSavedQuery = (): undefined => undefined;
 
 export function Editor({
   where,
@@ -63,11 +71,13 @@ export function Editor({
   useStats,
   useErrors,
   usePublishQuery,
+  useSavedQuery = noSavedQuery,
   useBlock,
 }: EditorProps) {
   useBlock();
   const progress = useProgress();
   const publishQuery = usePublishQuery();
+  const savedQuery = useSavedQuery();
   const request = useRequestPage();
   const stats = useStats();
   const statsShown = useShown(read !== undefined, stats, progress?.id);
@@ -93,7 +103,7 @@ export function Editor({
         </output>
       </p>
       {blocked && <p role="alert">{blocked}</p>}
-      <QueryBox publish={publishQuery} />
+      <QueryBox publish={publishQuery} saved={savedQuery} />
       <InputViewer progress={progress} request={request} />
       <OutputViewer progress={progress} request={request} />
       <div class="panels">

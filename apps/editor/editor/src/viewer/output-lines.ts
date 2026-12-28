@@ -84,6 +84,26 @@ export const NO_OUTPUT: OutputLines = {
 export const isPartial = (output: OutputLines): boolean =>
   output.stopped && output.aggregate && !output.done && output.count > 0;
 
+/**
+ * A whole aggregate whose final lines never came, and won't: the viewer drops
+ * the lines it has when the output is whole and asks for the final ones, and
+ * the engine crashed before it sent them (isoloop/web#520). None are shown
+ * then, as for a partial count ({@link isPartial}). After an ordinary stop
+ * only an engine with no output says so (`empty`), since the lines may still
+ * be on their way; one that is down for good sends nothing more. An output
+ * with no lines has none to miss. Once any final line has come, the count
+ * stays.
+ */
+export const isLost = (
+  output: OutputLines,
+  pages: { readonly loaded: boolean; readonly empty: boolean; readonly down: boolean },
+): boolean =>
+  output.aggregate &&
+  output.done &&
+  output.count > 0 &&
+  !pages.loaded &&
+  (pages.down || (output.stopped && pages.empty));
+
 /** The anchor's byte and the span of input bytes the second half covers. */
 function span(output: OutputLines): { from: number; bytes: number } {
   const from = output.marks?.[0]?.bytes ?? 0;
@@ -108,13 +128,19 @@ export interface Followed {
   /** The pages are another output's: drop them. */
   drop: boolean;
   /**
-   * Lines may have changed in place: the output was just made from the whole
-   * file (an aggregate's counts change until then), it has fewer lines than
-   * before at a later byte (the engine dropped it over the memory cap,
-   * decision 79), or its partial counts were hidden ({@link isPartial}) and
-   * are being counted again.
+   * Lines may have changed in place: an aggregate's output was just made from
+   * the whole file (its counts change until then), an output is whole with no
+   * lines, or has fewer than before at a later byte (the engine dropped it
+   * over the memory cap, decision 79), or an aggregate's partial counts were
+   * hidden ({@link isPartial}) and are being counted again.
    */
   refresh: boolean;
+  /**
+   * A plain query's output was just made from the whole file. Its lines are
+   * asked for again, in case the engine restarted partway and read the file
+   * again, and the ones that have come stay until then.
+   */
+  renew?: true;
   /**
    * The parse stopped with this record, or an engine that restarted parses
    * again after a stop. Absent when neither changed.
@@ -172,8 +198,9 @@ export function followOutput(output: OutputLines, progress: Progress | undefined
   // lines it has are from before, so they're partial, and stay so.
   const done = whole && !(down && aggregate && !fresh && !had.done);
   const shrank = pair.bytes > had.last.bytes && pair.lines < had.last.lines;
-  const refresh =
-    !down && !fresh && ((done && !had.done) || shrank || (isPartial(had) && !stopped));
+  const finished = done && !had.done;
+  const renew = !down && !fresh && finished && !aggregate && count > 0 && !shrank;
+  const refresh = !down && !fresh && !renew && (finished || shrank || (isPartial(had) && !stopped));
   if (
     !fresh &&
     last === had.last &&
@@ -198,20 +225,22 @@ export function followOutput(output: OutputLines, progress: Progress | undefined
     },
     drop: fresh,
     refresh,
+    ...(renew && { renew }),
     ...(down && { down }),
     ...(stopped === had.stopped ? {} : { turned: stopped ? 'stopped' : 'resumed' }),
   };
 }
 
 /** What the viewer does with its pages after a record. */
-export type PagesAfter = 'reset' | 'refresh' | 'keep';
+export type PagesAfter = 'reset' | 'refresh' | 'renew' | 'keep';
 
 /**
  * What the output viewer does with its pages after a record: drop them for
- * another output, ask the view again where lines changed in place, or keep
- * them. And whether to ask one page anyway: an output with no lines that is
- * new or whole may have been dropped over the memory cap, as for an editor
- * that restarts after it was, and a page's reply says so. A stop asks too: its
+ * another output, ask the view again where lines changed in place, ask again
+ * and keep them until an answer comes (`renew`), or keep them. And whether to
+ * ask one page anyway: an output with no lines that is new or whole may have
+ * been dropped over the memory cap, as for an editor that restarts after it
+ * was, and a page's reply says so. A stop asks too: its
  * record can still name the plan before, when the engine was already partway
  * through an aggregate, and only a reply says that (isoloop/web#508). The
  * lines aren't dropped to ask, since a plain query's stay. An engine that's
@@ -219,7 +248,7 @@ export type PagesAfter = 'reset' | 'refresh' | 'keep';
  * lines loaded stay.
  */
 export function pagesAfter(next: Followed): { pages: PagesAfter; probe: boolean } {
-  const pages = next.drop ? 'reset' : next.refresh ? 'refresh' : 'keep';
+  const pages = next.drop ? 'reset' : next.refresh ? 'refresh' : next.renew ? 'renew' : 'keep';
   return {
     pages,
     probe:

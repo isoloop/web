@@ -39,6 +39,13 @@ export type ViewerListProps = {
   heightPx: number;
   /** No more lines will come: rows past `total` aren't drawn. */
   done: boolean;
+  /**
+   * The lines aren't shown, so none are asked for: a request that failed
+   * before that says nothing of lines to come.
+   */
+  hidden?: boolean;
+  /** The newest record says the engine is down for good: it won't answer. */
+  down: boolean;
   /** The line at the viewport's top for a scroll offset, fractional. */
   topLine: (scrollTop: number) => number;
   pages: Pages;
@@ -110,7 +117,7 @@ export function ViewerList(props: ViewerListProps) {
       <div class="viewer-head">
         <h3>{title}</h3>
         <span data-lines>{status}</span>
-        {pages.unanswered && (
+        {pages.unanswered && !props.hidden && !props.down && (
           <span data-unanswered>The engine isn’t answering; lines will show when it does.</span>
         )}
       </div>

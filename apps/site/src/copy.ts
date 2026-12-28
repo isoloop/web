@@ -7,6 +7,7 @@
 // measurements, with the device, the build and the tag; the cost stated
 // plainly next to what it gives. Every figure names its source in the comment
 // above it.
+import type { EDITOR_DIAGRAMS } from '../build/diagrams.ts';
 
 /** A table row: its heading, then one cell per column. */
 type Row = [string, ...string[]];
@@ -76,8 +77,12 @@ export const recording = {
   open: 'Open basic on its own page',
 };
 
-/** A use: the pattern, then an example of it. */
-type Use = [pattern: string, example: string];
+/** A use: the pattern, an example of it, and optionally what was measured on one, linked. */
+type Use = [
+  pattern: string,
+  example: string,
+  measured?: { text: string; href: string; label: string },
+];
 
 /** Whether a Δ is better or worse for the reader; `same` for no change. */
 export type Verdict = 'better' | 'worse' | 'same';
@@ -100,8 +105,9 @@ export const home = {
     text: 'An open-source TypeScript library that lets you separate your app’s UI from the work behind it. Each part, UI or headless, runs on its own worker or in a shared pool, and is restarted by a supervisor when it fails. Parts can share state through an optional message bus that keeps its records. The UI stays responsive, and a block or a crash stays in its part while the rest of the app keeps running. React, Preact or plain DOM.',
     primary: 'See the features',
     // Basic and the processor run live on /examples/ (in its panels, idle until
-    // Start); the plant and markets dashboards open on their own pages.
-    secondary: 'The examples: two run live on the page, the dashboards on their own pages',
+    // Start); the plant and markets dashboards and the large-file editor open on their own pages.
+    secondary:
+      'The examples: two run live on the page, the dashboards and the editor on their own pages',
   },
   try: 'Try it. This is basic, the smallest example, running in this page: four isolates on three event loops. A and B have a worker each; C and D share a pool and read A’s count. Block or crash one, or block the main thread, and watch what keeps running.',
   code: {
@@ -117,14 +123,24 @@ export const home = {
   uses: {
     heading: 'What it’s for',
     // Patterns, not examples (2026-11-18): the core promise first, then from
-    // the broadest need to the narrowest. Figures live on the examples.
+    // the broadest need to the narrowest. Figures live on the examples, but for
+    // one sentence on parts with different owners (M9, decision 21). Its source
+    // is apps/editor/shell/comparison/results/README.md: Chromium, 200 MiB.
     items: <Use[]>[
       ['Keeping one part’s load from stalling the rest.', 'live dashboards on heavy datasets'],
       ['Moving heavy work off the UI’s thread.', 'parsing, search, simulation'],
       ['Keeping state through a crash or a reload.', 'alarms, event logs, drafts'],
       // Unreliable, not hostile: isolates share the origin (isoloop/isoloop README, "Hostile code").
       ['Containing code you don’t control.', 'widgets from other teams, AI-generated components'],
-      ['Combining parts with different owners.', 'micro-frontends from several teams'],
+      [
+        'Combining parts with different owners.',
+        'micro-frontends from several teams',
+        {
+          text: 'The large-file editor loads two separately built parts with Module Federation. Parsing a 200 MiB log keeps the main thread busy for 8.84 s with both parts on it, 1.06 s with the parser in a plain worker, and 0.80 s with each part in an isolate, which uses 1.00 s more CPU than the plain worker. Measured in Chromium on an x64 laptop CPU, 4 cores at 2.0 GHz, at isoloop/web `3612937`.',
+          href: '/examples/#editor',
+          label: 'How it was measured, and the other costs',
+        },
+      ],
       [
         'Building apps with no server behind them.',
         'data pipelines over public APIs, on a static host',
@@ -244,7 +260,7 @@ export const featuresPage = {
   /** <title> and the link preview only (ADR 0006, as amended). */
   searchTitle: 'Features: fault isolation, message bus and replay',
   description:
-    'What Isoloop gives you, and what it costs: containment, restart and catch-up, the message bus, retention and replay, durable history, placement, automatic placement, tools for agents, devtools, your framework, safety, and the cost.',
+    'What Isoloop gives you, and what it costs: containment, restart and catch-up, the message bus, retention and replay, durable history, placement, automatic placement, tools for agents, devtools, your framework, Module Federation, safety, and the cost.',
   heading: 'What Isoloop gives you, and what it costs',
   notes: { label: 'The features, one note each, by group' },
   tabs: {
@@ -374,6 +390,10 @@ export const featuresPage = {
   devtools: {
     guide: 'The devtools guide',
     example: 'The plant dashboard with the panel open',
+  },
+  federation: {
+    guide: 'The Module Federation guide',
+    example: 'The large-file editor example, with its measurements',
   },
   frameworks: {
     tabs: [
@@ -829,10 +849,10 @@ export const examplesPage = {
   /** <title> and the link preview only (ADR 0006, as amended). */
   searchTitle: 'Live examples: dashboards, workers and pools',
   description:
-    'Isoloop examples: Basic, the plant and markets dashboards, and the processor. Each one runs live, with what it shows, what to try, and its measured results.',
+    'Isoloop examples: Basic, the plant and markets dashboards, the processor, and the large-file editor. Each one runs live, with what it shows, what to try, and its measured results.',
   heading: 'Examples',
   intro:
-    'Each example runs live in your browser on the published @isoloop packages. The dashboards come as native builds and Isoloop builds of the same code, so you can compare them side by side.',
+    'Each example runs live in your browser on the published @isoloop packages. The dashboards and the large-file editor come as native builds and Isoloop builds of the same code, so you can compare them side by side.',
   nav: {
     label: 'Examples',
     previous: 'Previous',
@@ -864,6 +884,41 @@ export const examplesPage = {
     after: ' covers a real deployment.',
   },
   support: 'They need Safari 16.4 or later, or a recent Chrome, Edge or Firefox.',
+};
+
+/** /examples/editor/architecture/: the large-file editor's diagrams (apps/editor/architecture). */
+export const editorArchitecture = {
+  title: 'Large-file editor: what runs on which thread',
+  description:
+    'Diagrams of the large-file editor: which thread the editor and the engine run on in each of its three builds, and how the Isoloop build starts.',
+  heading: 'What runs where in the large-file editor',
+  intro:
+    'One diagram per build shows which thread the editor, the engine and the file output run on, and what passes between them. A fourth follows the Isoloop build as it starts.',
+  // Sources: apps/editor/shell/src/threads.ts and apps/editor/architecture/README.md.
+  diagrams: [
+    {
+      name: 'isoloop',
+      link: 'Isoloop',
+      text: 'The editor and the engine are isolates, each on a worker of its own, with the bus on a third. Generating a file starts one more worker while it writes.',
+    },
+    {
+      name: 'native',
+      link: 'Native',
+      text: 'The editor and the engine both run on the main thread. A small worker writes the output to storage.',
+    },
+    {
+      name: 'native-workers',
+      link: 'Native + worker',
+      text: 'The engine runs in a worker the page starts itself. The editor stays on the main thread.',
+    },
+    {
+      name: 'start-up',
+      link: 'How the Isoloop build starts',
+      text: 'From the page load to the first progress the engine reports, with notes on what changes when a part runs on the main thread.',
+    },
+  ] satisfies { name: (typeof EDITOR_DIAGRAMS)[number]; link: string; text: string }[],
+  live: 'Open the large-file editor',
+  example: 'What it shows, what to try and its measurements',
 };
 
 const MONTHS = [

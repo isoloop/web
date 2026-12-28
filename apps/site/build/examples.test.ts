@@ -64,6 +64,12 @@ describe('loadExamples', () => {
     ]);
   });
 
+  it('names the file when an app of several packages has no example.json, the editor included', () => {
+    expect(() => loadExamples(repo({ basic: valid, 'editor/shell': undefined }))).toThrow(
+      /apps\/editor\/shell\/example.json is missing/,
+    );
+  });
+
   it('validates a draft but leaves it off the hub', () => {
     const root = repo({ basic: valid, processor: { ...valid, title: 'Processor', draft: true } });
     expect(loadExamples(root).map((e) => e.id)).toEqual(['basic']);

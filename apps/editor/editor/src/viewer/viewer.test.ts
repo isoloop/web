@@ -448,6 +448,107 @@ describe('createPages', () => {
     expect(waited).toBe(RETRY_MS);
   });
 
+  it('says that the engine isn’t answering only while a line in view is missing (isoloop/web#551)', async () => {
+    const e = fakeEngine(100_000);
+    e.pages.show(0, 50, 100_000);
+    await e.flush();
+    // Asked for, then scrolled past: its request fails after the reply for the view.
+    e.pages.show(50_000, 50_050, 100_000);
+    const [passed] = e.pending.splice(0);
+    e.pages.show(90_000, 90_050, 100_000);
+    await e.flush();
+    passed?.reject(new Error('timeout'));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(e.pages.reads.failed).toBe(1);
+    expect(e.pages.unanswered).toBe(false);
+    e.tick(MAX_RETRY_MS);
+    expect(e.pending).toHaveLength(0);
+
+    // The view moves to a missing line, and the engine doesn't answer.
+    e.pages.show(50_000, 50_050, 100_000);
+    e.pending.splice(0).forEach((p) => p.reject(new Error('timeout')));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(e.pages.unanswered).toBe(true);
+    // Back to lines that are there, and again to the missing ones: each redraws.
+    let before = e.changes;
+    e.pages.show(0, 50, 100_000);
+    expect(e.pages.unanswered).toBe(false);
+    expect(e.changes).toBe(before + 1);
+    before = e.changes;
+    // One line past the end of a loaded block is enough.
+    e.pages.show(150, 201, 100_000);
+    expect(e.pages.unanswered).toBe(true);
+    expect(e.changes).toBe(before + 1);
+    before = e.changes;
+    // The last missing line comes.
+    e.tick(MAX_RETRY_MS);
+    await e.flush();
+    expect(e.pages.unanswered).toBe(false);
+    expect(e.changes).toBeGreaterThan(before);
+  });
+
+  it('asks nothing of an engine that is down for good, and says nothing of an answer to come', async () => {
+    const e = fakeEngine(1_000);
+    e.pages.show(0, 200, 1_000);
+    await e.flush();
+    e.pages.show(400, 410, 1_000);
+    const [waiting] = e.pending.splice(0);
+    e.pages.setDown(true);
+    // The request it left waiting fails, as at the bus's timeout.
+    waiting?.reject(new Error('timeout'));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(e.pages.unanswered).toBe(false);
+    e.tick(MAX_RETRY_MS);
+    e.pages.show(600, 610, 1_000);
+    e.pages.probe();
+    e.pages.refresh();
+    e.tick(MAX_RETRY_MS);
+    expect(e.pending).toHaveLength(0);
+    e.pages.reset();
+    e.pages.show(600, 610, 1_000);
+    expect(e.pending).toHaveLength(0);
+  });
+
+  it('takes its message back once the engine is down, and keeps the lines it has', async () => {
+    const e = fakeEngine(1_000);
+    e.pages.show(0, 200, 1_000);
+    await e.flush();
+    e.pages.show(400, 410, 1_000);
+    e.pending.splice(0).forEach((p) => p.reject(new Error('timeout')));
+    await Promise.resolve();
+    await Promise.resolve();
+    // It may still come back.
+    expect(e.pages.unanswered).toBe(true);
+    const before = e.changes;
+    e.pages.setDown(true);
+    expect(e.pages.unanswered).toBe(false);
+    expect(e.changes).toBe(before + 1);
+    e.tick(MAX_RETRY_MS);
+    expect(e.pending).toHaveLength(0);
+    expect(e.pages.line(0)?.text).toBe(text(0));
+  });
+
+  it('asks at once for what the view and a probe still want if the engine comes back', async () => {
+    const e = fakeEngine(1_000);
+    e.pages.show(400, 410, 1_000);
+    e.pending.splice(0).forEach((p) => p.reject(new Error('timeout')));
+    await Promise.resolve();
+    await Promise.resolve();
+    e.pages.setDown(true);
+    e.pages.probe();
+    expect(e.pending).toHaveLength(0);
+    e.pages.setDown(false);
+    expect(e.pending.map((p) => p.ask)).toEqual([
+      { of: 'input', from: 0, count: 1 },
+      { of: 'input', from: 400, count: BLOCK_LINES },
+    ]);
+    await e.flush();
+    expect(e.pages.line(400)?.text).toBe(text(400));
+  });
+
   it('lets a block that waits less ask before a long back-off ends', async () => {
     const e = fakeEngine(100_000);
     e.pages.show(0, 10, 100_000);

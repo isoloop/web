@@ -16,6 +16,8 @@
 #                                       the build was pointed at with
 #                                       VITE_EDITOR_REMOTE and VITE_ENGINE_REMOTE
 #                                       (deploy.yml)
+#   /examples/editor/architecture/   -> its diagrams (with the site, which
+#                                       builds them)
 #   /examples/dashboards/            -> lists the dashboards
 #   /examples/dashboards/markets/    -> the markets dashboard, every build under it
 #   /examples/dashboards/plant/      -> the plant dashboard, every build under it
@@ -79,7 +81,7 @@ page() { # title, body
 
 if [ "$SITE" = 0 ]; then
 page 'Isoloop examples' \
-  '<h1>Isoloop examples</h1><ul><li><a href="./basic/">Basic</a>: four isolates on three event loops, two of them sharing a pool. Block or crash any of them and watch what keeps running.</li><li><a href="./dashboards/">Dashboards</a></li><li><a href="./processor/">Processor</a>: background work as headless isolates, placed by the balancer: a playground, and a simulated file processor.</li></ul>' \
+  '<h1>Isoloop examples</h1><ul><li><a href="./basic/">Basic</a>: four isolates on three event loops, two of them sharing a pool. Block or crash any of them and watch what keeps running.</li><li><a href="./dashboards/">Dashboards</a></li><li><a href="./processor/">Processor</a>: background work as headless isolates, placed by the balancer: a playground, and a simulated file processor.</li><li><a href="./editor/">Large-file editor</a>: opens a log file, and lets you query and scroll it while it parses, as a native app, a native app with a worker, and an Isoloop app.</li></ul>' \
   > "$ex/index.html"
 
 page 'Dashboards · Isoloop examples' \

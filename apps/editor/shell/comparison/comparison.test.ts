@@ -8,12 +8,12 @@ import { PORTS } from '../src/remotes.ts';
 import { readArgs, rotated } from './args.ts';
 import { notADisk } from './files.ts';
 import {
+  buildMaps,
   bytesBySource,
   decodeVlq,
   packageOf,
   sameScripts,
   scriptOf,
-  untilSame,
   withoutHashes,
 } from './loaded.ts';
 import { DISAGREE } from './figures.ts';
@@ -151,21 +151,29 @@ describe('the code a page loads', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
-  it('builds both again until they’re alike, and gives up in the end', () => {
-    const calls: string[] = [];
-    const steps = (right: number) => ({
-      maps: () => void calls.push('maps'),
-      served: () => void calls.push('served'),
-      same: () => calls.filter((c) => c === 'maps').length === right,
-    });
-    untilSame(steps(1));
-    expect(calls).toEqual(['maps']);
-    calls.length = 0;
-    untilSame(steps(3));
-    expect(calls).toEqual(['maps', 'served', 'maps', 'served', 'maps']);
-    calls.length = 0;
-    expect(() => untilSame({ ...steps(9), served: undefined }, 2)).toThrow('in 2 tries');
-    expect(calls).toEqual(['maps', 'maps']);
+  it('builds both again until they’re alike, and gives up in the end', async () => {
+    let calls: string[] = [];
+    /** Alike once the maps were built `right` times. */
+    const by = (right: number) => {
+      calls = [];
+      return {
+        build: async (args: string[], remote: string) => {
+          const maps = args.some((x) => x.startsWith('/into/'));
+          calls.push(`${remote}${maps ? ' maps' : ''}`);
+        },
+        same: () => calls.filter((c) => c === 'engine maps').length === right,
+      };
+    };
+    const maps = ['editor maps', 'engine maps'];
+    await buildMaps('/into', true, by(1));
+    expect(calls).toEqual(maps);
+    await buildMaps('/into', true, by(3));
+    const served = ['editor', 'engine'];
+    expect(calls).toEqual([...maps, ...served, ...maps, ...served, ...maps]);
+    await buildMaps('/into', false, by(2));
+    expect(calls).toEqual([...maps, ...maps]);
+    await expect(buildMaps('/into', false, by(99))).rejects.toThrow('run without --no-build');
+    await expect(buildMaps('/into', true, by(99))).rejects.toThrow(/in 20 tries$/);
   });
 });
 
@@ -260,6 +268,11 @@ describe('the counting script', () => {
 const reader = (build: Result['build'], round: number, figures: Result['figures']): Result =>
   Object.assign(run(build, round, figures), { pass: 'readers' as const });
 
+const read = (round: number, two: number, three: number): Result => ({
+  ...run('isoloop', round, { 'readFrames:2': two, 'readFrames:3': three }),
+  pass: 'scroll',
+});
+
 describe('summarize', () => {
   it('gives medians, and differences within each round', () => {
     const text = summarize(
@@ -273,7 +286,7 @@ describe('summarize', () => {
       asked(2),
     );
     expect(text).toContain('chromium, 10 MiB, 2 rounds');
-    expect(text).toContain('| 200 | – | 215 | +15 (+10 to +20) | – |');
+    expect(text).toContain('| 200 (100 to 300) | – | 215 (120 to 310) | +15 (+10 to +20) | – |');
   });
   it('pairs a round’s own figures, whatever order they ran in, and skips a round without both', () => {
     const native = [run('native', 2, { parseMs: 50 }), run('native', 1, { parseMs: 10 })];
@@ -286,7 +299,7 @@ describe('summarize', () => {
     const native = [1, 2, 6].map((parseMs, i) => run('native', i + 1, { parseMs }));
     const isoloop = [10, 1, 5].map((parseMs, i) => run('isoloop', i + 1, { parseMs }));
     expect(summarize([...native, ...isoloop], [], asked(3))).toContain(
-      '| 2 | – | 5 | -1 (-1 to +9) | – |',
+      '| 2 (1 to 6) | – | 5 (1 to 10) | -1 (-1 to +9) | – |',
     );
   });
   it('keeps browsers and sizes apart', () => {
@@ -368,7 +381,7 @@ describe('summarize', () => {
         [],
         asked(2),
       );
-      expect(text).toContain('| … of type `view` | 2 | – | – |');
+      expect(text).toContain('| … of type `view` | 2 (0 to 4) | – | – |');
     });
   });
   it('names what was asked for and has no page', () => {
@@ -386,13 +399,23 @@ describe('summarize', () => {
         expect(text).toContain(`### ${engine}, ${mib} MiB, 0 of 5 rounds\n\nNo page was measured.`);
     expect(text).not.toContain('Typing during the parse');
   });
+  it('adds up the frames of all rounds’ page reads, and gives their shares', () => {
+    const text = summarize([read(1, 10, 0), read(2, 5, 5)], [], asked(2));
+    expect(text).toContain('| Isoloop | 20 | 75% | 25% | 0% | 0% |');
+    expect(text).not.toContain('| Native | 0');
+  });
   it('says there were too few samples', () => {
     const text = summarize(
-      [{ ...run('isoloop', 1, { echoSamples: 4 }), pass: 'typing' }],
+      [{ ...run('isoloop', 1, { keyPaintedSamples: 4 }), pass: 'typing' }],
       [],
       asked(1),
     );
     expect(text).toContain('too few');
+  });
+  it('says so for a sampled peak of memory, beside the kernel’s', () => {
+    const text = summarize([run('isoloop', 1, { memorySamples: 5, hwmMb: 278 })], [], asked(1));
+    expect(text).toMatch(/\| Peak memory, sampled \(PSS\), MB \|.*too few/);
+    expect(text).toMatch(/\| Peak memory, the kernel’s \(RSS\), MB \|.*278/);
   });
 });
 

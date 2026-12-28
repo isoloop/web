@@ -231,15 +231,20 @@ describe('holdResponder', () => {
 const kernelWith = (respond: KernelBus['respond']) => {
   const subscribe = vi.fn(() => () => {});
   const request = vi.fn(() => Promise.resolve(page(5)));
+  const crashes = new Set<() => void>();
   const bus = fromKernel({
     publish: async () => {},
     watch: () => () => {},
     subscribe,
+    on: (_event, fn) => {
+      crashes.add(fn);
+      return () => crashes.delete(fn);
+    },
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fake answers every topic with a page
     request: request as never,
     respond,
   });
-  return { bus, subscribe, request };
+  return { bus, subscribe, request, crashes };
 };
 
 describe('fromKernel', () => {
@@ -251,6 +256,21 @@ describe('fromKernel', () => {
     const ask = { of: 'input' as const, from: 5, count: 10 };
     await expect(bus.request(resultsPage, ask, { timeoutMs: 1_000 })).resolves.toEqual(page(5));
     expect(request).toHaveBeenCalledWith(resultsPage, ask, { timeoutMs: 1_000 });
+  });
+
+  it('runs a subscription’s onReset on each bus crash, until it ends', () => {
+    const { bus, subscribe, crashes } = kernelWith(fakeRespond().respond);
+    const onReset = vi.fn();
+    bus.subscribe(resultsPage, () => {})();
+    expect(crashes.size).toBe(0);
+    const off = bus.subscribe(resultsPage, () => {}, { from: 'earliest', onReset });
+    // The kernel has no such option.
+    expect(subscribe.mock.calls.at(-1)).toContainEqual({ from: 'earliest' });
+    for (const fn of crashes) fn();
+    for (const fn of crashes) fn();
+    expect(onReset).toHaveBeenCalledTimes(2);
+    off();
+    expect(crashes.size).toBe(0);
   });
 
   it('answers a topic with no held responder through kernel.respond', async () => {
@@ -285,6 +305,7 @@ const fromKernelPair = (kernel: ReturnType<typeof fakeRespond>, held: HeldRespon
       subscribe: () => () => {},
       request: () => Promise.reject(new Error('the fake asks nothing')),
       respond: kernel.respond,
+      on: () => () => {},
     },
     [held],
   ),

@@ -67,14 +67,16 @@ export const libraryDiagrams = (dir: string): DiagramSet => ({
   names: DIAGRAM_ORDER,
 });
 
+export const EDITOR_DIAGRAMS = ['isoloop', 'native', 'native-workers', 'start-up'] as const;
+
 /**
- * The large-file editor's diagrams (apps/editor/architecture). The site doesn't
- * emit them yet: add this set to `diagrams` in vite.config.ts to publish them.
+ * The large-file editor's diagrams (apps/editor/architecture), listed on a page
+ * of their own at the same path (src/pages/editor-architecture.tsx).
  */
 export const editorDiagrams = (dir: string): DiagramSet => ({
   dir,
   path: 'examples/editor/architecture/',
-  names: ['isoloop', 'native', 'native-workers', 'start-up'],
+  names: EDITOR_DIAGRAMS,
 });
 
 const hash = (s: string | Uint8Array): string =>

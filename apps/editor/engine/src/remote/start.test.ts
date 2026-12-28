@@ -31,6 +31,7 @@ import {
   type SyncHandle,
 } from '../ts/output.ts';
 import { createTsEngine } from '../ts/ts-engine.ts';
+import { EMPTY_PROGRESS } from './drive.ts';
 import { firstErrors, startEngine, type KeepDirectory } from './start.ts';
 import { fakeDirectory, fakeWriterPort, type FakeDirectory } from './writer.fake.ts';
 
@@ -74,7 +75,7 @@ type Topic<T> = {
     readonly '~standard': { readonly types?: { readonly output: T } | undefined };
   };
 };
-type Sub = { fn: (r: Record_) => void | Promise<void>; late: number };
+type Sub = { fn: (r: Record_) => void | Promise<void>; late: number; onReset?: () => void };
 
 /**
  * A bus in memory. `lateFor` delays a topic's delivery to new subscribers by
@@ -124,8 +125,12 @@ function memoryBus(
     },
     request: () => Promise.reject(new Error('the engine asks nothing')),
     subscribe(topic, fn, opts) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the records are the topic's
-      const sub: Sub = { fn: fn as Sub['fn'], late: lateFor[topic.name] ?? 0 };
+      const sub: Sub = {
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the records are the topic's
+        fn: fn as Sub['fn'],
+        late: lateFor[topic.name] ?? 0,
+        ...(opts?.onReset && { onReset: opts.onReset }),
+      };
       let on = true;
       const start = (): void => {
         if (!on) return;
@@ -198,9 +203,19 @@ function memoryBus(
     watchers.push(fn);
   };
 
+  /**
+   * The bus worker crashes and comes back: its topics are empty, and each
+   * subscription's `onReset` runs. `logs` and `values` start again.
+   */
+  const crash = (): void => {
+    logs.clear();
+    for (const all of subs.values()) for (const sub of all) sub.onReset?.();
+  };
+
   return {
     bus,
     logs,
+    crash,
     values,
     request,
     ask,
@@ -285,9 +300,11 @@ class Gate {
 }
 const gate = (): Gate => new Gate();
 
+/** For a wait on a parse: `vi.waitFor`'s own 1 s is short for one on a slow machine. */
+const PARSE = { timeout: 20_000 };
 /** Waits until the engine has published a checkpoint at the file's end. */
 const parsed = (values: () => Checkpoint[]) =>
-  vi.waitFor(() => expect(values().at(-1)?.offset).toBe(want.bytes), { timeout: 20_000 });
+  vi.waitFor(() => expect(values().at(-1)?.offset).toBe(want.bytes), PARSE);
 
 async function readAll(request: (r: PageRequest) => Promise<Page>, of: 'input' | 'output') {
   const lines: string[] = [];
@@ -498,12 +515,14 @@ describe('startEngine', () => {
     // A plan after the parse: its records carry its id, and its output starts again.
     const seen = values(parseProgress).length;
     await bus.publish(query, { ...PLANS['all'], planId: 'p2' }, { key: CURRENT });
-    await vi.waitFor(() =>
-      expect(lastOf(values(parseProgress))).toMatchObject({
-        planId: 'p2',
-        outputBytes: want.bytes,
-        outputLines: want.stats.records,
-      }),
+    await vi.waitFor(
+      () =>
+        expect(lastOf(values(parseProgress))).toMatchObject({
+          planId: 'p2',
+          outputBytes: want.bytes,
+          outputLines: want.stats.records,
+        }),
+      PARSE,
     );
     const second = values(parseProgress).slice(seen);
     expect(second.every((p) => p.planId === 'p2')).toBe(true);
@@ -1485,6 +1504,206 @@ describe('startEngine', () => {
     expect(lastOf(values(parseStats))).toEqual(want.stats);
   });
 
+  describe('after the bus lost its topics (isoloop/web#517)', () => {
+    const plan = PLANS['errors'] ?? expect.fail('no such plan');
+    /** What the shell publishes again: the plan, then the file. */
+    const again = async (bus: EditorBus, planId: string, file = opened): Promise<void> => {
+      await bus.publish(query, { ...plan, planId }, { key: CURRENT });
+      await bus.publish(fileOpened, file);
+    };
+
+    it('says it’s up again when no file is open, and sends nothing else', () => {
+      const { bus, logs, values, crash } = memoryBus();
+      stops.push(startEngine(bus).stop);
+      crash();
+      expect(values(parseProgress)).toEqual([EMPTY_PROGRESS]);
+      expect([...logs.keys()]).toEqual([parseProgress.name]);
+    });
+
+    it('publishes its last state once more after a finished parse, and doesn’t parse again', async () => {
+      const { bus, values, crash } = memoryBus();
+      const { counted, create } = countingOpens();
+      stops.push(startEngine(bus, { createEngine: create }).stop);
+      await again(bus, 'p1');
+      await parsed(() => values(parseCheckpoint));
+      const last = {
+        progress: lastOf(values(parseProgress)),
+        stats: lastOf(values(parseStats)),
+        checkpoint: lastOf(values(parseCheckpoint)),
+      };
+      crash();
+      await again(bus, 'p1');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(values(parseProgress)).toEqual([last.progress]);
+      expect(last.progress).toMatchObject({ id: 'f1', planId: 'p1', bytes: want.bytes });
+      expect(values(parseStats)).toEqual([last.stats]);
+      expect(values(parseCheckpoint)).toEqual([last.checkpoint]);
+      // Each of the file's first errors once: none is counted twice.
+      expect(contractErrors(values(parseErrors))).toEqual(wantErrors);
+      expect(counted.opens).toBe(1);
+    });
+
+    it('goes on with a running parse, from where it was', async () => {
+      const { bus, values, crash, onPublish } = memoryBus();
+      const { counted, create } = countingOpens();
+      stops.push(startEngine(bus, { publishEveryMs: 0, createEngine: create }).stop);
+      const half = new Promise<number>((resolve) => {
+        let done = false;
+        onPublish((name, value) => {
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the topic's value
+          const { bytes: at } = value as { bytes: number };
+          if (done || name !== parseProgress.name || at < want.bytes / 2) return;
+          done = true;
+          resolve(at);
+        });
+      });
+      await again(bus, 'p1');
+      const at = await half;
+      crash();
+      await again(bus, 'p1');
+      await parsed(() => values(parseCheckpoint));
+      const seen = values(parseProgress).map((p) => p.bytes);
+      expect(seen[0]).toBeGreaterThanOrEqual(at);
+      expect(seen).toEqual(seen.toSorted((a, b) => a - b));
+      expectRising(values(parseCheckpoint));
+      expect(lastOf(values(parseProgress)).reparsedBytes).toBe(0);
+      expect(lastOf(values(parseStats))).toEqual(want.stats);
+      expect(counted.opens).toBe(1);
+    });
+
+    it('lets an engine that restarts later resume with the file, the plan and the checkpoint', async () => {
+      const first = memoryBus();
+      const { stop } = startEngine(first.bus, { publishEveryMs: 0 });
+      const crashed = crashPast(first.onPublish, stop, 0.5);
+      await again(first.bus, 'p1');
+      const checkpoint = await crashed;
+      first.crash();
+      // The engine was stopped, so only the shell publishes: it parses from the start.
+      expect(first.logs.size).toBe(0);
+      await again(first.bus, 'p1');
+      const second = startEngine(first.bus, { publishEveryMs: 0 });
+      await vi.waitFor(
+        () =>
+          expect(first.values(parseCheckpoint).at(-1)?.offset).toBeGreaterThan(checkpoint.offset),
+        PARSE,
+      );
+      // The engine is up this time, so the checkpoint goes out again too.
+      first.crash();
+      const kept = lastOf(first.values(parseCheckpoint));
+      await again(first.bus, 'p1');
+      second.stop();
+      const before = first.values(parseProgress).length;
+      stops.push(startEngine(first.bus).stop);
+      // Its own records: the second engine may have reached the file's end.
+      await vi.waitFor(
+        () =>
+          expect(first.values(parseProgress).slice(before).at(-1)?.outputBytes).toBe(want.bytes),
+        PARSE,
+      );
+      expect(lastOf(first.values(parseProgress))).toMatchObject({ id: 'f1', planId: 'p1' });
+      expect(lastOf(first.values(parseProgress)).reparsedBytes).toBeGreaterThanOrEqual(kept.offset);
+      expect(lastOf(first.values(parseStats))).toEqual(want.stats);
+    });
+
+    it('never goes back to a file or a plan it replaced', async () => {
+      const { bus, values, crash } = memoryBus();
+      stops.push(startEngine(bus).stop);
+      await again(bus, 'p1');
+      await again(bus, 'p2', { ...opened, id: 'f2' });
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.planId).toBe('p2'), PARSE);
+      crash();
+      // An older pair, then the newer one again, as re-sent publishes can come.
+      await again(bus, 'p1');
+      await again(bus, 'p2', { ...opened, id: 'f2' });
+      await parsed(() => values(parseCheckpoint));
+      const seen = values(parseProgress);
+      expect(new Set(seen.map((p) => p.id))).toEqual(new Set(['f2']));
+      expect(new Set(seen.map((p) => p.planId))).toEqual(new Set(['p2']));
+      const outputs = seen.map((p) => p.outputBytes);
+      expect(outputs).toEqual(outputs.toSorted((a, b) => a - b));
+    });
+
+    it('takes a newer file and plan that come after the ones sent again', async () => {
+      const { bus, values, crash } = memoryBus();
+      stops.push(startEngine(bus).stop);
+      await again(bus, 'p1');
+      await parsed(() => values(parseCheckpoint));
+      crash();
+      await again(bus, 'p1');
+      await again(bus, 'p2', { ...opened, id: 'f2' });
+      await vi.waitFor(
+        () =>
+          expect(lastOf(values(parseProgress))).toMatchObject({
+            id: 'f2',
+            planId: 'p2',
+            outputBytes: want.bytes,
+          }),
+        PARSE,
+      );
+    });
+
+    it('sends a stop’s code again, and the parse stays stopped', async () => {
+      const { bus, values, crash } = memoryBus();
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { counted, create } = countingOpens();
+      let reads = 0;
+      stops.push(
+        startEngine(bus, {
+          createEngine: create,
+          readFile: () => {
+            reads += 1;
+            return Promise.reject(new Error('gone'));
+          },
+        }).stop,
+      );
+      await again(bus, 'p1');
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.blocked).toBe('failed'), PARSE);
+      const stop = lastOf(values(parseProgress));
+      crash();
+      await again(bus, 'p1');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(values(parseProgress)).toEqual([stop]);
+      expect(reads).toBe(1);
+      expect(counted.opens).toBe(0);
+      error.mockRestore();
+    });
+
+    it('sends no checkpoint again that it held back', async () => {
+      // The watch never answers, so the engine publishes none before the file's end.
+      const { bus, values, crash, onPublish } = memoryBus({}, 'never');
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const slice = new Promise<void>((resolve) => {
+        onPublish((name, value) => {
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the topic's value
+          if (name === parseProgress.name && (value as { bytes: number }).bytes > 0) resolve();
+        });
+      });
+      stops.push(startEngine(bus, { publishEveryMs: 0, watchWaitMs: 0 }).stop);
+      await bus.publish(fileOpened, opened);
+      await slice;
+      crash();
+      expect(values(parseProgress)).toHaveLength(1);
+      expect(values(parseCheckpoint)).toEqual([]);
+      warn.mockRestore();
+    });
+
+    it('sends only the open file’s errors again, and nothing once stopped', async () => {
+      const { bus, values, crash } = memoryBus();
+      const { stop } = startEngine(bus);
+      await bus.publish(fileOpened, opened);
+      await parsed(() => values(parseCheckpoint));
+      const clean = new Blob(['{"n":1}\n']);
+      await bus.publish(fileOpened, { id: 'f2', name: 'clean', size: clean.size, file: clean });
+      await vi.waitFor(() => expect(values(parseProgress).at(-1)?.id).toBe('f2'), PARSE);
+      crash();
+      expect(values(parseErrors)).toEqual([]);
+      expect(values(parseProgress).map((p) => p.id)).toEqual(['f2']);
+      stop();
+      crash();
+      expect(values(parseProgress)).toEqual([]);
+    });
+  });
+
   it('stops publishing once stopped', async () => {
     const { bus, values } = memoryBus();
     const { stop } = startEngine(bus, { publishEveryMs: 0 });
@@ -2111,6 +2330,17 @@ describe('startEngine with a writer worker, as on the main thread (decision 80)'
       );
       expect(blocked()).toEqual([]);
     });
+  });
+
+  it('runs a query without the text it was typed as (isoloop/web#539)', async () => {
+    const { bus } = memoryBus();
+    const engine = createTsEngine({ openOutput: async () => createMemoryOutput() });
+    const ran = vi.spyOn(engine, 'query');
+    stops.push(startEngine(bus, { createEngine: () => engine }).stop);
+    await bus.publish(fileOpened, small);
+    await bus.publish(query, { map: ['a'], planId: 'p1', text: '| fields a' }, { key: CURRENT });
+    await vi.waitFor(() => expect(ran).toHaveBeenCalled());
+    expect(ran.mock.calls).toEqual([[{ map: ['a'] }]]);
   });
 
   it('keeps the output in memory where the worker has no OPFS (decision 28)', async () => {

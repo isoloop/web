@@ -2,7 +2,7 @@
 // the page's run counts. Pure, so the summary can be made again from the
 // recorded files.
 import type { Measured, Pass } from './passes.ts';
-import type { FeedSample, Snapshot } from './probe.ts';
+import type { Change, FeedSample, Snapshot } from './probe.ts';
 
 /** A frame later than this after the one before it is late: one and a half frames at 60 Hz. */
 export const LATE_FRAME_MS = 25;
@@ -10,6 +10,8 @@ export const LATE_FRAME_MS = 25;
 export const MIN_SAMPLES = 20;
 /** Fewer than this give no 95th percentile: it would be the highest value, or the one below it. */
 export const MIN_P95_SAMPLES = 60;
+/** Fewer samples of a page's memory than this give no sampled peak: a short parse has two, one at each end. */
+export const MIN_MEMORY_SAMPLES = 10;
 
 export type Figures = Record<string, number>;
 
@@ -43,23 +45,75 @@ function spread(name: string, xs: readonly number[]): Record<string, number | un
   };
 }
 
+/** The two times of a change from when it was asked for: until the page has it, and until it's painted. */
+function changeSpreads(
+  name: string,
+  xs: readonly (readonly [from: number, change: Change])[],
+): Record<string, number | undefined> {
+  const until = (of: 'changed' | 'painted'): number[] =>
+    xs.flatMap(([from, c]) => (c[of] === undefined ? [] : [c[of] - from]));
+  return {
+    ...spread(`${name}Changed`, until('changed')),
+    ...spread(`${name}Painted`, until('painted')),
+  };
+}
+
+/** What the counts of page reads by their frames start with: `readFrames:2` to `readFrames:5`. */
+export const READ_FRAMES = 'readFrames:';
+
+/**
+ * How many page reads took two of the page's own frames or fewer, three, four,
+ * and five or more: the frames that began after the jump was due, up to the
+ * one that paints the rows.
+ */
+function readFrames(s: Snapshot): Figures {
+  const out: Figures = {};
+  for (const n of [2, 3, 4, 5]) out[`${READ_FRAMES}${n}`] = 0;
+  for (const { due, painted, replies } of s.jumps) {
+    if (painted === undefined || replies === 0) continue;
+    const frames = s.frames.filter((at) => at > due && at <= painted).length;
+    const key = `${READ_FRAMES}${Math.min(5, Math.max(2, frames))}`;
+    out[key] = (out[key] ?? 0) + 1;
+  }
+  return out;
+}
+
+/**
+ * A recorded page's figures for the summary. Its file keeps the figures it was
+ * written with; what the summary asks for on top comes from its raw readings.
+ */
+export function forSummary(pass: Pass, figures: Figures, raw: Partial<Measured>): Figures {
+  const out = { ...figures };
+  // Recorded before a change's two times: its "next frame" was stamped at the frame's start.
+  if (pass === 'typing' && out['keyPaintedSamples'] === undefined)
+    for (const key of Object.keys(out)) if (key.startsWith('keyFrame')) delete out[key];
+  const samples = raw.memory?.samples;
+  if (out['peakMb'] !== undefined && samples !== undefined) {
+    out['memorySamples'] = samples;
+    if (samples < MIN_MEMORY_SAMPLES) delete out['peakMb'];
+  }
+  if (out['readPaintedSamples'] !== undefined && raw.snapshot)
+    Object.assign(out, readFrames(raw.snapshot));
+  return out;
+}
+
 /** From the file input's `change` to `at`. */
 const since = (s: Snapshot, at: number | undefined): number | undefined =>
   s.opened === undefined || at === undefined ? undefined : at - s.opened;
 
 function typing(s: Snapshot, sent: readonly number[]): Record<string, number | undefined> {
   const { opened = Infinity, parsed = -Infinity } = s;
-  const echo: number[] = [];
+  const shown: [number, Change][] = [];
   const frame: number[] = [];
   let unshown = 0;
   for (const [i, key] of s.keys.entries()) {
     const at = sent[i];
     if (at === undefined || at < opened || at > parsed) continue;
-    if (key.echo === undefined) unshown += 1;
-    else echo.push(key.echo - at);
+    if (key.changed === undefined) unshown += 1;
+    else shown.push([at, key]);
     if (key.frame !== undefined) frame.push(key.frame - at);
   }
-  return { ...spread('echo', echo), ...spread('keyFrame', frame), unshownKeys: unshown };
+  return { ...changeSpreads('key', shown), ...spread('keyFrame', frame), unshownKeys: unshown };
 }
 
 function scrolling(s: Snapshot): Record<string, number | undefined> {
@@ -71,16 +125,16 @@ function scrolling(s: Snapshot): Record<string, number | undefined> {
   }
   const enough = gaps.length >= MIN_SAMPLES;
   // A jump back to rows the viewer had kept asked the engine for nothing.
-  const reads = s.jumps.flatMap((j) =>
-    j.filled === undefined || j.replies === 0 ? [] : [j.filled - j.due],
-  );
+  const reads = s.jumps
+    .filter((j) => j.changed !== undefined && j.replies > 0)
+    .map((j) => [j.due, j] as const);
   return {
     frameSamples: gaps.length,
     lateFrameShare: enough
       ? (100 * gaps.filter((g) => g > LATE_FRAME_MS).length) / gaps.length
       : undefined,
     longestFrameMs: enough ? Math.max(...gaps) : undefined,
-    ...spread('read', reads),
+    ...changeSpreads('read', reads),
   };
 }
 
@@ -148,7 +202,8 @@ export function figuresOf(pass: Pass, m: Measured): Figures {
   if (pass === 'undisturbed')
     Object.assign(all, {
       firstProgressMs: since(s, s.firstProgress),
-      firstOutputMs: since(s, s.firstOutputRow),
+      firstOutputChangedMs: since(s, s.firstOutputRow?.changed),
+      firstOutputPaintedMs: since(s, s.firstOutputRow?.painted),
       mainCpuS: m.cpu?.mainThread,
       rendererCpuS: m.cpu?.renderer,
       browserCpuS: m.cpu?.browser,
