@@ -1,10 +1,11 @@
 name: Release
 
-# A `markets-v*`, `plant-v*`, `basic-v*` or `processor-v*` tag ships that public demo: check,
-# every E2E test of that app on every build and engine, deploy (every app, and
-# the live smoke tests), then the recorded comparison of that dashboard (basic
-# has none). A `site-v*` tag ships the site (ADR 0001, decision 5): check, the
-# site job, deploy; the first one switches the site on (assemble-site.sh).
+# A `markets-v*`, `plant-v*`, `basic-v*`, `processor-v*` or `editor-v*` tag ships
+# that public demo: check, every E2E test of that app on every build and engine,
+# deploy (every app, and the live smoke tests), then the recorded comparison for
+# markets and plant. A `site-v*` tag ships the site (ADR 0001, decision 5):
+# check, the site job, deploy; the first one switches the site on
+# (assemble-site.sh).
 # Those tags ship isoloop.dev, so they're refused unless their commit is on a
 # `release/*` branch, the live line (ADR 0001, the branch model amendment).
 #
@@ -14,7 +15,7 @@ name: Release
 # the NEXT_DEPLOY_TOKEN secret (only isoloop/next, only Actions: write).
 on:
   push:
-    tags: ['markets-v*', 'plant-v*', 'basic-v*', 'processor-v*', 'site-v*', 'next-v*']
+    tags: ['markets-v*', 'plant-v*', 'basic-v*', 'processor-v*', 'editor-v*', 'site-v*', 'next-v*']
 
 permissions:
   contents: read
@@ -56,8 +57,10 @@ jobs:
     if: ${{ !startsWith(github.ref_name, 'site-v') && !startsWith(github.ref_name, 'next-v') }}
     uses: ./.github/workflows/e2e.yml
     with:
-      # The tag's prefix names the app: plant-v0.1.0 -> dashboards/plant.
-      apps: ${{ startsWith(github.ref_name, 'plant-v') && '["dashboards/plant"]' || startsWith(github.ref_name, 'basic-v') && '["basic"]' || startsWith(github.ref_name, 'processor-v') && '["processor"]' || '["dashboards/markets"]' }}
+      # The tag's prefix names the app: plant-v0.1.0 -> dashboards/plant,
+      # editor-v0.1.0 -> editor/shell. A prefix with no case here would run
+      # markets' tests (scripts/release-tags.test.ts checks each one).
+      apps: ${{ startsWith(github.ref_name, 'plant-v') && '["dashboards/plant"]' || startsWith(github.ref_name, 'basic-v') && '["basic"]' || startsWith(github.ref_name, 'processor-v') && '["processor"]' || startsWith(github.ref_name, 'editor-v') && '["editor/shell"]' || '["dashboards/markets"]' }}
       scope: full
 
   site:

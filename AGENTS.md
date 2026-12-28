@@ -24,7 +24,7 @@ A change is done when all five hold:
 ## Branches
 
 - **`main` is the next version,** on the library's latest preview. Every PR targets `main`.
-- **`release/0.N` is the live line** (`release/0.1` now), cut at the minor's release commit. It takes only cherry-picks of fixes already merged on `main`: cherry-pick the `main` PR's commit, or redo the fix by hand when the pick doesn't apply, and link the `main` PR in the description. The fixes go live when the maintainer tags.
+- **The newest `release/0.N` is the live line,** cut at the minor's release commit. It takes only cherry-picks of fixes already merged on `main`: cherry-pick the `main` PR's commit, or redo the fix by hand when the pick doesn't apply, and link the `main` PR in the description. The fixes go live when the maintainer tags.
 
 ## Releases
 

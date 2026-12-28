@@ -13,6 +13,7 @@ version=${tag#*-v}
 case "$app" in
   plant | markets) dir=apps/dashboards/$app ;;
   basic | processor | site) dir=apps/$app ;;
+  editor) dir=apps/editor/shell ;;
   *) echo "unknown app in tag: $tag" >&2; exit 1 ;;
 esac
 
