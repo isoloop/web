@@ -125,12 +125,15 @@ export const saysNone = (shown: number, total: number | undefined, missed: boole
 /**
  * Whether the parse has reached the file's end: the progress record's bytes
  * reach its size, and the parse didn't stop on an error (`blocked`), which
- * keeps the progress it had.
+ * keeps the progress it had. An engine that went down for good after that
+ * (`engine_down`) doesn't undo it.
  */
 export const parseDone = (
   progress: { size?: number; bytes: number; blocked?: string } | undefined,
 ): boolean =>
-  progress?.size !== undefined && progress.bytes >= progress.size && progress.blocked === undefined;
+  progress?.size !== undefined &&
+  progress.bytes >= progress.size &&
+  (progress.blocked === undefined || progress.blocked === 'engine_down');
 
 /**
  * Says the list is missing errors only once it has been short of them for

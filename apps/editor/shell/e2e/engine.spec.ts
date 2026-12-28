@@ -13,7 +13,17 @@ import { ERRORS_PER_FILE } from 'editor-contracts';
 import { LOCAL_BASES } from '../src/remotes.ts';
 import { dropFile, dropText, nextIdShim, setNextId } from './drop.ts';
 import { expect, test } from './fixtures.ts';
-import { crashOnHeld, HELD_CHANNEL, HELD_KILLS, HELD_SHIM, heldOf } from './held.ts';
+import {
+  crashOnHeld,
+  crashOnPending,
+  HELD_CHANNEL,
+  HELD_KILLS,
+  HELD_SHIM,
+  heldOf,
+  PENDING_CHANNEL,
+  pendingOf,
+  pendingShim,
+} from './held.ts';
 import { errorList, output, outputDone, summary, typeQuery } from './output-file.ts';
 
 /** Lines in the generated file; every 1,000th isn't JSON. */
@@ -151,9 +161,10 @@ test('resumes from the checkpoint after the engine crashes mid-parse', async ({ 
   expect(await parsedAgain(page)).toBeGreaterThan(0);
 });
 
-// A crash during a block can leave the restarted engine saying the file is
-// open in another tab (isoloop/web#462).
-test.fixme('resumes from the checkpoint after the engine crashes while blocked mid-parse', async ({
+// A crash during a block, with an open of the output file in flight, can
+// leave Chromium holding that file for a while after the engine restarts:
+// the restarted engine's first open waits for it (isoloop/web#462).
+test('resumes from the checkpoint after the engine crashes while blocked mid-parse', async ({
   page,
 }) => {
   test.setTimeout(240_000);
@@ -171,6 +182,38 @@ test.fixme('resumes from the checkpoint after the engine crashes while blocked m
   );
   await expectParsed(page, lines);
   expect(await parsedAgain(page)).toBeGreaterThan(0);
+});
+
+// The same fault as above on every run, not only when the block happens to
+// land on an open: the shim keeps the engine's thread busy from the task that
+// starts the open, so the kill always finds it in flight (isoloop/web#481).
+test('resumes after a crash with an open of its output file in flight', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.context().route(`${LOCAL_BASES.engine}remoteEntry.js`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: pendingShim('loop') + (await response.text()) });
+  });
+  await page.addInitScript(crashOnPending, { channel: PENDING_CHANNEL, busy: 'loop' as const });
+  await openAndParse(page);
+  // Fails as soon as the editor shows a code, naming it, rather than on a timeout.
+  const out = editorOf(page).locator('output');
+  const outcome = async () => {
+    const blocked = await out.getAttribute('data-blocked');
+    if (blocked) return blocked;
+    return (await share(page)) === 100 ? 'parsed' : 'parsing';
+  };
+  await expect.poll(outcome, { timeout: 60_000 }).not.toBe('parsing');
+  expect(await outcome()).toBe('parsed');
+  await expectParsed(page);
+  await expect(page.getByRole('status').locator('[data-restarts]')).toHaveText(
+    'Engine restarts: 1',
+  );
+  // It resumed from its checkpoint, not from the file's start.
+  expect(await parsedAgain(page)).toBeGreaterThan(0);
+  // One kill, before the open settled. The restarted engine's third call was
+  // let through: in Chromium that's a retry of its first open, refused until
+  // the browser lets go of the file.
+  expect(await pendingOf(page)).toEqual({ asked: 2, killed: 1, settled: 0 });
 });
 
 test('never reports its own output file as open elsewhere after a crash mid-write', async ({
@@ -254,7 +297,11 @@ for (const engine of ['isolate', 'main'] as const) {
     const other = await holdOutputInAnotherTab(page, id);
     await setNextId(page, id);
     expect(await dropText(page, '{"a":1}\n{"a":2}\n')).toBe(id);
-    await expect(editor.locator('output')).toHaveAttribute('data-blocked', 'open_elsewhere');
+    // The engine's first open of the file waits about 5 s for a hold to end
+    // before it says so: a crashed engine's worker may still hold it.
+    await expect(editor.locator('output')).toHaveAttribute('data-blocked', 'open_elsewhere', {
+      timeout: 15_000,
+    });
     await expect(editor.getByRole('alert')).toContainText('open in another tab');
     await other.close();
   });

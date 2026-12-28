@@ -88,7 +88,8 @@ export interface ParseProgress {
    * itself (decision 78): `open_elsewhere`, another tab holds a file the
    * engine must open (decision 30); `no_space`, storage ran out, which an
    * engine reports by throwing a `DOMException` named `QuotaExceededError`
-   * (only that maps to `no_space`); `failed`, any other error.
+   * (only that maps to `no_space`); `failed`, any other error, or when the
+   * output is lost after the parse.
    * `Engine.parse` never sets it; it throws, and the engine remote publishes
    * the code. Absent otherwise.
    */
@@ -140,7 +141,7 @@ export interface ParseStats {
 export interface Checkpoint {
   /** The file's `id`; a checkpoint resumes only the file it came from. */
   id: string;
-  /** Bytes done: always just after a line's `\n`, or the file's end. */
+  /** Bytes done: 0 until the first line is done, then always just after a line's `\n`, or the file's end. */
   offset: number;
   /** Lines done, blank ones included. */
   line: number;
@@ -172,9 +173,12 @@ export interface PageRequest {
  * Why a page has no lines though the plan may have output:
  * `over_memory_cap`, the output in memory passed the engine's cap and was
  * dropped (decision 28). Stats, errors and input pages carry on; a new plan
- * starts the output again. More reasons may come, such as a refused read.
+ * starts the output again. `incomplete_aggregate`, the parse stopped (see
+ * {@link ParseProgress.blocked}) before an aggregate had read the whole file,
+ * so its counts cover only part of it. An `Engine` never gives that one: the
+ * parse loop around it does. More reasons may come, such as a refused read.
  */
-export type PageUnavailable = 'over_memory_cap';
+export type PageUnavailable = 'over_memory_cap' | 'incomplete_aggregate';
 
 export interface Page {
   of: 'input' | 'output';

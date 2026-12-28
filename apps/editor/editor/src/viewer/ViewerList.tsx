@@ -24,7 +24,7 @@ function widthOf(text: string, cut: boolean | undefined): number {
 }
 
 export type ViewerListProps = {
-  /** `data-viewer` on the section: which list it is. */
+  /** `data-viewer` on the list's element: which list it is. */
   of: 'input' | 'output';
   title: string;
   /** The scrolling element's accessible name. */
@@ -39,12 +39,19 @@ export type ViewerListProps = {
   heightPx: number;
   /** No more lines will come: rows past `total` aren't drawn. */
   done: boolean;
+  /**
+   * The lines aren't shown, so none are asked for: a request that failed
+   * before that says nothing of lines to come.
+   */
+  hidden?: boolean;
+  /** The newest record says the engine is down for good: it won't answer. */
+  down: boolean;
   /** The line at the viewport's top for a scroll offset, fractional. */
   topLine: (scrollTop: number) => number;
   pages: Pages;
   /** The list's state matches `listKey`, so its pages may be asked for. */
   ready: boolean;
-  /** More `data-*` attributes for the section, for the E2E. */
+  /** More `data-*` attributes for the list's element, for the E2E. */
   data?: Record<`data-${string}`, string | number | undefined>;
   /** Shown under the head, as a status message. */
   notice?: ComponentChildren;
@@ -93,7 +100,7 @@ export function ViewerList(props: ViewerListProps) {
   }
   const { reads } = pages;
   return (
-    <section
+    <div
       class="viewer"
       data-viewer={of}
       data-total={total}
@@ -110,7 +117,7 @@ export function ViewerList(props: ViewerListProps) {
       <div class="viewer-head">
         <h3>{title}</h3>
         <span data-lines>{status}</span>
-        {pages.unanswered && (
+        {pages.unanswered && !props.hidden && !props.down && (
           <span data-unanswered>The engine isn’t answering; lines will show when it does.</span>
         )}
       </div>
@@ -135,6 +142,6 @@ export function ViewerList(props: ViewerListProps) {
           </div>
         </div>
       </div>
-    </section>
+    </div>
   );
 }

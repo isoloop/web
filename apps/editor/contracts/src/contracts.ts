@@ -66,12 +66,17 @@ const planId = z.string().min(1);
 /**
  * The current plan, from the query box, under {@link CURRENT}: compaction
  * keeps only the newest. `planId` is fresh for each plan published
- * ({@link newPlanId}); the engine runs the plan without it.
+ * ({@link newPlanId}); the engine runs the plan without it. `text` is what
+ * was typed, from the editor's isolate: one that restarts fills its box with
+ * it, since the plan can't give it back (isoloop/web#539). The engine ignores it.
  */
 export const query = topic('query.v1', {
-  schema: plan.extend({ planId }),
+  schema: plan.extend({ planId, text: z.string().exactOptional() }),
   retention: { kind: 'compacted' },
 });
+
+/** A `query` record's value, as readers get it. */
+export type Query = OutputOf<typeof query>;
 
 /**
  * The engine's `ParseProgress`, keyless, the last one only. Watched: readers
@@ -93,13 +98,27 @@ export const parseProgress = topic('parse.progress.v1', {
     id: fileId.exactOptional(),
     size: count.exactOptional(),
     planId: planId.exactOptional(),
+    /**
+     * There when the plan `planId` names has an aggregate. Its lines are
+     * partial until `outputBytes` reaches `size`, so after a stop
+     * (`blocked`) before that the viewer shows none of them
+     * (isoloop/web#508).
+     */
+    aggregate: z.literal(true).exactOptional(),
     bytes: count,
     lines: count,
     outputBytes: count,
     outputLines: count,
     ms: z.number().nonnegative(),
     reparsedBytes: count,
-    blocked: z.enum(['open_elsewhere', 'no_space', 'failed']).exactOptional(),
+    /**
+     * Why nothing goes on with the parse (decision 78). The engine sends the
+     * first three. `engine_down` is the page's: the engine's worker stopped
+     * for good, as after a fourth crash in a row, so it can't say so itself.
+     * The page repeats the last record that named a file, with this code
+     * (isoloop/web#526).
+     */
+    blocked: z.enum(['open_elsewhere', 'no_space', 'failed', 'engine_down']).exactOptional(),
   }),
   retention: { kind: 'last-n', n: 1 },
 });
@@ -195,7 +214,7 @@ export const resultsPage = topic('results.page.v1', {
     lines: z.array(z.string()),
     cut: z.array(count),
     total: count,
-    unavailable: z.enum(['over_memory_cap']).exactOptional(),
+    unavailable: z.enum(['over_memory_cap', 'incomplete_aggregate']).exactOptional(),
   }),
   retention: { kind: 'last-n', n: 64 },
 });

@@ -23,6 +23,13 @@ export type PublishedPlan = QueryPlan & { planId: string };
 export interface QueryPublisher {
   /** Compiles `text`; a valid plan is published once `update` isn't called again for the delay. */
   update: (text: string) => QueryResult;
+  /**
+   * Takes the query the output already follows, which an editor before this
+   * one published, as the last one published: typing the same plan then
+   * publishes nothing. Changes nothing once this publisher has published.
+   * @returns Whether it was taken.
+   */
+  restore: (saved: PublishedPlan) => boolean;
   /** Drops a publish that hasn't happened yet. */
   stop: () => void;
 }
@@ -44,14 +51,16 @@ const sameKey = (plan: QueryPlan): string =>
  * say) isn't published again, as it would restart the same output, unless
  * the bus refused it: then the same plan goes out again once typed again.
  * @param ms How long typing must pause: {@link PUBLISH_AFTER_MS} on the page.
- * @param publish Puts the value on `query`; settles once the bus took it or refused it.
+ * @param publish Puts the value on `query`, with the text it was compiled from;
+ *   settles once the bus took it or refused it.
  */
 export function queryPublisher(
   ms: number,
-  publish: (value: PublishedPlan) => Promise<void>,
+  publish: (value: PublishedPlan, text: string) => Promise<void>,
 ): QueryPublisher {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let last: string | undefined;
+  let published = false;
   const stop = (): void => {
     clearTimeout(timer);
     timer = undefined;
@@ -67,12 +76,18 @@ export function queryPublisher(
           const key = sameKey(plan);
           if (key === last) return;
           last = key;
-          publish(withPlanId(plan)).catch(() => {
+          published = true;
+          publish(withPlanId(plan), text).catch(() => {
             if (last === key) last = undefined;
           });
         }, ms);
       }
       return result;
+    },
+    restore: ({ planId: _planId, ...plan }) => {
+      if (published) return false;
+      last = sameKey(plan);
+      return true;
     },
     stop,
   };

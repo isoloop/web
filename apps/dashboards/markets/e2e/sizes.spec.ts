@@ -11,6 +11,11 @@ for (const build of BUILDS) {
     await expect(grid).toHaveAttribute('data-size', 'normal');
     const sizes = page.getByRole('navigation', { name: 'Dashboard size' });
     await expect(sizes.locator('[aria-current="page"]')).toHaveText('Normal');
+    // The selected segment's fill: 3.7:1 against the header.
+    await expect(sizes.locator('[aria-current="page"]')).toHaveCSS(
+      'background-color',
+      'rgb(75, 114, 176)',
+    );
 
     await sizes.getByRole('link', { name: 'Lite' }).click();
     await expect(page).toHaveURL(/size=lite/);

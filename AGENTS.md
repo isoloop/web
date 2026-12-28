@@ -24,7 +24,7 @@ A change is done when all five hold:
 ## Branches
 
 - **`main` is the next version,** on the library's latest preview. Every PR targets `main`.
-- **`release/0.N` is the live line** (`release/0.1` now), cut at the minor's release commit. It takes only cherry-picks of fixes already merged on `main`: cherry-pick the `main` PR's commit, or redo the fix by hand when the pick doesn't apply, and link the `main` PR in the description. The fixes go live when the maintainer tags.
+- **The newest `release/0.N` is the live line,** cut at the minor's release commit. It takes only cherry-picks of fixes already merged on `main`: cherry-pick the `main` PR's commit, or redo the fix by hand when the pick doesn't apply, and link the `main` PR in the description. The fixes go live when the maintainer tags.
 
 ## Releases
 
@@ -35,4 +35,4 @@ A change is done when all five hold:
 
 ## Look and build
 
-The design system, the site's build and the brand are in [ADR 0002](docs/adr/0002-site-build.md), [ADR 0003](docs/adr/0003-design-system.md) and [`docs/brand.md`](docs/brand.md). Pages run under `default-src 'self'`: scripts and styles as same-origin files, every request same-origin.
+The design system, the site's build and the brand are in [ADR 0002](docs/adr/0002-site-build.md), [ADR 0003](docs/adr/0003-design-system.md) and [`docs/brand.md`](docs/brand.md). Pages run under `default-src 'self'`: scripts and styles as same-origin files, every request same-origin. The diagram pages the site builds also allow `blob:` images, which the viewer's export needs.

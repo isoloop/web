@@ -13,7 +13,17 @@
 import type { Page } from '@playwright/test';
 import { LOCAL_BASES } from '../src/remotes.ts';
 import { expect, test } from './fixtures.ts';
-import { crashOnHeld, HELD_CHANNEL, HELD_KILLS, HELD_SHIM, heldOf } from './held.ts';
+import {
+  crashOnHeld,
+  crashOnPending,
+  HELD_CHANNEL,
+  HELD_KILLS,
+  HELD_SHIM,
+  heldOf,
+  PENDING_CHANNEL,
+  pendingOf,
+  pendingShim,
+} from './held.ts';
 import { scrollTo } from './viewer-file.ts';
 
 type Build = 'isoloop' | 'engine=main' | 'editor=main' | 'native' | 'native-workers';
@@ -279,4 +289,42 @@ test('native + worker: never reports its own output file as open elsewhere after
   const held = await heldOf(page);
   expect(held.killed).toBe(HELD_KILLS);
   expect(held.asked).toBeGreaterThan(HELD_KILLS);
+});
+
+test('native + worker: resumes after a crash while blocked, with an open of its output file in flight', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  // As engine.spec.ts's tests for the Isoloop build (isoloop/web#462), with
+  // the page's Block and Crash controls: the shim has the engine open its
+  // output file as the block starts, so every run crashes it with that open
+  // in flight, and the new worker opens the same file.
+  await page.context().route(`${LOCAL_BASES.engine}remoteEntry.js`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: pendingShim('block') + (await response.text()) });
+  });
+  await page.addInitScript(crashOnPending, { channel: PENDING_CHANNEL, busy: 'block' as const });
+  await openBuild(page, 'native-workers');
+  const lines = 120_000;
+  await pick(page, made(lines), 'pending.ndjson');
+  // Fails as soon as the editor shows a code, naming it, rather than on a timeout.
+  const outcome = async () => {
+    const blocked = await editorOf(page).locator('output').getAttribute('data-blocked');
+    if (blocked) return blocked;
+    const text = await status(page).locator('[data-engine]').textContent();
+    return text?.endsWith(', 100% parsed') ? 'parsed' : 'parsing';
+  };
+  await expect.poll(outcome, { timeout: 60_000 }).not.toBe('parsing');
+  expect(await outcome()).toBe('parsed');
+  await parsed(page, lines);
+  await expect(status(page).locator('[data-restarts]')).toHaveText('Engine restarts: 1');
+  // It resumed from the last checkpoint, not from the file's start.
+  const again = page
+    .getByRole('complementary', { name: 'Measurements' })
+    .locator('[data-metric="parsed-again"]');
+  expect(Number(await again.getAttribute('data-value'))).toBeGreaterThan(0);
+  // One kill, before the open settled. The new worker's third call was
+  // let through: in Chromium that's a retry of its first open, refused until
+  // the browser lets go of the file.
+  expect(await pendingOf(page)).toEqual({ asked: 2, killed: 1, settled: 0 });
 });

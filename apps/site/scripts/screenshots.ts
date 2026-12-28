@@ -2,7 +2,8 @@
 // the hub, one per theme, written as screenshot-light.webp and
 // screenshot-dark.webp next to its example.json. Run by hand
 // when an app changes, against the assembled site (`scripts/assemble-site.sh`
-// from the repo root, after building the apps), and commit the images. Not in
+// from the repo root, after building the apps), and commit the images. Ids as
+// arguments (`pnpm screenshots editor`) take only those. Not in
 // CI: the dashboards' live data makes every run's images differ.
 //
 // Each app is opened at a fixed state: a 1280×800 window, the theme set the
@@ -13,10 +14,10 @@
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { chromium } from '@playwright/test';
+import { chromium, type Page } from '@playwright/test';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
-/** `SCREENSHOTS_PORT` when 4798 is taken. */
+/** `SCREENSHOTS_PORT` when 4798 is taken, and 4799 for the editor, whose remotes were built for that port (README). */
 const PORT = Number(process.env['SCREENSHOTS_PORT'] ?? 4798);
 const WIDTH = 1280;
 const HEIGHT = 800;
@@ -31,6 +32,8 @@ const SHOTS: {
   waitMs: number;
   /** A button to press first, so the shot shows the app at work. */
   press?: string;
+  /** More to do than one button, instead of `press`. */
+  act?: (page: Page) => Promise<void>;
   /** Leave the site's header out: on /examples/ the image sits under the site's own. */
   noHeader?: true;
   /** Apps with one look in both themes: one shot, screenshot.webp. */
@@ -55,6 +58,24 @@ const SHOTS: {
     waitMs: 8_000,
     press: 'Add 5 light tasks',
     noHeader: true,
+  },
+  {
+    // A file it generated, partly parsed, with a query. Taken during the parse, so the
+    // strip has no finished parse time from this machine to read as a measurement.
+    id: 'editor',
+    path: '/examples/editor/',
+    waitMs: 0,
+    act: async (page) => {
+      await page.getByRole('textbox', { name: 'Query' }).fill('level=error service=api');
+      await page.getByRole('button', { name: 'Generate', exact: true }).click();
+      await page.getByLabel('Size').selectOption('200');
+      await page.getByRole('button', { name: 'Generate logs' }).click();
+      await page
+        .getByRole('status')
+        .getByText(/\b[3-6]\d% parsed/)
+        .waitFor({ timeout: 60_000 });
+    },
+    oneTheme: true,
   },
 ];
 const THEMES = ['light', 'dark'] as const;
@@ -88,6 +109,7 @@ async function take(shot: (typeof SHOTS)[number], theme: Theme): Promise<void> {
   }, theme);
   await page.goto(`http://localhost:${PORT}${shot.path}`);
   if (shot.press) await page.getByRole('button', { name: shot.press }).click();
+  await shot.act?.(page);
   await page.waitForTimeout(shot.waitMs);
   if (shot.noHeader) {
     // Through the CSSOM, which the page's policy allows (an injected <style> it wouldn't).
@@ -122,7 +144,9 @@ async function take(shot: (typeof SHOTS)[number], theme: Theme): Promise<void> {
 
 try {
   // One app at a time: each fills its own page, and they'd compete for the CPU.
-  const jobs = SHOTS.flatMap((shot) =>
+  const only = process.argv.slice(2);
+  const shots = SHOTS.filter((s) => only.length === 0 || only.includes(s.id));
+  const jobs = shots.flatMap((shot) =>
     (shot.oneTheme ? (['dark'] as const) : THEMES).map((theme) => [shot, theme] as const),
   );
   await jobs.reduce((done, [shot, theme]) => done.then(() => take(shot, theme)), Promise.resolve());

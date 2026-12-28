@@ -90,6 +90,8 @@ export function fakeDirectory(): FakeDirectory {
  * worker file does when the engine remote doesn't load in it. With
  * `crashAfter`, it dies on the call after that many, as a crashed worker:
  * that call and the rest get no answer, and its `error` event fires.
+ * `end` ends it with no event, as `close()` in the worker does: the lock it
+ * holds is let go, and no call is answered from then on.
  */
 export function fakeWriterPort(
   directory: OutputDirectory | undefined,
@@ -99,16 +101,39 @@ export function fakeWriterPort(
   let dead = false;
   const answers = new Set<(e: { data: WriterAnswer }) => void>();
   const errors = new Set<(e: { message?: string }) => void>();
+  const unheard: WriterAnswer[] = [];
   let terminated = false;
+  let letGo: (() => void) | undefined;
   const take = serveWriter(
     (answer) => {
-      for (const fn of answers) fn({ data: structuredClone(answer) });
+      if (dead) return;
+      const data = structuredClone(answer);
+      // A test may make the port before the engine listens to it, and Node
+      // grants a lock at once: a real worker is started by its listener.
+      if (answers.size === 0) unheard.push(data);
+      else for (const fn of answers) fn({ data });
     },
-    { directory: async () => directory },
+    {
+      directory: async () => directory,
+      // A real Web Lock, which the browser lets go of when a worker ends.
+      hold: (name, held) =>
+        void navigator.locks.request(name, () => {
+          if (dead) return undefined;
+          held();
+          return new Promise<void>((resolve) => {
+            letGo = resolve;
+          });
+        }),
+    },
   );
+  const hear = (fn: (e: { data: WriterAnswer }) => void): void => {
+    answers.add(fn);
+    for (const data of unheard.splice(0)) queueMicrotask(() => fn({ data }));
+  };
   const port: WriterPort & {
     readonly terminated: boolean;
     fail(message: string): void;
+    end(): void;
     failLoad(message: string): void;
   } = {
     postMessage(call: WriterCall) {
@@ -131,15 +156,20 @@ export function fakeWriterPort(
       fn: ((e: { data: WriterAnswer }) => void) | ((e: { message?: string }) => void),
     ) {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the type names which listener it is
-      if (type === 'message') answers.add(fn as (e: { data: WriterAnswer }) => void);
+      if (type === 'message') hear(fn as (e: { data: WriterAnswer }) => void);
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- as above
       else errors.add(fn as (e: { message?: string }) => void);
     },
     terminate() {
       terminated = true;
+      letGo?.();
     },
     get terminated() {
       return terminated;
+    },
+    end() {
+      dead = true;
+      letGo?.();
     },
     /** As a worker whose script failed to load. */
     fail(message) {

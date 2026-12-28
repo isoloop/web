@@ -34,6 +34,10 @@ In the same session, task 13's builds A and C ran 30 more rounds of Firefox's re
   - under `one`, first data comes 33 ms later (0 to +99);
   - under `teams`, all 16 widgets have data 20 ms sooner (−109 to −7).
 
+  > **Correction, 2026-12-25:** a recount of the raw results found three more gaps that stay on one side of zero in all five rounds, so "the other CPU, memory, typing and frame figures stayed within the spread" leaves them out. Under `own`, Firefox has one late frame fewer with the watcher (−1, −3 to −1) and Chromium recovers from a block 5 ms sooner (−5 ms, −13 to −1). Under `teams`, the build with the watcher loads 1 KB more JavaScript, gzipped, on Chromium and Firefox (244 against 243 KB). All three are in the tables below.
+  >
+  > The recount also found that the totals include messages with no bus message type. In a pool these rise with the watcher, by about 52 a second on Chromium and 14 on Firefox. Without them, Chromium under `one` posts 6.1 % fewer messages with the watcher (−73/s, −122 to −38). These runs don't show what posts them.
+
   W1 measured Chromium's renderer CPU about 8 pp lower with the watcher, before the fix. With the fix, the tables redraw about once per frame of their worker (task 13).
 - **Firefox's recovery under `one` has two groups, about 3,100 ms and about 3,850 ms, in every build measured.** In 30 rounds each, task 13's A was slow in 12 and C in 15. That's within what chance gives for the same rate (Fisher's exact test, two-sided, p = 0.60), so 30 rounds don't separate the builds. In the W/S rounds, W was slow in 3 of 5 and S in 5 of 5.
 

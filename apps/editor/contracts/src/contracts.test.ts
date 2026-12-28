@@ -39,6 +39,13 @@ const valid = (schema: (typeof list.topics)[number]['schema'], value: unknown): 
   return r.issues === undefined;
 };
 
+/** What the bus keeps of a `query` record. */
+const readQuery = (value: unknown): unknown => {
+  const r = query.schema['~standard'].validate(value);
+  if (r instanceof Promise || r.issues) throw new Error('refused');
+  return r.value;
+};
+
 const keys = (n: number): Record<string, number> =>
   Object.fromEntries(Array.from({ length: n }, (_, i) => [`k${i}`, 1]));
 const statsWith = (map: 'byLevel' | 'byService' | 'fields', value: Record<string, number>) => ({
@@ -74,15 +81,22 @@ describe('the editor topics', () => {
   });
 
   it('carry the engine contract’s shapes', () => {
-    // The query box adds the plan's id (decision 88); the rest is the contract's plan.
-    expectTypeOf<Omit<OutputOf<typeof query>, 'planId'>>().toEqualTypeOf<QueryPlan>();
+    // The query box adds the plan's id (decision 88) and the typed text; the rest is the contract's plan.
+    expectTypeOf<Omit<OutputOf<typeof query>, 'planId' | 'text'>>().toEqualTypeOf<QueryPlan>();
     expectTypeOf<OutputOf<typeof query>['planId']>().toEqualTypeOf<string>();
     // The engine's bus wiring adds the open file's id and size (decisions 85
     // and 86), the plan's id and the output's line count (decision 88); the
     // rest is the contract's.
     expectTypeOf<
-      Omit<OutputOf<typeof parseProgress>, 'id' | 'size' | 'planId' | 'outputLines'>
-    >().toEqualTypeOf<ParseProgress>();
+      Omit<
+        OutputOf<typeof parseProgress>,
+        'id' | 'size' | 'planId' | 'aggregate' | 'outputLines' | 'blocked'
+      >
+    >().toEqualTypeOf<Omit<ParseProgress, 'blocked'>>();
+    // The page's own code, for an engine that can't send one (isoloop/web#526).
+    expectTypeOf<OutputOf<typeof parseProgress>['blocked']>().toEqualTypeOf<
+      ParseProgress['blocked'] | 'engine_down'
+    >();
     expectTypeOf<OutputOf<typeof parseProgress>['planId']>().toEqualTypeOf<string | undefined>();
     expectTypeOf<OutputOf<typeof parseProgress>['outputLines']>().toEqualTypeOf<number>();
     expectTypeOf<OutputOf<typeof parseProgress>['size']>().toEqualTypeOf<number | undefined>();
@@ -177,6 +191,7 @@ describe('the editor topics', () => {
     if (!reply) throw new Error('results.page has no reply schema');
     expect(valid(reply, page)).toBe(true);
     expect(valid(reply, { ...page, unavailable: 'over_memory_cap' })).toBe(true);
+    expect(valid(reply, { ...page, unavailable: 'incomplete_aggregate' })).toBe(true);
     expect(valid(reply, { ...page, unavailable: true })).toBe(false);
     expect(valid(reply, { ...page, unavailable: 'gone' })).toBe(false);
     const progress = {
@@ -188,7 +203,7 @@ describe('the editor topics', () => {
       reparsedBytes: 0,
     };
     expect(valid(parseProgress.schema, progress)).toBe(true);
-    for (const blocked of ['open_elsewhere', 'no_space', 'failed'])
+    for (const blocked of ['open_elsewhere', 'no_space', 'failed', 'engine_down'])
       expect(valid(parseProgress.schema, { ...progress, blocked })).toBe(true);
     expect(valid(parseProgress.schema, { ...progress, blocked: 'busy' })).toBe(false);
     expect(valid(parseProgress.schema, { ...progress, id: newFileId() })).toBe(true);
@@ -198,6 +213,9 @@ describe('the editor topics', () => {
     expect(valid(parseProgress.schema, { ...progress, id: undefined })).toBe(false);
     expect(valid(parseProgress.schema, { ...progress, planId: newPlanId() })).toBe(true);
     expect(valid(parseProgress.schema, { ...progress, planId: '' })).toBe(false);
+    // Only there for a plan with an aggregate.
+    expect(valid(parseProgress.schema, { ...progress, aggregate: true })).toBe(true);
+    expect(valid(parseProgress.schema, { ...progress, aggregate: false })).toBe(false);
     expect(valid(parseProgress.schema, { ...progress, outputLines: -1 })).toBe(false);
     const { outputBytes: _bytes, ...noOutputBytes } = progress;
     expect(valid(parseProgress.schema, noOutputBytes)).toBe(false);
@@ -205,6 +223,17 @@ describe('the editor topics', () => {
     expect(valid(query.schema, { groupBy: ['service'], planId: newPlanId() })).toBe(true);
     expect(valid(query.schema, {})).toBe(false);
     expect(valid(query.schema, { planId: '' })).toBe(false);
+  });
+
+  it('keep the text a query was typed as, which a record may lack (isoloop/web#539)', () => {
+    const typed = { filter: [{ field: 'n', eq: 7 }], planId: 'p1', text: 'n=7 ' };
+    // The bus keeps what the schema gives, and it drops a field it doesn't know.
+    expect(readQuery(typed)).toEqual(typed);
+    expect(readQuery({ planId: 'p1', text: '' })).toEqual({ planId: 'p1', text: '' });
+    expect(readQuery({ planId: 'p1' })).toEqual({ planId: 'p1' });
+    expect(valid(query.schema, { planId: 'p1', text: 7 })).toBe(false);
+    // An editor that restarts reads it back.
+    expect(EDITOR_GRANTS.subscribe).toContain(query.name);
   });
 
   it('give each plan a fresh id', () => {
