@@ -146,6 +146,9 @@ for (const build of BUILDS) {
       await expect(editorOf(page).getByRole('alert')).toHaveText(
         'The parse stopped on an error. Open the file again to start over.',
       );
+      // The engine is still up: it takes the file again with no reload.
+      await expect(editorOf(page).locator('output')).toHaveText(`ready, ${LINES} lines parsed`);
+      await expect(status(page).locator('[data-failure]')).toHaveCount(0);
       await expect(status(page).locator('[data-restarts]')).toHaveCount(0);
       // Opening the file again starts over.
       await pick(page, made(LINES), 'again.ndjson');
