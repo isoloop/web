@@ -96,14 +96,13 @@ export const isPartial = (output: OutputLines): boolean =>
  */
 export const isLost = (
   output: OutputLines,
-  pages: { readonly loaded: boolean; readonly empty: boolean },
-  down: boolean,
+  pages: { readonly loaded: boolean; readonly empty: boolean; readonly down: boolean },
 ): boolean =>
   output.aggregate &&
   output.done &&
   output.count > 0 &&
   !pages.loaded &&
-  (down || (output.stopped && pages.empty));
+  (pages.down || (output.stopped && pages.empty));
 
 /** The anchor's byte and the span of input bytes the second half covers. */
 function span(output: OutputLines): { from: number; bytes: number } {

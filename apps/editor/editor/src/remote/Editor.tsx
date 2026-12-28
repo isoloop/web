@@ -3,9 +3,9 @@
 // `useWatch` and `useRequest` from `@isoloop/preact` in an isolate, the
 // shell's kernel on the main thread. It shows where it runs, whether the
 // engine is up, why the engine stopped when it did (another tab holds the
-// file, storage is full, or another error; decision 78), the input viewer
-// (A5a), the query box's input (A4b), and the output viewer, the summary and
-// the error list (A5b).
+// file, storage is full, another error, or it's down for good; decision 78),
+// the input viewer (A5a), the query box's input (A4b), and the output viewer,
+// the summary and the error list (A5b).
 import type { LineError, Progress, Query, Stats, StatsReader } from 'editor-contracts';
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
 import {

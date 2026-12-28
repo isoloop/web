@@ -769,16 +769,16 @@ describe('a whole count whose final lines never came (isoloop/web#520)', () => {
   it('hides it once the engine that restarted says it has no output, and not before', async () => {
     const { pages, pending, whole } = await finishing();
     // On its way, with no stop.
-    expect(isLost(whole, pages, false)).toBe(false);
+    expect(isLost(whole, pages)).toBe(false);
     // The restarted engine stopped before its first slice.
     const next = followOutput(whole, record(0, 0, failed));
     expect(pagesAfter(next)).toEqual({ pages: 'keep', probe: true });
     pages.probe();
-    expect(isLost(next.output, pages, false)).toBe(false);
+    expect(isLost(next.output, pages)).toBe(false);
     pending.splice(0)[0]?.resolve(reply([]));
     await settle();
     expect(pages.unavailable).toBeUndefined();
-    expect(isLost(next.output, pages, false)).toBe(true);
+    expect(isLost(next.output, pages)).toBe(true);
     // The records alone don't say so.
     expect(isPartial(next.output)).toBe(false);
   });
@@ -793,12 +793,13 @@ describe('a whole count whose final lines never came (isoloop/web#520)', () => {
       if (lineFirst) final.resolve(reply(['{"count":60000}']));
       else probe?.resolve(reply([]));
       await settle();
-      expect(isLost(output, pages, false)).toBe(!lineFirst);
+      expect(isLost(output, pages)).toBe(!lineFirst);
       if (lineFirst) probe?.resolve(reply([]));
       else final.resolve(reply(['{"count":60000}']));
       await settle();
-      expect(isLost(output, pages, false)).toBe(false);
-      expect(isLost(output, pages, true)).toBe(false);
+      expect(isLost(output, pages)).toBe(false);
+      pages.setDown(true);
+      expect(isLost(output, pages)).toBe(false);
       expect(pages.line(0)?.text).toBe('{"count":60000}');
       // oxlint-enable eslint/no-await-in-loop
     }
@@ -812,8 +813,8 @@ describe('a whole count whose final lines never came (isoloop/web#520)', () => {
     expect(pages.empty).toBe(true);
     // The same output, running and stopped.
     expect(whole.stopped).toBe(false);
-    expect(isLost(whole, pages, false)).toBe(false);
-    expect(isLost({ ...whole, stopped: true }, pages, false)).toBe(true);
+    expect(isLost(whole, pages)).toBe(false);
+    expect(isLost({ ...whole, stopped: true }, pages)).toBe(true);
   });
 
   it('keeps waiting while the engine still has the count, or gives no answer', async () => {
@@ -822,11 +823,11 @@ describe('a whole count whose final lines never came (isoloop/web#520)', () => {
     pages.probe();
     pending.splice(0)[0]?.reject(new Error('no reply'));
     await settle();
-    expect(isLost(output, pages, false)).toBe(false);
+    expect(isLost(output, pages)).toBe(false);
     pages.probe();
     pending.splice(0)[0]?.resolve(reply(['{"count":60000}']));
     await settle();
-    expect(isLost(output, pages, false)).toBe(false);
+    expect(isLost(output, pages)).toBe(false);
   });
 
   it('hides it when the next query stops before its first slice, as on an output that was lost', async () => {
@@ -839,7 +840,7 @@ describe('a whole count whose final lines never came (isoloop/web#520)', () => {
     pending.splice(0)[0]?.resolve(reply([]));
     await settle();
     expect(isPartial(next.output)).toBe(false);
-    expect(isLost(next.output, pages, false)).toBe(true);
+    expect(isLost(next.output, pages)).toBe(true);
   });
 
   it('hides it at once when the engine is down for good, also in an editor that starts after', async () => {
@@ -847,9 +848,12 @@ describe('a whole count whose final lines never came (isoloop/web#520)', () => {
     const next = followOutput(whole, record(SIZE, 1, down));
     expect(pagesAfter(next)).toEqual({ pages: 'keep', probe: false });
     expect(isPartial(next.output)).toBe(false);
-    expect(isLost(next.output, pages, true)).toBe(true);
+    pages.setDown(true);
+    expect(isLost(next.output, pages)).toBe(true);
     const fresh = followOutput(NO_OUTPUT, record(SIZE, 1, down)).output;
-    expect(isLost(fresh, harness().pages, true)).toBe(true);
+    const restarted = harness();
+    restarted.pages.setDown(true);
+    expect(isLost(fresh, restarted.pages)).toBe(true);
   });
 
   it('leaves "0 lines" for a count by with no groups, and a plain query’s lines', () => {
@@ -857,10 +861,10 @@ describe('a whole count whose final lines never came (isoloop/web#520)', () => {
     for (const opts of [failed, down]) {
       const groups = followOutput(feed([[SIZE, 0]], NO_OUTPUT, count), record(SIZE, 0, opts));
       expect(groups.output).toMatchObject({ done: true, count: 0 });
-      expect(isLost(groups.output, none, opts === down)).toBe(false);
+      expect(isLost(groups.output, { ...none, down: opts === down })).toBe(false);
       const { aggregate: _aggregate, ...stop } = opts;
       const plain = followOutput(feed([[SIZE, 10]]), record(SIZE, 10, stop));
-      expect(isLost(plain.output, none, opts === down)).toBe(false);
+      expect(isLost(plain.output, { ...none, down: opts === down })).toBe(false);
     }
   });
 
@@ -870,14 +874,14 @@ describe('a whole count whose final lines never came (isoloop/web#520)', () => {
     pages.probe();
     pending.splice(0)[0]?.resolve(reply([]));
     await settle();
-    expect(isLost(lost, pages, false)).toBe(true);
+    expect(isLost(lost, pages)).toBe(true);
     // The viewer shows no lines, so it asks for none.
     pages.show(0, 0, 0);
     const again = followOutput(lost, record(1_000, 1, count));
     expect(again.turned).toBe('resumed');
     pages.resume();
     expect(pages.empty).toBe(false);
-    expect(isLost(again.output, pages, false)).toBe(false);
+    expect(isLost(again.output, pages)).toBe(false);
     pages.show(0, 1, 1);
     pending.splice(0)[0]?.resolve(reply(['{"count":9344}']));
     await settle();

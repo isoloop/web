@@ -448,6 +448,66 @@ describe('createPages', () => {
     expect(waited).toBe(RETRY_MS);
   });
 
+  it('asks nothing of an engine that is down for good, and says nothing of an answer to come', async () => {
+    const e = fakeEngine(1_000);
+    e.pages.show(0, 200, 1_000);
+    await e.flush();
+    e.pages.show(400, 410, 1_000);
+    const [waiting] = e.pending.splice(0);
+    e.pages.setDown(true);
+    // The request it left waiting fails, as at the bus's timeout.
+    waiting?.reject(new Error('timeout'));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(e.pages.unanswered).toBe(false);
+    e.tick(MAX_RETRY_MS);
+    e.pages.show(600, 610, 1_000);
+    e.pages.probe();
+    e.pages.refresh();
+    e.tick(MAX_RETRY_MS);
+    expect(e.pending).toHaveLength(0);
+    e.pages.reset();
+    e.pages.show(600, 610, 1_000);
+    expect(e.pending).toHaveLength(0);
+  });
+
+  it('takes its message back once the engine is down, and keeps the lines it has', async () => {
+    const e = fakeEngine(1_000);
+    e.pages.show(0, 200, 1_000);
+    await e.flush();
+    e.pages.show(400, 410, 1_000);
+    e.pending.splice(0).forEach((p) => p.reject(new Error('timeout')));
+    await Promise.resolve();
+    await Promise.resolve();
+    // It may still come back.
+    expect(e.pages.unanswered).toBe(true);
+    const before = e.changes;
+    e.pages.setDown(true);
+    expect(e.pages.unanswered).toBe(false);
+    expect(e.changes).toBe(before + 1);
+    e.tick(MAX_RETRY_MS);
+    expect(e.pending).toHaveLength(0);
+    expect(e.pages.line(0)?.text).toBe(text(0));
+  });
+
+  it('asks at once for what the view and a probe still want if the engine comes back', async () => {
+    const e = fakeEngine(1_000);
+    e.pages.show(400, 410, 1_000);
+    e.pending.splice(0).forEach((p) => p.reject(new Error('timeout')));
+    await Promise.resolve();
+    await Promise.resolve();
+    e.pages.setDown(true);
+    e.pages.probe();
+    expect(e.pending).toHaveLength(0);
+    e.pages.setDown(false);
+    expect(e.pending.map((p) => p.ask)).toEqual([
+      { of: 'input', from: 0, count: 1 },
+      { of: 'input', from: 400, count: BLOCK_LINES },
+    ]);
+    await e.flush();
+    expect(e.pages.line(400)?.text).toBe(text(400));
+  });
+
   it('lets a block that waits less ask before a long back-off ends', async () => {
     const e = fakeEngine(100_000);
     e.pages.show(0, 10, 100_000);

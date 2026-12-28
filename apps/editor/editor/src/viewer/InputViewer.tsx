@@ -28,6 +28,8 @@ export function InputViewer({ progress, request }: InputViewerProps) {
   const [lines, setLines] = useState<Lines>(NO_LINES);
   const seen = useRef<Lines>(NO_LINES);
   useEffect(() => {
+    // No record, as for a moment after a bus crash, says nothing of the engine.
+    if (progress) pages.setDown(progress.blocked === 'engine_down');
     const next = follow(seen.current, progress);
     if (next.drop) pages.reset();
     if (next.lines !== seen.current) {

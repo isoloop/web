@@ -48,6 +48,8 @@ export function OutputViewer({ progress, request }: OutputViewerProps) {
   const [output, setOutput] = useState<OutputLines>(NO_OUTPUT);
   const seen = useRef<OutputLines>(NO_OUTPUT);
   useEffect(() => {
+    // No record, as for a moment after a bus crash, says nothing of the engine.
+    if (progress) pages.setDown(progress.blocked === 'engine_down');
     const next = followOutput(seen.current, progress);
     // An aggregate's lines change in place while its output is made, and
     // output over the memory cap is dropped: the lines in view are asked
@@ -73,10 +75,9 @@ export function OutputViewer({ progress, request }: OutputViewerProps) {
   // A reply's code, or what the records say by themselves: a partial count
   // goes even when the engine has no code for it, and so does a whole count
   // whose final lines never came.
-  const down = progress?.blocked === 'engine_down';
   const unavailable =
     pages.unavailable ??
-    (isPartial(output) || isLost(output, pages, down) ? 'incomplete_aggregate' : undefined);
+    (isPartial(output) || isLost(output, pages) ? 'incomplete_aggregate' : undefined);
   return (
     <ViewerList
       of="output"
