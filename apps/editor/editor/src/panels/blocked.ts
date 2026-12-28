@@ -29,3 +29,13 @@ export function blockedText(progress: Progress | undefined): string | undefined 
   if (progress.blocked === 'failed' && progress.id === undefined) return NO_FILE_FAILED_TEXT;
   return BLOCKED_TEXT[progress.blocked];
 }
+
+/**
+ * The engine's state in the editor's top line, which shows it as is. Only
+ * `engine_down` is `stopped`: after any other code the engine still parses the
+ * next file opened, with no reload.
+ */
+export function engineState(progress: Progress | undefined): 'waiting' | 'ready' | 'stopped' {
+  if (!progress) return 'waiting';
+  return progress.blocked === 'engine_down' ? 'stopped' : 'ready';
+}

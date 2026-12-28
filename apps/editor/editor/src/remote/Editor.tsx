@@ -2,10 +2,10 @@
 // isolate (decision 7). Each entry passes the hooks it reads the bus with:
 // `useWatch` and `useRequest` from `@isoloop/preact` in an isolate, the
 // shell's kernel on the main thread. It shows where it runs, whether the
-// engine is up, why the engine stopped when it did (another tab holds the
-// file, storage is full, another error, or it's down for good; decision 78),
-// the input viewer (A5a), the query box's input (A4b), and the output viewer,
-// the summary and the error list (A5b).
+// engine is up or stopped for good, why the engine stopped when it did
+// (another tab holds the file, storage is full, another error, or it's down
+// for good; decision 78), the input viewer (A5a), the query box's input (A4b),
+// and the output viewer, the summary and the error list (A5b).
 import type { LineError, Progress, Query, Stats, StatsReader } from 'editor-contracts';
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
 import {
@@ -18,7 +18,7 @@ import {
   parseDone,
   shownErrors,
 } from '../panels/errors.ts';
-import { blockedText } from '../panels/blocked.ts';
+import { blockedText, engineState } from '../panels/blocked.ts';
 import { ErrorList } from '../panels/ErrorList.tsx';
 import { useShown } from '../panels/shown.ts';
 import { Summary } from '../panels/Summary.tsx';
@@ -93,13 +93,14 @@ export function Editor({
   // A new error or another file starts the wait again (missedNote).
   useEffect(() => note.update(short, progress?.id, shown), [note, short, progress?.id, shown]);
   const blocked = blockedText(progress);
+  const engine = engineState(progress);
   return (
     <div class="editor" data-part="editor" data-where={where} data-read={read}>
       <h2>Editor</h2>
       <p>
         Running {where === 'main' ? 'on the main thread' : 'in an isolate'}. Engine:{' '}
-        <output data-engine={progress ? 'ready' : 'waiting'} data-blocked={progress?.blocked}>
-          {progress ? `ready, ${progress.lines} lines parsed` : 'waiting'}
+        <output data-engine={engine} data-blocked={progress?.blocked}>
+          {progress ? `${engine}, ${progress.lines} lines parsed` : engine}
         </output>
       </p>
       {blocked && <p role="alert">{blocked}</p>}
