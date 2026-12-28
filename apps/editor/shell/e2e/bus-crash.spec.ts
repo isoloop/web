@@ -513,6 +513,7 @@ test('an engine that is down for good still shows as stopped after a bus crash',
     await expect(editor(page).getByRole('alert')).toHaveText(
       'The engine stopped. Reload the page to start it again.',
     );
+    await expect(editor(page).locator('output')).toHaveText('stopped, 1000 lines parsed');
     await parsed(page, 1_000);
   };
   await down();
