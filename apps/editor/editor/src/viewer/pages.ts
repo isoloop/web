@@ -57,8 +57,6 @@ export interface PageReads {
 interface Block {
   lines: string[];
   cut: Set<number>;
-  /** The engine's output ended in it, at the last reply. */
-  ended?: boolean;
   /** Not asked again before this time (`now()`), after lines that weren't there or a failure. */
   notBefore: number;
 }
@@ -83,21 +81,12 @@ export interface Pages {
    */
   refresh(): void;
   /**
-   * Asks for the view's lines again and keeps every page until they have all
-   * come, then drops the old ones at once: for lines that may be from another
-   * read of the file. So the page never shows lines of both, and an engine
-   * that crashes before it answers leaves the old ones. Replies on the way are
-   * ignored.
-   * @param whole The engine has made the output from the whole file, so a
-   *   page that ends early is all there is of it.
-   */
-  renew(whole: boolean): void;
-  /**
    * Asks for the first line, whatever the view, so a reply's `unavailable`
    * comes: for an output whose records say it has no lines, which may be
    * because the engine dropped it over the memory cap, and for one whose
-   * parse stopped. A reply with no lines and no code sets {@link empty}. It waits for a free slot, and asks again after a failure;
-   * the pages that have come stay.
+   * parse stopped. A reply with no lines and no code sets {@link empty}. It
+   * waits for a free slot, and asks again after a failure; the pages that
+   * have come stay.
    */
   probe(): void;
   /**
@@ -115,7 +104,7 @@ export interface Pages {
   readonly unanswered: boolean;
   /** Why the lines can't be paged, from a reply, until the next `reset` or `resume`. */
   readonly unavailable: PageReply['unavailable'];
-  /** There is a line to show: one has come since the last `reset` or `refresh`. */
+  /** A line has come since the last `reset` or `refresh`. */
   readonly loaded: boolean;
   /**
    * The last `probe`'s reply had no lines and no `unavailable`: the engine has
@@ -136,25 +125,18 @@ export interface PagesOptions {
   later?: (fn: () => void, ms: number) => void;
 }
 
-const hasLines = (blocks: ReadonlyMap<number, Block>): boolean =>
-  [...blocks.values()].some((block) => block.lines.length > 0);
-
 const blockOf = (index: number): number => Math.floor(index / BLOCK_LINES);
 
 export function createPages(options: PagesOptions): Pages {
   const { of, request, onChange } = options;
   const now = options.now ?? (() => performance.now());
   const later = options.later ?? ((fn, ms) => void setTimeout(fn, ms));
-  let blocks = new Map<number, Block>();
-  /** The pages from before a `renew`, shown until `blocks` has every line in view. */
-  let old: ReadonlyMap<number, Block> | undefined;
-  /** What `renew` said last: a block the output ended in has all its lines. */
-  let whole = false;
+  const blocks = new Map<number, Block>();
   /** Blocks with a request on the way. */
   const asking = new Set<number>();
   const reads: PageReads = { replies: 0, failed: 0, maxBytes: 0, maxCount: 0 };
   let view = { first: 0, end: 0, total: 0 };
-  /** Bumped by `reset`, `refresh`, `renew` and `resume`, so replies to an earlier generation are dropped. */
+  /** Bumped by `reset`, `refresh` and `resume`, so replies to an earlier generation are dropped. */
   let generation = 0;
   let stopped = false;
   /** When the soonest wake-up already set fires (`now()` time), or Infinity for none. */
@@ -191,27 +173,6 @@ export function createPages(options: PagesOptions): Pages {
     return wait === undefined ? undefined : { wait };
   };
 
-  /**
-   * Drops the pages from before a `renew` once every line in view has come
-   * again, or some have and none of the old ones were in view.
-   */
-  const swap = (): void => {
-    if (old === undefined) return;
-    let all = true;
-    let some = false;
-    let shown = false;
-    for (let b = blockOf(view.first); b * BLOCK_LINES < view.end; b += 1) {
-      const start = b * BLOCK_LINES;
-      const from = Math.max(0, view.first - start);
-      const block = blocks.get(b);
-      const have = block?.lines.length ?? 0;
-      if (have > from) some = true;
-      if (have < Math.min(BLOCK_LINES, view.end - start) && !(whole && block?.ended)) all = false;
-      if ((old.get(b)?.lines.length ?? 0) > from) shown = true;
-    }
-    if ((view.end > view.first && all) || (some && !shown)) old = undefined;
-  };
-
   /** Keeps the blocks nearest the view, dropping the farthest past KEEP_BLOCKS. */
   const trim = (): void => {
     if (blocks.size <= KEEP_BLOCKS) return;
@@ -237,19 +198,13 @@ export function createPages(options: PagesOptions): Pages {
       for (const i of reply.cut) block.cut.add(base + i);
       blocks.set(b, block);
       trim();
-      swap();
       onChange();
     }
     // Fewer lines than asked with none cut for size: the rest aren't parsed
     // yet, or the output isn't there (`unavailable`). Ask again later.
     if (reply.lines.length < ask.count && reply.from + reply.lines.length >= reply.total) {
       block.notBefore = now() + RETRY_MS;
-      // An engine with no output at all, as one that just started, ends nothing.
-      block.ended = reply.total > 0;
       blocks.set(b, block);
-      const held = old;
-      swap();
-      if (old !== held) onChange();
     }
   };
 
@@ -297,7 +252,6 @@ export function createPages(options: PagesOptions): Pages {
     generation += 1;
     failures = 0;
     empty = false;
-    old = undefined;
     blocks.clear();
     asking.clear();
     pump();
@@ -359,11 +313,10 @@ export function createPages(options: PagesOptions): Pages {
   return {
     show(first, end, total) {
       view = { first: Math.max(0, first), end: Math.min(end, total), total };
-      swap();
       pump();
     },
     line(index) {
-      const block = (old ?? blocks).get(blockOf(index));
+      const block = blocks.get(blockOf(index));
       const text = block?.lines[index % BLOCK_LINES];
       return text === undefined
         ? undefined
@@ -372,7 +325,6 @@ export function createPages(options: PagesOptions): Pages {
     reset() {
       generation += 1;
       failures = 0;
-      old = undefined;
       blocks.clear();
       asking.clear();
       unavailable = undefined;
@@ -400,15 +352,6 @@ export function createPages(options: PagesOptions): Pages {
       pump();
     },
     refresh,
-    renew(isWhole) {
-      generation += 1;
-      whole = isWhole;
-      // Pages still waiting to be replaced stay the ones shown.
-      if (old === undefined && hasLines(blocks)) old = blocks;
-      blocks = new Map();
-      asking.clear();
-      pump();
-    },
     stop() {
       stopped = true;
       generation += 1;
@@ -421,7 +364,8 @@ export function createPages(options: PagesOptions): Pages {
       return unavailable;
     },
     get loaded() {
-      return hasLines(old ?? blocks);
+      for (const block of blocks.values()) if (block.lines.length > 0) return true;
+      return false;
     },
     get empty() {
       return empty;

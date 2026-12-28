@@ -52,14 +52,12 @@ export function OutputViewer({ progress, request }: OutputViewerProps) {
     // An aggregate's lines change in place while its output is made, and
     // output over the memory cap is dropped: the lines in view are asked
     // again then, so the counts are the final ones, or the page says why
-    // there are none (pagesAfter). A plain query's are asked again after an
-    // engine restarts and at its end, and stay until the new ones come. A stop asks one page for the same reason.
+    // there are none (pagesAfter). A stop asks one page for the same reason.
     // A record of a running parse also ends an aggregate's code when the stop
     // itself wasn't seen: only the newest record comes.
     const after = pagesAfter(next);
     if (after.pages === 'reset') pages.reset();
     if (after.pages === 'refresh') pages.refresh();
-    if (after.pages === 'renew') pages.renew(next.renew === 'whole');
     if (
       next.turned === 'resumed' ||
       (!next.output.stopped && pages.unavailable === 'incomplete_aggregate')

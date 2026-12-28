@@ -158,7 +158,7 @@ describe("the output's scroll range (decision 88)", () => {
       expect(next.drop).toBe(false);
       again = next.output;
     }
-    expect(again).toEqual({ ...had, made: 60_000_000 });
+    expect(again).toBe(had);
     expect(offsets.map((o) => outputTopLine(again, o))).toEqual(before);
   });
 
@@ -434,8 +434,8 @@ describe('the end of the range once the output is whole', () => {
 });
 
 describe('followOutput', () => {
-  it('changes nothing for no record, or one with no file id from an engine that made nothing', () => {
-    const had = { ...feed([[1_000, 10]]), made: 0 };
+  it('changes nothing for a record with no file id, or none at all', () => {
+    const had = feed([[1_000, 10]]);
     expect(followOutput(had, undefined)).toEqual({ output: had, drop: false, refresh: false });
     const { id: _id, ...noId } = record(5_000, 50);
     expect(followOutput(had, noId)).toEqual({ output: had, drop: false, refresh: false });
@@ -469,55 +469,13 @@ describe('followOutput', () => {
     expect(next.output).toMatchObject({ id: 'g', planId: 'p', count: 1, size: 1_000 });
   });
 
-  it('asks for an aggregate’s lines again once it is whole, and never for a plain query’s', () => {
-    const count = { aggregate: true as const };
-    const had = feed([[100_000_000, 1_000]], NO_OUTPUT, count);
-    expect(followOutput(had, record(150_000_000, 1_500, count)).refresh).toBe(false);
-    // Whole: its counts are final now.
-    const whole = followOutput(had, record(SIZE, 2_000, count));
+  it('asks for the lines again once the output is whole, and when it drops at the memory cap', () => {
+    const had = feed([[100_000_000, 1_000]]);
+    expect(followOutput(had, record(150_000_000, 1_500)).refresh).toBe(false);
+    // Whole: an aggregate's counts are final now.
+    const whole = followOutput(had, record(SIZE, 2_000));
     expect(whole).toMatchObject({ refresh: true, output: { done: true } });
-    expect(followOutput(whole.output, record(SIZE, 2_000, count)).refresh).toBe(false);
-    // A plain query's stay until they have come again (isoloop/web#520).
-    const plain = followOutput(feed([[100_000_000, 1_000]]), record(SIZE, 2_000));
-    expect(plain).toMatchObject({ refresh: false, output: { done: true, count: 2_000 } });
-    expect(plain.renew).toBe('whole');
-    expect(pagesAfter(plain)).toEqual({ pages: 'renew', probe: false });
-    expect(followOutput(plain.output, record(SIZE, 2_000)).renew).toBeUndefined();
-  });
-
-  it('asks for a plain query’s lines again when an engine makes them again, and at its end', () => {
-    const had = feed([[100_000_000, 1_000]]);
-    const { id: _id, ...started } = record(0, 0);
-    const began = followOutput(had, started);
-    expect(began).toMatchObject({ drop: false, refresh: false, renew: 'started' });
-    expect(began.output).toEqual({ ...had, made: 0 });
-    // Once for the start, seen or not, then nothing until the end.
-    expect(followOutput(began.output, started).renew).toBeUndefined();
-    const first = followOutput(began.output, record(1_000, 10));
-    expect(pagesAfter(first)).toEqual({ pages: 'keep', probe: false });
-    expect(followOutput(had, record(1_000, 10)).renew).toBe('started');
-    expect(followOutput(first.output, record(SIZE, 2_000)).renew).toBe('whole');
-    // An output that was whole is made again too, however few records come of it.
-    const whole = feed([[SIZE, 2_000]]);
-    expect(followOutput(whole, record(1_000, 10)).renew).toBe('started');
-    const again = followOutput(whole, started).output;
-    expect(followOutput(again, record(SIZE, 2_000)).renew).toBe('whole');
-  });
-
-  it('never asks for them again at a stop, with no lines, or for an aggregate', () => {
-    const had = feed([[100_000_000, 1_000]]);
-    for (const blocked of ['failed', 'engine_down'] as const)
-      expect(followOutput(had, record(0, 0, { blocked })).renew).toBeUndefined();
-    const { id: _id, ...started } = record(0, 0);
-    expect(followOutput(feed([[1_000, 0]]), started).renew).toBeUndefined();
-    const count = { aggregate: true as const };
-    const counted = feed([[1_000, 1]], NO_OUTPUT, count);
-    expect(followOutput(counted, started).renew).toBeUndefined();
-    expect(followOutput(counted, record(500, 1, count)).renew).toBeUndefined();
-  });
-
-  it('asks for the lines again when the output drops at the memory cap', () => {
-    const had = feed([[100_000_000, 1_000]]);
+    expect(followOutput(whole.output, record(SIZE, 2_000)).refresh).toBe(false);
     // Over the cap the engine has no output lines, at a later byte: done all the same.
     const over = followOutput(had, record(120_000_000, 0));
     expect(over.refresh).toBe(true);
@@ -784,104 +742,6 @@ describe('output pages', () => {
     pending.splice(0)[0]?.resolve({ ...reply(['{"count":2}']), from: 1, total: 2 });
     await settle();
     expect(pages.line(1)?.text).toBe('{"count":2}');
-  });
-});
-
-/** `count` lines from `from`, each naming the read of the file they're from. */
-const readPage = (read: string, from: number, count: number, total: number): PageReply => ({
-  of: 'output',
-  from,
-  lines: Array.from({ length: count }, (_, i) => `${read}${from + i}`),
-  cut: [],
-  total,
-});
-
-/** Pages whose view is the first `end` of `total` lines, all loaded from read `a`. */
-const loadedView = async (end: number, total = end) => {
-  const all = harness();
-  const answer = async (read: string, have = total): Promise<void> => {
-    for (const { ask, resolve } of all.pending.splice(0))
-      resolve(readPage(read, ask.from, Math.max(0, Math.min(ask.count, have - ask.from)), have));
-    await settle();
-  };
-  const shown = (first: number, last: number) =>
-    Array.from({ length: last - first }, (_, i) => all.pages.line(first + i)?.text?.[0]);
-  all.pages.show(0, end, total);
-  await answer('a');
-  expect(new Set(shown(0, end))).toEqual(new Set(['a']));
-  return { ...all, answer, shown };
-};
-
-describe('a plain query’s lines asked for again (`renew`)', () => {
-  it('keeps the lines when no reply comes, or an engine with no output answers', async () => {
-    const { pages, pending, answer, shown, tick } = await loadedView(50);
-    pages.renew(true);
-    expect(pending.map((p) => p.ask)).toEqual([{ of: 'output', from: 0, count: 50 }]);
-    expect(new Set(shown(0, 50))).toEqual(new Set(['a']));
-    pending.splice(0)[0]?.reject(new Error('no reply'));
-    await settle();
-    tick(RETRY_MS);
-    await answer('b', 0);
-    expect(new Set(shown(0, 50))).toEqual(new Set(['a']));
-    expect(pages.loaded).toBe(true);
-  });
-
-  it('never shows lines of two reads: the old go at once when all in view have come', async () => {
-    const { pages, pending, shown } = await loadedView(400);
-    pages.renew(true);
-    const [first, second] = pending.splice(0);
-    first?.resolve(readPage('b', 0, 200, 400));
-    await settle();
-    expect(new Set(shown(0, 400))).toEqual(new Set(['a']));
-    second?.resolve(readPage('b', 200, 200, 400));
-    await settle();
-    expect(new Set(shown(0, 400))).toEqual(new Set(['b']));
-  });
-
-  it('drops the old lines out of view too', async () => {
-    const { pages, pending, answer, shown } = await loadedView(400, 1_000);
-    pages.show(0, 50, 1_000);
-    pages.renew(true);
-    await answer('b');
-    expect(new Set(shown(0, 50))).toEqual(new Set(['b']));
-    expect(pages.line(300)).toBeUndefined();
-    pages.show(300, 350, 1_000);
-    expect(pending.map((p) => p.ask.from)).toEqual([200]);
-  });
-
-  it('keeps the lines of the read before while engines start one after another', async () => {
-    const { pages, pending, shown } = await loadedView(400);
-    pages.renew(false);
-    pending.splice(0)[0]?.resolve(readPage('b', 0, 200, 400));
-    await settle();
-    // The second engine stopped there; the third starts over.
-    pages.renew(false);
-    expect(new Set(shown(0, 400))).toEqual(new Set(['a']));
-  });
-
-  it('shows lines as they come where none were loaded', async () => {
-    const { pages, pending, answer, shown } = await loadedView(200, 1_000);
-    pages.renew(false);
-    pending.splice(0);
-    pages.show(500, 700, 1_000);
-    await answer('b', 550);
-    expect(shown(500, 552)).toEqual([
-      ...Array.from({ length: 50 }, () => 'b'),
-      undefined,
-      undefined,
-    ]);
-    expect(pages.line(0)).toBeUndefined();
-  });
-
-  it('shows a whole output that ends before the old one did, and waits for more while it’s made', async () => {
-    const { pages, answer, shown, tick } = await loadedView(30);
-    pages.renew(false);
-    await answer('b', 20);
-    expect(new Set(shown(0, 30))).toEqual(new Set(['a']));
-    pages.renew(true);
-    tick(RETRY_MS);
-    await answer('b', 20);
-    expect(shown(19, 21)).toEqual(['b', undefined]);
   });
 });
 
