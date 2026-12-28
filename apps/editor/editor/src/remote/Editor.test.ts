@@ -102,6 +102,14 @@ const errorListProps = (): Record<string, unknown> => {
   return list.props;
 };
 
+/** The top line's `data-engine`, and its text, on `record`. */
+const topLine = (record?: object): unknown[] => {
+  store.next = 0;
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a progress record for the test
+  const out = find(Editor({ ...props, useProgress: () => record as never }), 'output');
+  return [out?.props['data-engine'], out?.props.children];
+};
+
 beforeEach(() => {
   vi.useFakeTimers();
   store.slots = [];
@@ -117,5 +125,22 @@ describe('Editor', () => {
     expect(errorListProps()['missed']).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(errorListProps()).toMatchObject({ missed: true, total: 5 });
+  });
+
+  it('says in its top line that the engine is stopped once only a reload helps, and ready until then', () => {
+    expect(topLine()).toEqual(['waiting', 'waiting']);
+    expect(topLine(progress)).toEqual(['ready', 'ready, 10 lines parsed']);
+    // A restarted engine's first record names no file.
+    expect(topLine({ ...progress, id: undefined, lines: 0 })).toEqual([
+      'ready',
+      'ready, 0 lines parsed',
+    ]);
+    // The engine still parses the next file opened after these.
+    for (const blocked of ['open_elsewhere', 'no_space', 'failed'])
+      expect(topLine({ ...progress, blocked })).toEqual(['ready', 'ready, 10 lines parsed']);
+    expect(topLine({ ...progress, blocked: 'engine_down' })).toEqual([
+      'stopped',
+      'stopped, 10 lines parsed',
+    ]);
   });
 });
