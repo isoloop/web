@@ -31,6 +31,10 @@ const editor = (page: Page) => page.locator('[data-surface="editor"] [data-part=
 /** A line of the file written to disk. */
 const line = (n: number): string => `${JSON.stringify({ n, msg: 'x'.repeat(200) })}\n`;
 
+/** A file of LINES lines, line 1 with `first` as its `n`. */
+const fileFrom = (first: number): string =>
+  Array.from({ length: LINES }, (_, i) => line(first + i)).join('');
+
 /** Opens a build whose page can slow its reads of files ({@link slowReads}). */
 async function open(page: Page, path: string): Promise<void> {
   await page.addInitScript((ms) => {
@@ -53,8 +57,13 @@ const slowReads = (page: Page, on: boolean) =>
   }, on);
 
 /** Writes a file of LINES lines to `path`, and picks it on the page `goto` opens. */
-async function openDisk(page: Page, path: string, goto: () => Promise<unknown>): Promise<void> {
-  await writeFile(path, Array.from({ length: LINES }, (_, i) => line(i + 1)).join(''));
+async function openDisk(
+  page: Page,
+  path: string,
+  goto: () => Promise<unknown>,
+  first = 1,
+): Promise<void> {
+  await writeFile(path, fileFrom(first));
   await goto();
   await page.getByRole('region', { name: 'Files' }).locator('input[type=file]').setInputFiles(path);
   await outputDone(page, LINES);
@@ -440,6 +449,66 @@ for (const [build, path] of [
     await expect(lineOne(page)).toHaveText('{"n":1}');
     await expect(heading(page)).toHaveText(`${LINES.toLocaleString('en')} lines`);
     await expect(output(page)).not.toHaveAttribute('data-unavailable');
+  });
+
+  for (const when of ['partway through', 'after'] as const)
+    test(`${build}: a plain query's lines are all from one read when the file is rewritten and the engine crashes ${when} it`, async ({
+      page,
+      browserName,
+    }, info) => {
+      test.skip(browserName !== 'firefox', 'only Firefox reads on in a file that changed');
+      test.setTimeout(120_000);
+      const file = info.outputPath('rewritten.ndjson');
+      // Two files of the same size.
+      await openDisk(page, file, () => page.goto(path), 100_000);
+      if (when === 'partway through') await workerReads(page, 'slow');
+      const plan = await typeQuery(page, '| fields n');
+      await expect(output(page)).toHaveAttribute('data-plan', plan);
+      await expect(lineOne(page)).toHaveText('{"n":100000}');
+      if (when === 'after') await outputDone(page, LINES);
+      else await expect(output(page)).not.toHaveAttribute('data-done');
+      await writeFile(file, fileFrom(200_000));
+      await pressCrash(page, 'engine');
+      // In view, never loaded, and in view again.
+      const row = (n: number) => output(page).locator(`.viewer-row[data-line="${n}"] .viewer-text`);
+      await expect(row(1)).toHaveText('{"n":200000}', { timeout: 30_000 });
+      await outputDone(page, LINES);
+      for (const n of [2_001, 1, 201]) {
+        // oxlint-disable eslint/no-await-in-loop -- one place, then the next
+        await output(page)
+          .locator('.viewer-port')
+          .evaluate(
+            (el, top) => {
+              el.scrollTop = top;
+            },
+            (n - 1) * 20,
+          );
+        await expect(row(n)).toHaveText(`{"n":${200_000 + n - 1}}`);
+        // oxlint-enable eslint/no-await-in-loop
+      }
+    });
+
+  test(`${build}: a plain query whose lines are all loaded keeps them after the engine's fourth crash at its end`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto(path);
+    await openMade(page, 'long', LINES);
+    await outputDone(page, LINES);
+    await crashThrice(page);
+    await workerReads(page, 'slow');
+    await typeQuery(page, '| fields n');
+    await expect(lineOne(page)).toHaveText('{"n":1}');
+    await expect(output(page)).not.toHaveAttribute('data-done');
+    await dropReplies(page, JSON.stringify('{"n":1}'));
+    await outputDone(page, LINES);
+    // They were asked for again.
+    await expect.poll(() => dropped(page)).toBeGreaterThan(0);
+    await pressCrash(page, 'engine');
+    await engineDown(page);
+    await afterStopPage(page);
+    await expect(lineOne(page)).toHaveText('{"n":1}');
+    await expect(heading(page)).toHaveText(`${LINES.toLocaleString('en')} lines`);
   });
 
   test(`${build}: a whole count whose final line never came shows no lines after the engine's fourth crash`, async ({

@@ -46,6 +46,12 @@ export interface OutputLines {
   /** The newest pair seen, `(outputBytes, outputLines)`. Only goes up. */
   last: { bytes: number; lines: number };
   /**
+   * The input bytes the running engine's output is made from: the newest
+   * record's, or 0 once a record says an engine started. It goes back when a
+   * restarted engine makes the output again.
+   */
+  made: number;
+  /**
    * The second half's marks, from the anchor (`lines` HALF_LINES), once the
    * output has passed HALF_LINES lines; until then the range is the lines'
    * own height.
@@ -67,6 +73,7 @@ export const NO_OUTPUT: OutputLines = {
   retired: new Set(),
   count: 0,
   last: { bytes: 0, lines: 0 },
+  made: 0,
   done: false,
   aggregate: false,
   stopped: false,
@@ -133,11 +140,20 @@ export interface Followed {
    * whole file (its counts change until then), the output has fewer lines
    * than before at a later byte (the engine dropped it over the memory cap,
    * decision 79), or its partial counts were hidden ({@link isPartial}) and
-   * are being counted again. A plain query's lines don't change, so they stay
-   * when its output becomes whole; with no lines there are none to keep, and
+   * are being counted again. A plain query's lines are asked again without
+   * dropping them ({@link renew}); with no lines there are none to keep, and
    * the cap may be why ({@link pagesAfter}).
    */
   refresh: boolean;
+  /**
+   * A plain query's lines may be from another read of the file, which can have
+   * been rewritten on disk since: a restarted engine makes the output again
+   * (`'started'`), or an engine has just made it from the whole file
+   * (`'whole'`), so its lines are final and a restart that wasn't seen here is
+   * made up for. They're asked again, and the ones in view stay until the new
+   * ones have come: they may be all there will be. Absent otherwise.
+   */
+  renew?: 'started' | 'whole';
   /**
    * The parse stopped with this record, or an engine that restarted parses
    * again after a stop. Absent when neither changed.
@@ -157,7 +173,16 @@ export function followOutput(output: OutputLines, progress: Progress | undefined
   const down = progress?.blocked === 'engine_down';
   const same = { output, drop: false, refresh: false, ...(down && { down }) };
   const id = progress?.id;
-  if (progress === undefined || id === undefined) return same;
+  if (progress === undefined) return same;
+  if (id === undefined) {
+    // An engine that has just started names no file: it makes the output again.
+    if (progress.blocked !== undefined || output.made === 0) return same;
+    return {
+      ...same,
+      output: { ...output, made: 0 },
+      ...(!output.aggregate && output.count > 0 && { renew: 'started' }),
+    };
+  }
   const planId = progress.planId ?? NO_PLAN;
   if (output.retired.has(planId)) return same;
   const fresh = id !== output.id || planId !== output.planId;
@@ -195,14 +220,22 @@ export function followOutput(output: OutputLines, progress: Progress | undefined
   // lines it has are from before, so they're partial, and stay so.
   const done = whole && !(down && aggregate && !fresh && !had.done);
   const shrank = pair.bytes > had.last.bytes && pair.lines < had.last.lines;
-  const settled = done && !had.done && (aggregate || count === 0);
-  const refresh = !down && !fresh && (settled || shrank || (isPartial(had) && !stopped));
+  const settled = done && !had.done;
+  const refresh =
+    !down &&
+    !fresh &&
+    ((settled && (aggregate || count === 0)) || shrank || (isPartial(had) && !stopped));
+  // A stop makes nothing: its record repeats the last state, or an engine's start.
+  const made = stopped ? had.made : pair.bytes;
+  const read = made < had.made ? 'started' : made >= size && had.made < size ? 'whole' : undefined;
+  const renew = down || fresh || refresh || aggregate || count === 0 ? undefined : read;
   if (
     !fresh &&
     last === had.last &&
     marks === had.marks &&
     count === had.count &&
     size === had.size &&
+    made === had.made &&
     done === had.done &&
     aggregate === had.aggregate &&
     stopped === had.stopped
@@ -213,6 +246,7 @@ export function followOutput(output: OutputLines, progress: Progress | undefined
       ...had,
       size,
       last,
+      made,
       count,
       done,
       aggregate,
@@ -221,18 +255,19 @@ export function followOutput(output: OutputLines, progress: Progress | undefined
     },
     drop: fresh,
     refresh,
+    ...(renew && { renew }),
     ...(down && { down }),
     ...(stopped === had.stopped ? {} : { turned: stopped ? 'stopped' : 'resumed' }),
   };
 }
 
 /** What the viewer does with its pages after a record. */
-export type PagesAfter = 'reset' | 'refresh' | 'keep';
+export type PagesAfter = 'reset' | 'refresh' | 'renew' | 'keep';
 
 /**
  * What the output viewer does with its pages after a record: drop them for
- * another output, ask the view again where lines changed in place, or keep
- * them. And whether to ask one page anyway: an output with no lines that is
+ * another output, ask the view again where lines changed in place, with the
+ * old ones kept meanwhile where they may be right (`renew`), or keep them. And whether to ask one page anyway: an output with no lines that is
  * new or whole may have been dropped over the memory cap, as for an editor
  * that restarts after it was, and a page's reply says so. A stop asks too: its
  * record can still name the plan before, when the engine was already partway
@@ -242,7 +277,7 @@ export type PagesAfter = 'reset' | 'refresh' | 'keep';
  * lines loaded stay.
  */
 export function pagesAfter(next: Followed): { pages: PagesAfter; probe: boolean } {
-  const pages = next.drop ? 'reset' : next.refresh ? 'refresh' : 'keep';
+  const pages = next.drop ? 'reset' : next.refresh ? 'refresh' : next.renew ? 'renew' : 'keep';
   return {
     pages,
     probe:
