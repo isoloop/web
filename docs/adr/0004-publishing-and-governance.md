@@ -8,7 +8,7 @@
 - **Amended:** 2026-11-23, decision 1: `/changelog/` shows the library's public packages only, one section per package (see [the amendment](#amended-changelog-shows-the-librarys-packages-2026-11-23)); Proposed
 - **Amended:** 2026-12-08, decision 6: a sync of `main` into a library milestone branch passes the steward check without a review, and one with a resolved conflict is reviewed on the resolution only (see [the amendment](#amended-syncs-of-main-in-the-library-2026-12-08)); Proposed
 - **Amended:** 2026-12-09, wording only: the author and the steward check are named by role, with the same meaning; no decision changes; Proposed
-- **Amended:** 2026-12-28, decisions 5 and 8: tags may share a commit, with `site-v*` pushed first (see [the amendment](#amended-tags-may-share-a-commit-2026-12-28)); Accepted
+- **Amended:** 2026-12-28, decisions 5 and 8: tags may share a commit, with `site-v*` pushed first (see [the amendment](#amended-tags-may-share-a-commit-2026-12-28)); Proposed
 - **Answers:** how a shipped change reaches the changelogs and `isoloop.dev`, who checks it, and what keeps the site in order. Grilled 2026-11-17 (Q1–Q14, G1–G14). Covers `isoloop/isoloop` and `isoloop/web`.
 
 ## Context
