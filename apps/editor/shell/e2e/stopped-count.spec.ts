@@ -378,11 +378,18 @@ const engineDown = (page: Page) =>
     'The engine stopped: the crash control ended its worker',
   );
 
-/** The editor's one message for an engine that is down, and none from its viewers (isoloop/web#533). */
+/**
+ * The editor's one message for an engine that is down, and none from its
+ * viewers (isoloop/web#533). Its top line says the engine stopped too.
+ */
 async function saysReload(page: Page): Promise<void> {
   await expect(editor(page).getByRole('alert')).toHaveText(
     'The engine stopped. Reload the page to start it again.',
   );
+  // The lines of the file open when it stopped, whatever is opened after.
+  const top = editor(page).locator('output');
+  await expect(top).toHaveText(`stopped, ${LINES} lines parsed`);
+  await expect(top).toHaveAttribute('data-engine', 'stopped');
   await expect(page.locator('[data-unanswered]')).toHaveCount(0);
 }
 
