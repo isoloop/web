@@ -40,19 +40,19 @@ test('stopping one chart isolate leaves the others drawing', async ({ page }) =>
 
 /**
  * Where a line chart's title and its series label sit in the canvas's top row,
- * in px from its left edge, read from the picture: an isolate draws in a worker,
+ * in px from its left edge, read from the pixels: an isolate draws in a worker,
  * where the test can't see the calls. The title is grey and the label has the
- * series' colour.
+ * series' colour. No screenshot here: on Firefox one can take over 10 s.
  */
 async function topRow(page: Page, slot: string) {
-  const png = (await chart(page, slot).screenshot({ scale: 'css' })).toString('base64');
-  return page.evaluate(async (data) => {
-    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
-    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
-    const { width } = image;
-    const ctx = new OffscreenCanvas(width, image.height).getContext('2d');
+  return chart(page, slot).evaluate((el) => {
+    if (!(el instanceof HTMLCanvasElement)) throw new Error('not a canvas');
+    const width = el.clientWidth;
+    const ctx = new OffscreenCanvas(width, el.clientHeight).getContext('2d');
     if (!ctx) throw new Error('no 2D context');
-    ctx.drawImage(image, 0, 0);
+    // On black, as faint edge pixels of the label would read as grey on their own.
+    ctx.fillRect(0, 0, width, el.clientHeight);
+    ctx.drawImage(el, 0, 0, width, el.clientHeight);
     // Rows 3 to 14: the text's, above the axis labels and the plot.
     const { data: px } = ctx.getImageData(0, 3, width, 12);
     const title = { left: width, right: -1 };
@@ -67,7 +67,7 @@ async function topRow(page: Page, slot: string) {
       box.right = Math.max(box.right, x);
     }
     return { width, title, label };
-  }, png);
+  });
 }
 
 // The label used to start at a fixed 128px, inside any longer title.
