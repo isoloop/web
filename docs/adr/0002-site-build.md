@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-14
-- **Amended:** 2026-11-14, by ADR 0003 (decision 1) and for the approved design (decisions 2, 3, 4, 7 and 11; see [the amendment](#amended-for-the-approved-design-2026-11-14)); 2026-11-18, the landing page refined (decisions 3 and 7; see [the amendment](#amended-the-landing-page-refined-2026-11-18)); 2026-11-19, by [ADR 0005](0005-page-navigation-and-status-marks.md) (`/features/` in tabs, opened by sticky notes; the step tabs shared by all three long pages; the Experimental pill); 2026-11-20, by [ADR 0006](0006-docs.md) (decision 12: `markdown-it` behind our own interface, highlighting by our own tokenizer; Proposed); 2026-11-21, the examples hub with live examples (decisions 4 and 5; see [the amendment](#amended-the-examples-hub-with-live-examples-2026-11-21); Proposed); 2026-11-21, the security policy on Pages (decision 8; see [the amendment](#amended-the-security-policy-on-pages-2026-11-21); Proposed); 2026-11-22, search metadata (decisions 8 and 9; see [the amendment](#amended-search-metadata-2026-11-22); Proposed); 2026-11-22, when the site job runs (decision 11; see [the amendment](#amended-when-the-site-job-runs-2026-11-22); Proposed); 2026-11-24, benchmarks and alternatives (decisions 2, 3 and 7; see [the amendment](#amended-benchmarks-and-alternatives-2026-11-24); Proposed); 2026-11-24, plain JavaScript work on `/benchmarks/` (decisions 2 and 7; see [the amendment](#amended-plain-javascript-work-on-benchmarks-2026-11-24); Proposed)
+- **Amended:** 2026-11-14, by ADR 0003 (decision 1) and for the approved design (decisions 2, 3, 4, 7 and 11; see [the amendment](#amended-for-the-approved-design-2026-11-14)); 2026-11-18, the landing page refined (decisions 3 and 7; see [the amendment](#amended-the-landing-page-refined-2026-11-18)); 2026-11-19, by [ADR 0005](0005-page-navigation-and-status-marks.md) (`/features/` in tabs, opened by sticky notes; the step tabs shared by all three long pages; the Experimental pill); 2026-11-20, by [ADR 0006](0006-docs.md) (decision 12: `markdown-it` behind our own interface, highlighting by our own tokenizer; Proposed); 2026-11-21, the examples hub with live examples (decisions 4 and 5; see [the amendment](#amended-the-examples-hub-with-live-examples-2026-11-21); Proposed); 2026-11-21, the security policy on Pages (decision 8; see [the amendment](#amended-the-security-policy-on-pages-2026-11-21); Proposed); 2026-11-22, search metadata (decisions 8 and 9; see [the amendment](#amended-search-metadata-2026-11-22); Proposed); 2026-11-22, when the site job runs (decision 11; see [the amendment](#amended-when-the-site-job-runs-2026-11-22); Proposed); 2026-11-24, benchmarks and alternatives (decisions 2, 3 and 7; see [the amendment](#amended-benchmarks-and-alternatives-2026-11-24); Proposed); 2026-11-24, plain JavaScript work on `/benchmarks/` (decisions 2 and 7; see [the amendment](#amended-plain-javascript-work-on-benchmarks-2026-11-24); Proposed); 2026-12-24, an app's diagrams (decision 6; see [the amendment](#amended-an-apps-diagrams-2026-12-24); Accepted); 2026-12-24, exporting a diagram (decision 8; see [the amendment](#amended-exporting-a-diagram-2026-12-24); Accepted); 2026-12-25 (decisions 5 and 7: a block may name the commits it was measured at; see [the amendment](#amended-figures-measured-on-an-untagged-build-2026-12-25); Accepted); 2026-12-27, the editor's diagrams page (decisions 2 and 11; see [the amendment](#amended-the-editors-diagrams-page-2026-12-27); Accepted)
 - **Answers:** what `apps/site` is built with, which pages it has, what may run on them, how it shows the examples and the library's diagrams, and what its copy may claim. Where it lives and how it deploys is [ADR 0001](0001-what-this-repo-is.md); its look is [ADR 0003](0003-design-system.md).
 
 ## Context
@@ -298,6 +298,7 @@ This changes decisions 8 and 9. Where this section and those decisions disagree,
 The search test reads every deployed page, the other apps' included, but decision 11's paths didn't run it when those changed. This adds to decision 11's paths.
 
 - **The `site` job also runs** when `shared/`, or the processor's or a dashboard's HTML, Vite config or index-page script, changes.
+- **The `site` job also runs** when the editor shell's HTML or Vite config changes (`apps/editor/shell/`), since its three builds are assembled into the site.
 - **Other changes to those apps don't run it,** so a PR to a widget doesn't wait for the site's build.
 
 ### Amended: benchmarks and alternatives (2026-11-24)
@@ -366,6 +367,34 @@ The plant sections don't change. "Raw results" lists both benchmarks.
 - A reader sees what Isoloop costs for plain work as well as for a dashboard, in the same units each release.
 - (Bad) One more manual server run before each release, about nine hours.
 - (Bad) `/benchmarks/` gets longer.
+
+### Amended: an app's diagrams (2026-12-24)
+
+This adds to decision 6, which stays as it is for the library's diagrams.
+
+- **An app's diagrams can go through the site's diagram build,** as the library's do, and carry the same policy tag. The large-file editor's are the first. They come from this repo and are checked by the app's own drift test, so the library pin doesn't apply to them.
+- **The plant's diagrams stay as they are:** copied, with no policy.
+
+### Amended: exporting a diagram (2026-12-24)
+
+This changes decision 8's first point for the diagram pages the site builds. Where this section and decision 8 disagree, this section wins.
+
+- **The diagram pages the site builds carry `default-src 'self'; img-src 'self' blob:`.** The viewer makes an exported picture from a `blob:` image it creates in the page; loading it sends no request. No other page's policy changes.
+
+### Amended: figures measured on an untagged build (2026-12-25)
+
+This changes decisions 5 and 7, with [ADR 0001](0001-what-this-repo-is.md)'s amendment of the same date.
+
+- **A block in `example.json` names a release tag, or the commits it was measured at** (decision 5): the isoloop/web commit, and the isoloop/isoloop commit when the run built the library itself. One or the other, never both. The schema refuses a block with neither.
+- **`/benchmarks/` prints what the block names** (decision 7): "measured at `plant-v0.4.4`", or "measured at isoloop/web `114a7bc` with isoloop/isoloop `6d82659`".
+- **The results behind a commit don't change either,** so decision 7's rule holds: newer measurements mean a new tag or new commits, and a new label.
+
+### Amended: the editor's diagrams page (2026-12-27)
+
+This adds to the pages table and to decision 11's paths.
+
+- **`/examples/editor/architecture/` is a page of the site.** It lists the large-file editor's four diagrams, which the site's diagram build puts beside it, and links the editor and its tab.
+- **The `site` job also runs** when the editor's diagrams change (`apps/editor/architecture/`), since the site builds them.
 
 ## Consequences
 

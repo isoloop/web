@@ -155,4 +155,8 @@ test('teams is offered on /mixed only', async ({ page }) => {
   await expect(nav.getByText('teams')).toHaveCount(0);
   await page.goto('/mixed/?size=lite&speed=1');
   await expect(nav.getByRole('link', { name: 'teams' })).toBeVisible();
+  // The mixed build's selected segment has its own fill: 3.7:1 against the header.
+  await expect(
+    page.getByRole('navigation', { name: 'Builds' }).locator('[aria-current="page"]'),
+  ).toHaveCSS('background-color', 'rgb(163, 98, 42)');
 });

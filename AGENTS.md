@@ -10,20 +10,21 @@ A change is done when all five hold:
 2. **A changeset** describes it for the app's changelog (`pnpm changeset`). An internal-only change (tests, CI, refactors nobody sees) takes the `no-changeset` label instead.
 3. **Docs** match it: the app's README, or `docs/` for repo-wide behaviour.
 4. **Site impact** closes the PR description: `none`, `update needed`, or `done in web#N`. Site-worthy means a new capability or a behaviour change users see, a new example or app, new or changed measurements, copy the change makes wrong, or a newly found limitation.
-5. **When Site impact is `update needed`,** run the `publish` skill in the same session, while the context is fresh.
+5. **When Site impact is `update needed`,** run the `publish` skill right away, while the context is fresh.
 
 ## Copy and claims
 
 - **Positioning:** Isoloop lets you separate the UI from the work behind it, with the bus as the model the parts share (optional today). Copy shows ways to split an app, such as moving state and heavy work into headless isolates, as patterns, not rules: how an app is split is the developer's call. It's a complete toolchain: containment, restart and catch-up, a bus with retention, replay and durable history, placement as a switch; framework-agnostic, with React and Preact adapters. It costs CPU, memory and start-up time, and the site says so plainly.
 - **Performance is a measurement:** device, build, tag, and the numbers. Compare Isoloop with native as measured results, in both directions.
 - **Every claim is checked** against the code or a test before it ships. Feature entries carry proof links.
-- **The maintainer reviews copy, ADRs and these rules.** Forks merge their own code and tooling PRs on green.
+- **The maintainer reviews copy, ADRs and these rules.**
+- **Merging:** a code or tooling PR merges only when every check is green and it has passed independent verification at its head commit, and it merges at that commit (`--match-head-commit <sha>`). Independent verification means someone other than the author checks, at that commit, that the change does what its task asked. The steward's own mechanical PRs merge on green ([ADR 0004](docs/adr/0004-publishing-and-governance.md), decision 6). A PR the maintainer reviews (the line above) waits for that review.
 - **One PR per task** from a plan's task table.
 
 ## Branches
 
 - **`main` is the next version,** on the library's latest preview. Every PR targets `main`.
-- **`release/0.N` is the live line** (`release/0.1` now), cut at the minor's release commit. It takes only cherry-picks of fixes already merged on `main`: cherry-pick the `main` PR's commit, or redo the fix by hand when the pick doesn't apply, and link the `main` PR in the description. The fixes go live when the maintainer tags.
+- **The newest `release/0.N` is the live line,** cut at the minor's release commit. It takes only cherry-picks of fixes already merged on `main`: cherry-pick the `main` PR's commit, or redo the fix by hand when the pick doesn't apply, and link the `main` PR in the description. The fixes go live when the maintainer tags.
 
 ## Releases
 
@@ -34,12 +35,4 @@ A change is done when all five hold:
 
 ## Look and build
 
-The design system, the site's build and the brand are in [ADR 0002](docs/adr/0002-site-build.md), [ADR 0003](docs/adr/0003-design-system.md) and [`docs/brand.md`](docs/brand.md). Pages run under `default-src 'self'`: scripts and styles as same-origin files, every request same-origin.
-
-## Delegating work
-
-When a session hands a task to a subagent:
-
-- **A fork of the session** (same model, the whole conversation) for work that needs judgement: ADRs and other decisions, design, public API, generators and checks, changes across several packages, and anything that may contradict an ADR or a plan.
-- **A fresh agent on a smaller model** (Sonnet today) for a well-specified task with checks behind it: a guide from a plan's task row, site plumbing, a mechanical fix. It sees none of the conversation, so its brief names the task, the plan row, the files to read (this file, the docs rules, the skill it needs), its worktree, and what it may merge.
-- **Either way,** one PR per task, and the rest of this file applies as written.
+The design system, the site's build and the brand are in [ADR 0002](docs/adr/0002-site-build.md), [ADR 0003](docs/adr/0003-design-system.md) and [`docs/brand.md`](docs/brand.md). Pages run under `default-src 'self'`: scripts and styles as same-origin files, every request same-origin. The diagram pages the site builds also allow `blob:` images, which the viewer's export needs.

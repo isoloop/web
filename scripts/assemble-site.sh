@@ -10,6 +10,14 @@
 #   /examples/basic/                 -> basic: four isolates, two of them pooled
 #   /examples/processor/             -> the processor: the balancer playground,
 #                                       and the File processor at files/ (M3h)
+#   /examples/editor/                -> the large-file editor (M9): the Isoloop
+#                                       build, native/ and native-workers/, and
+#                                       its two remotes under remotes/, which
+#                                       the build was pointed at with
+#                                       VITE_EDITOR_REMOTE and VITE_ENGINE_REMOTE
+#                                       (deploy.yml)
+#   /examples/editor/architecture/   -> its diagrams (with the site, which
+#                                       builds them)
 #   /examples/dashboards/            -> lists the dashboards
 #   /examples/dashboards/markets/    -> the markets dashboard, every build under it
 #   /examples/dashboards/plant/      -> the plant dashboard, every build under it
@@ -33,6 +41,7 @@ markets=apps/dashboards/markets/dist
 plant=apps/dashboards/plant/dist
 basic=apps/basic/dist
 processor=apps/processor/dist
+editor=apps/editor
 
 ex=$site/examples
 
@@ -43,6 +52,11 @@ cp -r "$markets" "$ex/dashboards/markets"
 cp -r "$plant" "$ex/dashboards/plant"
 cp -r "$basic" "$ex/basic"
 cp -r "$processor" "$ex/processor"
+# Into the folder, so the shell's files land there even when it already exists.
+mkdir -p "$ex/editor/remotes"
+cp -r "$editor/shell/dist/." "$ex/editor/"
+cp -r "$editor/editor/dist" "$ex/editor/remotes/editor"
+cp -r "$editor/engine/dist" "$ex/editor/remotes/engine"
 mkdir -p "$ex/dashboards/plant/architecture"
 cp apps/dashboards/plant/architecture/*.html apps/dashboards/plant/architecture/*.js \
   "$ex/dashboards/plant/architecture/"
@@ -67,7 +81,7 @@ page() { # title, body
 
 if [ "$SITE" = 0 ]; then
 page 'Isoloop examples' \
-  '<h1>Isoloop examples</h1><ul><li><a href="./basic/">Basic</a>: four isolates on three event loops, two of them sharing a pool. Block or crash any of them and watch what keeps running.</li><li><a href="./dashboards/">Dashboards</a></li><li><a href="./processor/">Processor</a>: background work as headless isolates, placed by the balancer: a playground, and a simulated file processor.</li></ul>' \
+  '<h1>Isoloop examples</h1><ul><li><a href="./basic/">Basic</a>: four isolates on three event loops, two of them sharing a pool. Block or crash any of them and watch what keeps running.</li><li><a href="./dashboards/">Dashboards</a></li><li><a href="./processor/">Processor</a>: background work as headless isolates, placed by the balancer: a playground, and a simulated file processor.</li><li><a href="./editor/">Large-file editor</a>: opens a log file, and lets you query and scroll it while it parses, as a native app, a native app with a worker, and an Isoloop app.</li></ul>' \
   > "$ex/index.html"
 
 page 'Dashboards · Isoloop examples' \

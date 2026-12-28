@@ -1,7 +1,8 @@
 /** @jsxImportSource preact */
 import { describe, expect, it } from 'vitest';
 import { fileURLToPath } from 'node:url';
-import { DIAGRAM_ORDER } from './diagrams.ts';
+import { render } from 'ui/render';
+import { DIAGRAM_CSP, DIAGRAM_ORDER, editorDiagrams } from './diagrams.ts';
 import { loadAlternatives } from './alternatives.ts';
 import { loadBenchmarks } from './benchmarks.ts';
 import { loadFeatures } from './features.ts';
@@ -10,12 +11,27 @@ import { CSP, docInputs, renderDocument, site } from './plugin.ts';
 import { docPage, docsIndexPage } from '../src/pages/doc.tsx';
 import type { Page, SiteData } from '../src/pages/index.ts';
 import { PAGES } from '../src/pages/index.ts';
-import { howItWorks } from '../src/copy.ts';
+import { DeltaTable } from '../src/pages/delta.tsx';
+import { home, howItWorks } from '../src/copy.ts';
 
 function named(name: string): Page {
   const page = PAGES[name];
   if (!page) throw new Error(`no page ${name}`);
   return page;
+}
+
+/** How many tables a one-pair block with these row names marks as short-named. */
+function marked(rows: string[]): number {
+  const table = (
+    <DeltaTable
+      caption="Chromium, 4 cores."
+      pairs={[{ a: 'Native', b: 'Isoloop', label: 'Native against Isoloop' }]}
+      delta="Δ"
+      groups={[{ heading: 'Cost', rows: rows.map((label) => ({ label, cells: [['1', '2']] })) }]}
+      verdicts={home.costs.verdicts}
+    />
+  );
+  return render(table).split('data-short-names').length - 1;
 }
 
 const data: SiteData = {
@@ -315,7 +331,7 @@ describe('the pages', () => {
     const html = renderDocument(named('features'), data, { csp: CSP });
     expect(html).toContain('ui-delta-wide');
     expect(html).toContain('ui-delta-narrow');
-    expect(html.match(/<table class="ui-table ui-delta-table">/g)).toHaveLength(3);
+    expect(html.match(/<table class="ui-table ui-delta-table"/g)).toHaveLength(3);
     const deltas = [...html.matchAll(/<td class="ui-delta"( data-verdict="(\w+)")?>(.*?)<\/td>/g)];
     expect(deltas.length).toBeGreaterThan(0);
     for (const [, , verdict, body] of deltas) {
@@ -338,7 +354,13 @@ describe('the pages', () => {
     expect(html).toContain('Block a widget.');
     expect(html).toContain('Main thread freed.');
     expect(html).toContain('Not measured.');
-    expect(html.match(/<table class="ui-table ui-delta-table">/g)).toHaveLength(3);
+    expect(html.match(/<table class="ui-table ui-delta-table"/g)).toHaveLength(3);
+  });
+
+  it('mark a measured table only when every row’s name is one word', () => {
+    // Both forms: the wide table and the pair's own.
+    expect(marked(['Chromium', 'Firefox'])).toBe(2);
+    expect(marked(['Chromium', 'Main thread busy'])).toBe(0);
   });
 
   it('refuse an example that shows a feature that doesn’t exist', () => {
@@ -373,6 +395,46 @@ describe('the pages', () => {
     for (const p of Object.values(PAGES)) {
       expect(renderDocument(p, data, {}).toLowerCase()).not.toMatch(/faster than native/);
     }
+  });
+});
+
+/** The policies a page's meta tags carry. */
+const policies = (html: string): string[] =>
+  [...html.matchAll(/<meta http-equiv="Content-Security-Policy" content="([^"]*)"\/?>/g)].map(
+    ([, policy]) => policy ?? '',
+  );
+
+/** A stub as a build turns it into a page: through the plugin's own hook, called as Vite would. */
+const built = async (p: ReturnType<typeof site>, stub: string): Promise<string> =>
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the hook is an object with an async handler
+  (p.transformIndexHtml as unknown as { handler: (html: string) => Promise<string> }).handler(stub);
+
+describe('the policies', () => {
+  it('give the diagram pages blob: images, for the viewer’s export', () => {
+    const dir = fileURLToPath(new URL('../../editor/architecture', import.meta.url));
+    const none = { ...data, examples: [] };
+    const set = editorDiagrams(dir);
+    const p = site({ pages: {}, data: none, diagrams: [set], pagesModule: '' });
+    const emitted: { fileName: string; source: string | Uint8Array }[] = [];
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the plugin's own hook, called as Vite would
+    (p.generateBundle as (this: unknown) => void).call({
+      emitFile: (f: (typeof emitted)[number]) => emitted.push(f),
+    });
+    const pages = emitted.filter((f) => f.fileName.endsWith('.html'));
+    expect(pages.map((f) => f.fileName).toSorted()).toEqual(
+      set.names.map((name) => `${set.path}${name}.html`).toSorted(),
+    );
+    for (const f of pages) expect(policies(String(f.source)), f.fileName).toEqual([DIAGRAM_CSP]);
+    expect(DIAGRAM_CSP).toBe("default-src 'self'; img-src 'self' blob:");
+  });
+
+  it('give each page in PAGES default-src self alone', async () => {
+    const p = site({ pages: PAGES, data, diagrams: [], pagesModule: '' });
+    for (const name of Object.keys(PAGES))
+      // oxlint-disable-next-line no-await-in-loop -- one page after another
+      expect(policies(await built(p, `<!-- page:${name} -->`)), name).toEqual([
+        "default-src 'self'",
+      ]);
   });
 });
 
@@ -467,11 +529,21 @@ describe('the docs pages', () => {
   });
 
   it('resolve and load each virtual input as a doc stub, and leave other files alone', () => {
-    const p = site({ pages: {}, data, diagramsDir: '/nowhere', pagesModule: '', docs: [doc] });
+    const p = site({ pages: {}, data, diagrams: [], pagesModule: '', docs: [doc] });
     expect(call(p.resolveId, '/s/docs/pools/index.html')).toBe('/s/docs/pools/index.html');
     expect(call(p.load, '/s/docs/pools/index.html')).toBe('<!-- doc:pools -->\n');
     expect(call(p.resolveId, '/s/docs/bus/index.html')).toBeUndefined();
     expect(call(p.load, '/s/index.html')).toBeUndefined();
+  });
+
+  it('carry default-src self alone, guides and API pages', async () => {
+    const docs = [doc, host];
+    const p = site({ pages: {}, data: docsData, diagrams: [], pagesModule: '', docs });
+    for (const { slug } of docs)
+      // oxlint-disable-next-line no-await-in-loop -- one page after another
+      expect(policies(await built(p, `<!-- doc:${slug} -->`)), slug).toEqual([
+        "default-src 'self'",
+      ]);
   });
 
   it('render a guide in the docs layout, with its title, description and canonical path', () => {

@@ -1,0 +1,47 @@
+#!/bin/bash
+# M8 Watchers W2 task 13: markets under placement=one (isoloop:one) and teams
+# (mixed:teams), three builds of the same web main, differing only in the
+# @isoloop packages:
+#   a = isoloop 6c985e0 (parent of 52ad1f2) with the burst fix (dd0863a) ported
+#   b = isoloop 6c985e0 without it
+#   c = isoloop 6850c30 (main: the fix and W2's runtime hub)
+# 5 rounds; each round runs every build once, the order rotated per round.
+# Usage: w2-run.sh smoke|measured. Bench mode on for measured, off on any exit.
+set -uo pipefail
+MODE=${1:-smoke}
+B=~/bench/m8-w2-task13; LOG=$B/$MODE.log
+exec >>"$LOG" 2>&1
+trap '' HUP
+echo "== $MODE start $(date -Is)"
+echo "== waiting for the lock $(date -Is)"
+exec 9>~/bench/.lock; flock 9
+echo "== lock $(date -Is)"
+if [ "$MODE" = measured ]; then
+  trap 'sudo -n bench-mode off; echo "== bench-mode off $(date -Is)"' EXIT
+  if docker ps --format '{{.Status}}' | grep -q Paused; then echo "bench mode already on"; else sudo -n bench-mode on || { echo "bench-mode on failed"; exit 1; }; fi
+  # Every core fixed at 2.0 GHz, or no figures.
+  # The governor's limits, not the instant reading, which lags right after the switch.
+  off=0
+  for c in /sys/devices/system/cpu/cpu[0-9]*/cpufreq; do
+    [ "$(cat $c/scaling_min_freq)" = 2000000 ] && [ "$(cat $c/scaling_max_freq)" = 2000000 ] && [ "$(cat $c/scaling_governor)" = performance ] || off=$((off + 1))
+  done
+  sleep 5
+  [ "$off" = 0 ] || { echo "== $off cores not at 2.0 GHz, stopping"; exit 1; }
+fi
+echo "== cpu MHz: $(grep MHz /proc/cpuinfo | awk '{print int($4)}' | sort -n | uniq -c | tr '\n' ' ')"
+echo "== containers: $(docker ps --format '{{.Names}}:{{.Status}}' | tr '\n' ' ')"
+run() { docker run --rm --init --sig-proxy=false --cpuset-cpus=2,4,6,8 --shm-size=2g -v "$B/$1":/work -w /work plant-bench bash -lc "$2"; }
+for t in a b c; do echo "== install $t $(cat $B/$t/.rev)"; run $t 'pnpm install --frozen-lockfile >/dev/null 2>&1; echo "installed $?"'; done
+ROUNDS=5; ENG=chromium,firefox; PROJ="--project chromium --project firefox --project webkit"
+[ "$MODE" = smoke ] && ROUNDS=1
+ORDER=(a b c)
+for r in $(seq 1 $ROUNDS); do
+  for i in 0 1 2; do
+    t=${ORDER[$(( (i + r - 1) % 3 ))]}
+    echo "== round $r $t pairs $(date -Is)"
+    run $t "pnpm --filter ./apps/dashboards/markets compare:pairs --extra isoloop:one --extra mixed:teams --sizes normal --rounds 1 --hold 0 --engines $ENG --out comparison/w2/$MODE/pairs/r$r" 2>&1 | tail -3
+    echo "== round $r $t msgs $(date -Is)"
+    run $t "cd apps/dashboards/markets && W2_OUT=comparison/w2/$MODE/msgs/r$r npx playwright test -c playwright.w2.config.ts $PROJ --reporter=line" 2>&1 | grep -E 'passed|failed|✘|Error' | tail -5
+  done
+done
+echo "== done $(date -Is)"

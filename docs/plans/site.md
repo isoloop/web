@@ -13,7 +13,7 @@
 | What | Where |
 | --- | --- |
 | ADRs 0001–0003 | #77, #78, #79 |
-| Domain verified, repo renamed, HTTPS enforced, first deploy | maintainer and session, 2026-11-14 |
+| Domain verified, repo renamed, HTTPS enforced, first deploy | the maintainer, 2026-11-14 |
 | Apps under `/examples/`, placeholder at `/` | #81 |
 | `packages/ui` foundation | #82 |
 | `apps/basic` | #83 |

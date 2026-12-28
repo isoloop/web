@@ -17,11 +17,14 @@ import type { Page, SiteData } from './types.ts';
 const PLANT_RESULTS = 'https://github.com/isoloop/web/tree/main/apps/dashboards/plant/comparison';
 const POOLS_GUIDE = '/docs/pools/';
 const HOSTING_GUIDE = '/docs/hosting/';
+const BUS_GUIDE = '/docs/bus/';
 const BALANCER_GUIDE = '/docs/balancer/';
 const PROCESSOR = '/examples/processor/';
 const AGENTS_GUIDE = '/docs/agents/';
 const DEVTOOLS_GUIDE = '/docs/devtools/';
 const PLANT_DEVTOOLS = '/examples/dashboards/plant/isoloop/?devtools=1';
+const FEDERATION_GUIDE = '/docs/module-federation/';
+const EDITOR = '/examples/#editor';
 const MARKETS_TOOLS =
   'https://github.com/isoloop/web/blob/main/apps/dashboards/markets/src/isoloop/contracts.ts';
 
@@ -125,6 +128,9 @@ function Features({ samples, features, examples, alternatives }: SiteData): VNod
           <figcaption id="bus-cap">{f.bus.caption}</figcaption>
         </figure>
         <Code>{samples.contracts}</Code>
+        <p>
+          <a href={BUS_GUIDE}>{f.bus.guide}</a>
+        </p>
       </>
     ),
     replay: (
@@ -272,6 +278,16 @@ function Features({ samples, features, examples, alternatives }: SiteData): VNod
               key === 'react' ? samples.react : key === 'preact' ? samples.preact : samples.vanilla,
           }))}
         />
+      </>
+    ),
+    'federation-links': (
+      <>
+        <p>
+          <a href={FEDERATION_GUIDE}>{f.federation.guide}</a>
+        </p>
+        <p>
+          <a href={EDITOR}>{f.federation.example}</a>
+        </p>
       </>
     ),
     'safety-facts': (

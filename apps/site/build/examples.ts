@@ -14,6 +14,7 @@ const https = z.url({ protocol: /^https$/, error: 'an https URL' });
 const tag = z
   .string()
   .regex(/^[a-z]+-v\d+\.\d+\.\d+(-[0-9a-z.]+)?$/, 'a release tag, e.g. plant-v0.1.0');
+const commit = z.string().regex(/^[0-9a-f]{7,40}$/, 'a commit, e.g. 114a7bc');
 const webp = z.string().regex(/^[a-z0-9-]+\.webp$/, 'a .webp file name next to example.json');
 const text = z.string().min(1);
 
@@ -39,8 +40,13 @@ export const blockSchema = z
     findings: z.array(text).min(1),
     /** Device, browser, rounds and date: what the figures were measured on. */
     caption: text,
-    /** The release the figures ship with. */
-    tag,
+    /** The release the figures were measured at; `build` instead when the run had none. */
+    tag: tag.optional(),
+    /**
+     * The commits an untagged run measured: this repo's, and isoloop/isoloop's
+     * when the run built the library itself.
+     */
+    build: z.strictObject({ web: commit, library: commit.optional() }).optional(),
     /** The table; a block of findings alone has neither (runs recorded by hand, in one round). */
     pairs: z
       .array(z.strictObject({ a: text, b: text, label: text }))
@@ -62,6 +68,12 @@ export const blockSchema = z
     results: https,
   })
   .superRefine((b, ctx) => {
+    if (!b.tag === !b.build) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'needs a release `tag` or the `build` it was measured at, never both',
+      });
+    }
     if (!b.pairs !== !b.groups) {
       ctx.addIssue({ code: 'custom', message: 'a table needs both pairs and groups' });
       return;
@@ -84,6 +96,10 @@ export const exampleSchema = z.strictObject({
   tab: text,
   /** What the example is, in a short paragraph. */
   summary: z.string().min(1),
+  /** How this host serves it, when that differs from a real deployment, with a page of the site to read. */
+  hosting: z
+    .strictObject({ text, see: z.strictObject({ href: rootPath, label: text }) })
+    .optional(),
   /** The features it demonstrates, by id in apps/site/content/features/, shown as the features strip. */
   shows: z.array(z.string().regex(/^[a-z][a-z0-9-]*$/, 'a feature id, e.g. containment')).min(1),
   /** Concrete things to do in it, and what to watch. */
@@ -203,7 +219,12 @@ export function webpSize(bytes: Uint8Array): { width: number; height: number } {
   throw new Error(`unknown WebP chunk ${chunk}`);
 }
 
-/** Every folder under apps/ that holds a package.json, as paths below apps/. */
+/**
+ * Every folder under apps/ that holds a package.json or an example.json, as
+ * paths below apps/. An app built from several packages, such as the editor's
+ * shell and remotes (M9), is one example: its example.json sits in the folder
+ * above them.
+ */
 function appDirs(appsDir: string, prefix = ''): string[] {
   const out: string[] = [];
   for (const name of readdirSync(join(appsDir, prefix)).toSorted()) {
@@ -211,7 +232,8 @@ function appDirs(appsDir: string, prefix = ''): string[] {
     const rel = prefix ? `${prefix}/${name}` : name;
     const dir = join(appsDir, rel);
     if (!statSync(dir).isDirectory()) continue;
-    if (existsSync(join(dir, 'package.json'))) out.push(rel);
+    if (existsSync(join(dir, 'package.json')) || existsSync(join(dir, 'example.json')))
+      out.push(rel);
     else out.push(...appDirs(appsDir, rel));
   }
   return out;

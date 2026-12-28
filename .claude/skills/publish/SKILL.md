@@ -52,7 +52,7 @@ Write to `AGENTS.md`'s copy rules: the whole package, measurements with their de
 
 ## 5. Review by the steward
 
-Dispatch the `steward` agent on your branch's diff, giving it the source PR's link and nothing of your reasoning. Fix every **must-fix**; answer or fix every **should-fix** in the PR description.
+Run the steward (`.claude/agents/steward.md`) on your branch's diff, giving it the source PR's link and nothing of your reasoning. Fix every **must-fix**; answer or fix every **should-fix** in the PR description.
 
 **Done when** the steward reports no open must-fix.
 

@@ -7,6 +7,7 @@
 // measurements, with the device, the build and the tag; the cost stated
 // plainly next to what it gives. Every figure names its source in the comment
 // above it.
+import type { EDITOR_DIAGRAMS } from '../build/diagrams.ts';
 
 /** A table row: its heading, then one cell per column. */
 type Row = [string, ...string[]];
@@ -76,8 +77,12 @@ export const recording = {
   open: 'Open basic on its own page',
 };
 
-/** A use: the pattern, then an example of it. */
-type Use = [pattern: string, example: string];
+/** A use: the pattern, an example of it, and optionally what was measured on one, linked. */
+type Use = [
+  pattern: string,
+  example: string,
+  measured?: { text: string; href: string; label: string },
+];
 
 /** Whether a Δ is better or worse for the reader; `same` for no change. */
 export type Verdict = 'better' | 'worse' | 'same';
@@ -100,8 +105,9 @@ export const home = {
     text: 'An open-source TypeScript library that lets you separate your app’s UI from the work behind it. Each part, UI or headless, runs on its own worker or in a shared pool, and is restarted by a supervisor when it fails. Parts can share state through an optional message bus that keeps its records. The UI stays responsive, and a block or a crash stays in its part while the rest of the app keeps running. React, Preact or plain DOM.',
     primary: 'See the features',
     // Basic and the processor run live on /examples/ (in its panels, idle until
-    // Start); the plant and markets dashboards open on their own pages.
-    secondary: 'The examples: two run live on the page, the dashboards on their own pages',
+    // Start); the plant and markets dashboards and the large-file editor open on their own pages.
+    secondary:
+      'The examples: two run live on the page, the dashboards and the editor on their own pages',
   },
   try: 'Try it. This is basic, the smallest example, running in this page: four isolates on three event loops. A and B have a worker each; C and D share a pool and read A’s count. Block or crash one, or block the main thread, and watch what keeps running.',
   code: {
@@ -117,14 +123,24 @@ export const home = {
   uses: {
     heading: 'What it’s for',
     // Patterns, not examples (2026-11-18): the core promise first, then from
-    // the broadest need to the narrowest. Figures live on the examples.
+    // the broadest need to the narrowest. Figures live on the examples, but for
+    // one sentence on parts with different owners (M9, decision 21). Its source
+    // is apps/editor/shell/comparison/results/README.md: Chromium, 200 MiB.
     items: <Use[]>[
       ['Keeping one part’s load from stalling the rest.', 'live dashboards on heavy datasets'],
       ['Moving heavy work off the UI’s thread.', 'parsing, search, simulation'],
       ['Keeping state through a crash or a reload.', 'alarms, event logs, drafts'],
       // Unreliable, not hostile: isolates share the origin (isoloop/isoloop README, "Hostile code").
       ['Containing code you don’t control.', 'widgets from other teams, AI-generated components'],
-      ['Combining parts with different owners.', 'micro-frontends from several teams'],
+      [
+        'Combining parts with different owners.',
+        'micro-frontends from several teams',
+        {
+          text: 'The large-file editor loads two separately built parts with Module Federation. Parsing a 200 MiB log keeps the main thread busy for 8.84 s with both parts on it, 1.06 s with the parser in a plain worker, and 0.80 s with each part in an isolate, which uses 1.00 s more CPU than the plain worker. Measured in Chromium on an x64 laptop CPU, 4 cores at 2.0 GHz, at isoloop/web `3612937`.',
+          href: '/examples/#editor',
+          label: 'How it was measured, and the other costs',
+        },
+      ],
       [
         'Building apps with no server behind them.',
         'data pipelines over public APIs, on a static host',
@@ -202,6 +218,7 @@ export const home = {
       'Third-party code that reaches for window, document.body or localStorage. An isolate gets a DOM subset sized to what Preact and React use.',
       'Drag and drop, text selection and canvas drawing tied to pointer timing. Canvas isolates can draw to an OffscreenCanvas instead.',
       'Timing every callback. Every worker times the timer, animation-frame, microtask and message callbacks of its isolates, to report how busy it is, with or without automatic placement. An empty callback costs 0.2 to 3.6 µs more, depending on the engine, so a worker that runs 10,000 callbacks a second spends up to about 36 ms of each second on it. Promise continuations aren’t timed. Measured on an x64 CPU with 4 cores capped at 2.0 GHz, in Chromium 159, Firefox 159 and WebKit 27.2, on 2026-11-25 (library commit 9912d5b).',
+      'Records in groups. While a stream is busy, a record can wait for the window of its subscription or group. On a busy stream the window is about 4 ms, because browsers raise a timer set from inside another timer to at least 4 ms; that is the platform’s rule, not an Isoloop measurement. Several records can reach a handler in the same task. KernelConfig.bus.delivery (experimental) sets the window or turns it off.',
       'The cost. Every worker, the bus and the kernel take CPU, memory and start-up time, as the charts above show.',
     ],
     /** The docs' page of the same name (/docs/limits/), with the full list. */
@@ -243,7 +260,7 @@ export const featuresPage = {
   /** <title> and the link preview only (ADR 0006, as amended). */
   searchTitle: 'Features: fault isolation, message bus and replay',
   description:
-    'What Isoloop gives you, and what it costs: containment, restart and catch-up, the message bus, retention and replay, durable history, placement, automatic placement, tools for agents, devtools, your framework, safety, and the cost.',
+    'What Isoloop gives you, and what it costs: containment, restart and catch-up, the message bus, retention and replay, durable history, placement, automatic placement, tools for agents, devtools, your framework, Module Federation, safety, and the cost.',
   heading: 'What Isoloop gives you, and what it costs',
   notes: { label: 'The features, one note each, by group' },
   tabs: {
@@ -296,6 +313,7 @@ export const featuresPage = {
     rejected: 'rejected: invalid',
     caption:
       'Each box is a record and its offset in that topic. The tags under a topic show the last record each reader read there. A crossed-out box is a publish the bus rejected because it failed the schema: every 11 s D sends an empty note.',
+    guide: 'The bus guide',
   },
   replay: {
     tape: 'note.v1, as D reads it',
@@ -373,6 +391,10 @@ export const featuresPage = {
     guide: 'The devtools guide',
     example: 'The plant dashboard with the panel open',
   },
+  federation: {
+    guide: 'The Module Federation guide',
+    example: 'The large-file editor example, with its measurements',
+  },
   frameworks: {
     tabs: [
       ['react', 'React'],
@@ -444,7 +466,9 @@ export const compared = {
 // BusClientOptions (packages/runtime/src/bus-client.ts), DEFAULT_COMMIT_INTERVAL_MS
 // (packages/protocol/src/commits.ts); ADRs 0007 (the bus crash), 0008 (isolates
 // and surfaces), 0010 and 0011 (the render bridge), 0015 (visual pools);
-// docs/guide/pools.md (start positions, isoloop#186).
+// docs/guide/pools.md (start positions, isoloop#186); a pool's port for its
+// members' watches: connectHub (packages/host/src/bus/controller.ts) and
+// createLoader (packages/host/src/kernel/loader.ts).
 export const howItWorks = {
   title: 'How Isoloop works',
   description:
@@ -516,10 +540,10 @@ export const howItWorks = {
           ],
         ] as [string, string][],
         steps: [
-          'Isolate code never runs on the main thread. The main thread only runs the kernel and applies patches.',
+          'Isolate code never runs on the main thread. The main thread runs your host app and the kernel, which applies patches.',
           'The host app calls `spawn`. The supervisor starts a worker and sends it `init`, one per member in a pool, and the worker imports the isolate’s module.',
           'A visual isolate sends patches, its DOM changes, to the compositor, which applies them to the isolate’s surface.',
-          'Each isolate has a port of its own to the broker, one per member in a pool. Records never pass through the main thread.',
+          'Each isolate has a port of its own to the broker, one per member in a pool, so records go from one isolate to another without passing through the main thread. The host app’s own records do reach it.',
           'The broker appends what it accepts through the log engine; persistent topics also go to OPFS.',
           'The dashed lines back to the main thread are heartbeats: one per worker to the supervisor, and the bus worker’s beat and metrics to the bus controller.',
         ],
@@ -542,7 +566,7 @@ export const howItWorks = {
         ] as [string, string][],
         steps: [
           'On the left the kernel starts three workers and sends each one `init`; on the right, one worker and three `init`s.',
-          'Either way the bus sees three ports. Grants, subscriptions and committed offsets stay per isolate, and so do the surface, the frame budget and the restart count.',
+          'Either way each isolate has a bus port of its own, three in all. The pool’s worker has one more, which its members’ watchers share; the diagram doesn’t show it. Grants, subscriptions and committed offsets stay per isolate, and so do the surface, the frame budget and the restart count.',
           'What the pool members share: one event loop and its timers, the globals, the document, and their fate when the worker fails.',
         ],
       },
@@ -564,13 +588,13 @@ export const howItWorks = {
           ],
           [
             'Consume',
-            'Subscribers, a consumer group (experimental in 0.1) whose members each get some of the records (by key), and the committed offsets.',
+            'Subscribers, a consumer group (experimental) whose members each get some of the records (by key), and the committed offsets.',
           ],
         ] as [string, string][],
         steps: [
           'The publisher sends the record; the gates check it in order.',
           'An accepted record gets an offset in the topic’s log, and the publisher gets its answer: the offset, or the error.',
-          'The bus delivers it to each subscription in order, while the subscription has credit. Delivery is at least once.',
+          'The bus delivers it to each subscription in order, while the subscription has credit. A subscription that is idle gets it at once. One that was just sent records gets the next ones together, after a short window. Delivery is at least once.',
           'Each subscriber commits what its handlers finished, every 100 ms by default, which also returns credit.',
         ],
       },
@@ -715,13 +739,13 @@ export const howItWorks = {
       heading: 'Topics, records and the bus',
       text: [
         "A topic is declared once, in a contracts module that the host, the bus and every isolate import; its default export, `contracts(…)`, is the list the host passes to `createKernel`. A topic has a name (with its major version, by convention, as in `count.v1`), a schema (from any Standard Schema library; zod here) and a retention: `{ kind: 'last-n', n }` keeps the last n records, `{ kind: 'time', ms }` the records younger than `ms`, and `{ kind: 'compacted' }` the latest record per key.",
-        "By default a topic lives in the bus worker’s memory. `durability: 'persistent'` also writes it to disk, so it survives a reload and a bus crash (the Persistence step). A topic with a `reply` schema also takes requests, which are experimental in 0.1: `ctx.bus.request` publishes one and waits for the first valid reply, 30 s at most by default.",
+        "By default a topic lives in the bus worker’s memory. `durability: 'persistent'` also writes it to disk, so it survives a reload and a bus crash (the Persistence step). A topic with a `reply` schema also takes requests, which are experimental: `ctx.bus.request` publishes one and waits for its reply, 30 s at most by default. A request takes one reply, and a reply that fails the `reply` schema rejects it with `reply_invalid`. An isolate answers with `ctx.bus.reply`, and the page can answer with `kernel.respond` (experimental).",
       ],
       flow: [
-        'Each isolate has a direct message channel to the bus worker, so the main thread isn’t on a record’s path.',
+        'Each isolate has a direct message channel to the bus worker, so a record goes from one isolate to another without passing through the main thread. What does reach the main thread is the page’s own: the records it publishes, those on topics it subscribes to or answers, its requests and their replies, and the current values of topics it watches.',
         'A publish is checked in order: the publisher’s grants and the record’s size (256 KiB by default), then the topic’s schema, and on a persistent topic a duplicate check. Then it’s appended to the topic’s log and gets an offset, and `publish` resolves; on a persistent topic, once the record is written to disk. A rejected one rejects with a `BusError`.',
         'A subscription starts where its `from` says: `latest` (the default) for new records only, `earliest` for everything the topic retains, or `committed` to read on after its last commit. It gets the topic’s records in offset order. Subscribers that name the same `group` share the topic: each record goes to one of them, by its key (round-robin when it has none), so each key’s records stay in order.',
-        'The bus sends each subscription up to 1,000 records ahead of what it has handled. The subscriber commits each record once its handler settles; the commits go out every 100 ms by default, or sooner once half the credit is used. Delivery is at least once: after a crash, up to one commit interval of records can come again, so a handler must be safe to run twice.',
+        'The bus sends each subscription up to 1,000 records ahead of what it has handled. The subscriber commits each record once its handler settles; the commits go out every 100 ms by default, or sooner once half the credit is used. Delivery is at least once: after a crash, up to one commit interval of records can come again, so a handler must be safe to run twice. A subscription that was sent a delivery gets the records that arrive within its window (1 ms by default) together, up to 64 in one delivery. Its handler still runs once per record, in order. A consumer group has one window for all its members. `KernelConfig.bus.delivery` sets the window and the cap, and it’s experimental.',
       ],
     },
     // Sources: ADRs 0010, 0011 and 0015 (the render bridge, pools' portal
@@ -767,7 +791,7 @@ export const howItWorks = {
       heading: 'Restarts and catch-up',
       text: [
         'Keep what must survive a restart in a topic: anything else in the isolate’s memory is lost. A restart is a new instance, and it rebuilds its state from the bus. Meanwhile its surface is blank, and it fills again on the new instance’s first paint.',
-        'Each subscription starts where its `from` says, as on the first start. A subscription in a consumer group (experimental in 0.1) that has committed resumes after the group’s commit, whatever its `from`.',
+        'Each subscription starts where its `from` says, as on the first start. A subscription in a consumer group (experimental) that has committed resumes after the group’s commit, whatever its `from`.',
       ],
       from: [
         '`latest`, the default: live values where only the newest matters, such as a ticker or a status.',
@@ -804,14 +828,16 @@ export const howItWorks = {
     // Sources: isoloop/isoloop README ("Hostile code") and system design §
     // security (same origin, trusted-but-unreliable, the iframe tier);
     // matchTopic (packages/protocol/src/grants.ts); ADR 0010 (isTrusted);
-    // ADR 0001 amendment (frozen built-ins in pools).
+    // ADR 0001 amendment (frozen built-ins in pools); pool-watch.test.ts
+    // (packages/host/src/kernel) and freeze.test.ts (packages/protocol/src/topics)
+    // for watched values.
     safety: {
       heading: 'Grants and safety',
       threat:
         'Isolates run on your origin, so they share its cookies and storage: an isolate can `fetch` with the origin’s cookies and read its IndexedDB. Isoloop contains unreliable code (a widget that hangs, throws or leaks), not hostile code. For code you don’t trust at all, use a cross-origin iframe.',
       text: [
         'Grants are checked by the bus, on every publish and subscription. A grant is a topic name or a pattern: `*` matches one or more characters, dots included, so `machine.3.*` covers `machine.3.temp.v1`; without `*` the match is exact. Topics under `isoloop.` belong to the kernel. An isolate also needs `navigate: true` to call `ctx.host.navigate`; plain link clicks need no grant, since the host’s router handles them.',
-        'Events reach the worker with `isTrusted: false`, so code that checks it must not treat forwarded input as the user’s. A pool freezes the built-ins before its first member loads, so one member can’t patch `Array.prototype` under the others; its members still share a document and can reach each other’s ports.',
+        'Events reach the worker with `isTrusted: false`, so code that checks it must not treat forwarded input as the user’s. A pool freezes the built-ins before its first member loads, so one member can’t patch `Array.prototype` under the others. Values read through a watcher are frozen in a pool too, except some built-in objects, such as a `Map`, `Set`, `Date` or typed array, which a member can still change for the others. The members also share a document and can reach each other’s ports.',
       ],
       link: 'Safety, on the features page',
     },
@@ -823,10 +849,10 @@ export const examplesPage = {
   /** <title> and the link preview only (ADR 0006, as amended). */
   searchTitle: 'Live examples: dashboards, workers and pools',
   description:
-    'Isoloop examples: Basic, the plant and markets dashboards, and the processor. Each one runs live, with what it shows, what to try, and its measured results.',
+    'Isoloop examples: Basic, the plant and markets dashboards, the processor, and the large-file editor. Each one runs live, with what it shows, what to try, and its measured results.',
   heading: 'Examples',
   intro:
-    'Each example runs live in your browser on the published @isoloop packages. The dashboards come as native builds and Isoloop builds of the same code, so you can compare them side by side.',
+    'Each example runs live in your browser on the published @isoloop packages. The dashboards and the large-file editor come as native builds and Isoloop builds of the same code, so you can compare them side by side.',
   nav: {
     label: 'Examples',
     previous: 'Previous',
@@ -858,6 +884,41 @@ export const examplesPage = {
     after: ' covers a real deployment.',
   },
   support: 'They need Safari 16.4 or later, or a recent Chrome, Edge or Firefox.',
+};
+
+/** /examples/editor/architecture/: the large-file editor's diagrams (apps/editor/architecture). */
+export const editorArchitecture = {
+  title: 'Large-file editor: what runs on which thread',
+  description:
+    'Diagrams of the large-file editor: which thread the editor and the engine run on in each of its three builds, and how the Isoloop build starts.',
+  heading: 'What runs where in the large-file editor',
+  intro:
+    'One diagram per build shows which thread the editor, the engine and the file output run on, and what passes between them. A fourth follows the Isoloop build as it starts.',
+  // Sources: apps/editor/shell/src/threads.ts and apps/editor/architecture/README.md.
+  diagrams: [
+    {
+      name: 'isoloop',
+      link: 'Isoloop',
+      text: 'The editor and the engine are isolates, each on a worker of its own, with the bus on a third. Generating a file starts one more worker while it writes.',
+    },
+    {
+      name: 'native',
+      link: 'Native',
+      text: 'The editor and the engine both run on the main thread. A small worker writes the output to storage.',
+    },
+    {
+      name: 'native-workers',
+      link: 'Native + worker',
+      text: 'The engine runs in a worker the page starts itself. The editor stays on the main thread.',
+    },
+    {
+      name: 'start-up',
+      link: 'How the Isoloop build starts',
+      text: 'From the page load to the first progress the engine reports, with notes on what changes when a part runs on the main thread.',
+    },
+  ] satisfies { name: (typeof EDITOR_DIAGRAMS)[number]; link: string; text: string }[],
+  live: 'Open the large-file editor',
+  example: 'What it shows, what to try and its measurements',
 };
 
 const MONTHS = [
@@ -1020,6 +1081,9 @@ export const benchmarksPage = {
     lede: 'Single features and the other examples, each measured on its own run. Their findings are with each example on ',
     examples: 'the examples page',
     tag: (tag: string) => `measured at ${tag}`,
+    /** A run with no tag: the app's commit, and the library's when the run built it. */
+    build: (web: string, library?: string) =>
+      `measured at isoloop/web ${web}${library ? ` with isoloop/isoloop ${library}` : ''}`,
     results: 'results',
   },
   raw: {

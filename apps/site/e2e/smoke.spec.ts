@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { DIAGRAM_ORDER } from '../build/diagrams.ts';
+import { DIAGRAM_ORDER, EDITOR_DIAGRAMS } from '../build/diagrams.ts';
 import { readManifest } from '../build/docs/pages.ts';
 import { expectAccessible } from './accessible.ts';
 import { steadyLoop } from '../../../shared/steady-loop.ts';
@@ -45,6 +45,7 @@ const PAGES = [
   '/features/',
   '/how-it-works/',
   '/examples/',
+  '/examples/editor/architecture/',
   '/benchmarks/',
   '/changelog/',
   '/__specimens/',
@@ -60,6 +61,31 @@ for (const path of PAGES) {
     // The iframes are checked as pages of their own (basic in its own E2E,
     // the diagrams below); here axe looks at this page's markup.
     await expectAccessible(page, { exclude: ['iframe'] });
+    expect(await problems()).toEqual([]);
+  });
+}
+
+// The editor's three builds (M9), assembled into the site with their remotes
+// under /examples/editor/remotes/ (scripts/assemble-site.sh): each one loads
+// both remotes, the shell's engine status and the editor part both report
+// ready, and the console stays clean. The console is read only once the
+// editor is ready, since a remote that fails to load logs its error after
+// the loader's retries.
+for (const build of ['', 'native/', 'native-workers/']) {
+  test(`/examples/editor/${build} starts, with its engine ready and a clean console`, async ({
+    page,
+  }) => {
+    const problems = await watch(page);
+    const res = await page.goto(`/examples/editor/${build}`);
+    expect(res?.status()).toBe(200);
+    await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
+      'data-engine',
+      'ready',
+      { timeout: 30_000 },
+    );
+    await expect(
+      page.locator('[data-surface="editor"] [data-part="editor"] output[data-engine="ready"]'),
+    ).toHaveCount(1, { timeout: 30_000 });
     expect(await problems()).toEqual([]);
   });
 }
@@ -112,6 +138,41 @@ for (const path of ['/features/']) {
   });
 }
 
+// Below 881px each pair of a measured block is a table of its own, and its
+// caption is the only text that says what it compares.
+for (const path of ['/features/', '/examples/']) {
+  test(`${path} labels each measured table at a phone's width, and names it by that label`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(path);
+    const ids = await page
+      .locator('[data-step]:has(.ui-delta-tables)')
+      .evaluateAll((steps) => steps.map((step) => step.id));
+    expect(ids.length).toBeGreaterThan(0);
+    await ids.reduce(async (before, id) => {
+      await before;
+      await page.goto(`${path}#${id}`);
+      const regions = page.locator(`#${id} .ui-delta-narrow .ui-table-wrap`);
+      await expect(regions.first()).toBeVisible();
+      await Promise.all(
+        (await regions.all()).map(async (region) => {
+          const label = (await region.getAttribute('aria-label')) ?? '';
+          expect(label).not.toBe('');
+          await expect(region.getByRole('table', { name: label, exact: true })).toBeVisible();
+          // One hidden for screen readers only is still "visible", 1px wide.
+          const box = await region.locator('caption').boundingBox();
+          expect(box?.width, `the width of "${label}"`).toBeGreaterThan(10);
+        }),
+      );
+      // Every block's repeated caption, not only the panel's first.
+      const repeated = await page.locator(`#${id} .ui-delta-caption`).all();
+      expect(repeated.length).toBeGreaterThan(0);
+      await Promise.all(repeated.map((caption) => expect(caption).toBeHidden()));
+    }, Promise.resolve());
+  });
+}
+
 // ADR 0005, amended 2026-11-24: six links in the header's nav, Benchmarks last.
 // At 360px they wrap under the logo, and nothing on the page scrolls sideways.
 test('the header fits six links at 360px, with no sideways scroll', async ({ page }) => {
@@ -141,6 +202,54 @@ test('the header fits six links at 360px, with no sideways scroll', async ({ pag
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
+
+// The narrow form's tightest widths: a phone's, and just above 760px, where the
+// cells don't wrap. The watchers table has the longest Δ cells.
+for (const [id, width] of [
+  ['markets', 390],
+  ['markets', 761],
+  ['editor', 390],
+  ['editor', 761],
+] as const) {
+  test(`the ${id} tables fit their panels at ${String(width)}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/examples/#${id}`);
+    const regions = page.locator(`#${id} .ui-delta-narrow .ui-table-wrap`);
+    await expect(regions.first()).toBeVisible();
+    const over = await regions.evaluateAll((wraps) =>
+      wraps.map((wrap) => {
+        const table = wrap.querySelector('table');
+        return Math.max(wrap.scrollWidth, table?.scrollWidth ?? 0) - wrap.clientWidth;
+      }),
+    );
+    expect(Math.max(...over)).toBeLessThanOrEqual(0);
+  });
+}
+
+// The wide form of the watchers table: at 1280px, and at 901px, where a panel
+// is at its narrowest with the wide form shown (the page's margins grow there).
+// The editor's table has two pairs, as plant's and the first of markets' have, and
+// those scroll inside their panel up to about 950px, so it's checked above that.
+for (const [id, heading, width] of [
+  ['markets', 'Price tables on watchers', 901],
+  ['markets', 'Price tables on watchers', 1280],
+  ['editor', 'Three builds on a 200 MiB log', 960],
+  ['editor', 'Three builds on a 200 MiB log', 1280],
+] as const) {
+  test(`${id}: the wide table “${heading}” fits its panel at ${String(width)}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/examples/#${id}`);
+    const region = page
+      .locator(`#${id} .ex-block`)
+      .filter({ has: page.getByRole('heading', { name: heading }) })
+      .locator('.ui-delta-wide');
+    await expect(region).toBeVisible();
+    const over = await region.evaluate((wrap) => wrap.scrollWidth - wrap.clientWidth);
+    expect(over).toBeLessThanOrEqual(0);
+  });
+}
 
 // /benchmarks/: the charts are static SVG, the tables fold open, and the
 // figures carry what they were measured on (ADR 0002, amended 2026-11-24).
@@ -217,10 +326,13 @@ test('a missing page gets the 404 page', async ({ page }) => {
   expect((await problems()).filter((e) => !/status of 404/.test(e))).toEqual([]);
 });
 
-for (const name of DIAGRAM_ORDER) {
-  test(`the ${name} diagram runs under the site's policy`, async ({ page }) => {
+for (const path of [
+  ...DIAGRAM_ORDER.map((name) => `/how-it-works/diagrams/${name}.html`),
+  ...EDITOR_DIAGRAMS.map((name) => `/examples/editor/architecture/${name}.html`),
+]) {
+  test(`the diagram ${path} runs under the diagram pages' policy`, async ({ page }) => {
     const problems = await watch(page);
-    const res = await page.goto(`/how-it-works/diagrams/${name}.html`);
+    const res = await page.goto(path);
     expect(res?.status()).toBe(200);
     await expect(page.locator('svg').first()).toBeVisible();
     // The theme script is there and in charge of data-theme.
@@ -230,6 +342,18 @@ for (const name of DIAGRAM_ORDER) {
     expect(await problems()).toEqual([]);
   });
 }
+
+test('the editor’s diagrams page links every diagram, the editor and its tab', async ({ page }) => {
+  await page.goto('/examples/editor/architecture/');
+  const hrefs = await page
+    .locator('main a')
+    .evaluateAll((links) => links.map((l) => l.getAttribute('href')));
+  expect(hrefs).toEqual([
+    ...EDITOR_DIAGRAMS.map((name) => `./${name}.html`),
+    '/examples/editor/',
+    '/examples/#editor',
+  ]);
+});
 
 const OFFSTAGE = 'iframe.ui-offstage[src="/examples/basic/?embed=1"]';
 
@@ -580,6 +704,23 @@ test('the examples hub says the examples run without the policy on this host', a
     'href',
     '/docs/hosting/',
   );
+});
+
+test('the Editor tab says the editor runs with no policy here, and links the hosting guide', async ({
+  page,
+}) => {
+  await page.goto('/examples/#editor');
+  const line = page.locator('#editor .ex-hosting');
+  await expect(line).toContainText('run with no Content Security Policy');
+  await expect(line.getByRole('link')).toHaveAttribute('href', '/docs/hosting/');
+  // And its pages carry none. The server here never sends a policy header, so
+  // this can't show that Pages sends none.
+  for (const build of ['', 'native/', 'native-workers/']) {
+    // oxlint-disable-next-line no-await-in-loop -- one page after another
+    const res = await page.request.get(`/examples/editor/${build}`);
+    // oxlint-disable-next-line no-await-in-loop -- the same page's text
+    expect(await res.text()).not.toContain('http-equiv="Content-Security-Policy"');
+  }
 });
 
 for (const [panel, frame] of [

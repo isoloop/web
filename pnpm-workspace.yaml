@@ -2,6 +2,8 @@ packages:
   - apps/*
   # Apps grouped by kind, e.g. apps/dashboards/markets.
   - apps/dashboards/*
+  # The large-file editor's parts (M9): the shell, the editor and engine remotes, the contracts and the generator.
+  - apps/editor/*
   # Frozen benchmark builds, never deployed: apps/bench/plant (plant-bench).
   - apps/bench/*
   # Shared workspace packages, e.g. packages/ui (ADR 0003).
@@ -25,11 +27,18 @@ catalog:
   '@axe-core/playwright': 4.14.0
   # The docs' Markdown, at build time only, behind apps/site/build/docs/render.ts (M4c, ADR 0006). Ships its own types.
   markdown-it: 15.0.3
-  '@sabbz/archeion': 0.2.0
+  '@sabbz/archeion': 0.4.0-next.0
   # Changelogs and app versions (ADR 0004): dev tooling only, never shipped.
   '@changesets/cli': 3.0.3
   # The dev MCP suites' client (M4a), as isoloop/isoloop uses it: tests only.
   '@modelcontextprotocol/sdk': 1.32.2
+  # The large-file editor's Module Federation builds (M9): the remotes' bundler
+  # plugins, and the runtime the shell loads remotes with on the main thread.
+  # The same versions @isoloop/federation is tested against in isoloop/isoloop.
+  '@module-federation/runtime': 2.9.6
+  '@module-federation/rsbuild-plugin': 2.9.6
+  '@module-federation/vite': 1.25.4
+  '@rsbuild/core': 2.3.8
 
 # Isoloop itself, installed from npm like any app would. One version for every
 # package (they release as one fixed group, ADR 0012), so all apps move to a
@@ -37,18 +46,19 @@ catalog:
 # isoloop/isoloop's main (its release.yml); the lockfile pins them.
 catalogs:
   isoloop:
-    '@isoloop/balancer': 0.2.0
-    '@isoloop/bus': 0.2.0
-    '@isoloop/codec': 0.2.0
-    '@isoloop/devtools': 0.2.0
-    '@isoloop/host': 0.2.0
-    '@isoloop/preact': 0.2.0
-    '@isoloop/protocol': 0.2.0
-    '@isoloop/react': 0.2.0
-    '@isoloop/runtime': 0.2.0
-    '@isoloop/vite': 0.2.0
-    '@isoloop/webmcp': 0.2.0
-    isoloop: 0.2.0
+    '@isoloop/balancer': 0.3.0-next.5
+    '@isoloop/bus': 0.3.0-next.5
+    '@isoloop/codec': 0.3.0-next.5
+    '@isoloop/devtools': 0.3.0-next.5
+    '@isoloop/federation': 0.3.0-next.5
+    '@isoloop/host': 0.3.0-next.5
+    '@isoloop/preact': 0.3.0-next.5
+    '@isoloop/protocol': 0.3.0-next.5
+    '@isoloop/react': 0.3.0-next.5
+    '@isoloop/runtime': 0.3.0-next.5
+    '@isoloop/vite': 0.3.0-next.5
+    '@isoloop/webmcp': 0.3.0-next.5
+    isoloop: 0.3.0-next.5
   react:
     react: 19.3.1
     react-dom: 19.3.1

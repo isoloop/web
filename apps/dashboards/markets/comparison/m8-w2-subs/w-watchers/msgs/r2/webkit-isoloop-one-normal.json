@@ -1,0 +1,97 @@
+{
+  "engine": "webkit",
+  "build": "isoloop",
+  "placement": "one",
+  "size": "normal",
+  "secs": 11.042,
+  "threads": 3,
+  "unreadThreads": 0,
+  "messagesPerSec": 537.5,
+  "messagesPerSecByType": {
+    "boot": 0,
+    "publish": 17.6,
+    "attach": 0,
+    "subscribe": 0,
+    "hub": 0,
+    "init": 0,
+    "other": 52.5,
+    "result": 18.5,
+    "event": 0,
+    "commits": 72.7,
+    "beat": 16.8,
+    "ready": 0,
+    "results": 30.8,
+    "deliver": 258.6,
+    "view": 7.8,
+    "metrics": 0.9,
+    "publishes": 30.8,
+    "patch": 29.6,
+    "call": 0.9,
+    "join": 0,
+    "watch": 0
+  },
+  "bus0": {
+    "watched": [
+      {
+        "topic": "prices.v1",
+        "recordsPerSec": 164.50648055832505,
+        "watch": {
+          "watches": 1,
+          "liveKeys": 80,
+          "transport": "messages",
+          "records": 1767,
+          "values": 1767,
+          "members": 2,
+          "snapshotKeys": 4
+        }
+      },
+      {
+        "topic": "alert-rules.v1",
+        "recordsPerSec": 0,
+        "watch": {
+          "watches": 1,
+          "liveKeys": 0,
+          "transport": "messages",
+          "records": 0,
+          "values": 0,
+          "members": 1,
+          "snapshotKeys": 0
+        }
+      }
+    ],
+    "recordsPerSec": 476,
+    "subscriptions": 41
+  },
+  "bus1": {
+    "watched": [
+      {
+        "topic": "prices.v1",
+        "recordsPerSec": 157,
+        "watch": {
+          "watches": 1,
+          "liveKeys": 80,
+          "transport": "messages",
+          "records": 3525,
+          "values": 3521,
+          "members": 2,
+          "snapshotKeys": 4
+        }
+      },
+      {
+        "topic": "alert-rules.v1",
+        "recordsPerSec": 0,
+        "watch": {
+          "watches": 1,
+          "liveKeys": 0,
+          "transport": "messages",
+          "records": 0,
+          "values": 0,
+          "members": 1,
+          "snapshotKeys": 0
+        }
+      }
+    ],
+    "recordsPerSec": 453,
+    "subscriptions": 41
+  }
+}

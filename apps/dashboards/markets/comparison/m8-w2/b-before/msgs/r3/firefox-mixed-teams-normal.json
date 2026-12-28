@@ -1,0 +1,87 @@
+{
+  "engine": "firefox",
+  "build": "mixed",
+  "placement": "teams",
+  "size": "normal",
+  "secs": 11.055,
+  "threads": 10,
+  "unreadThreads": 0,
+  "messagesPerSec": 1438.8,
+  "messagesPerSecByType": {
+    "boot": 0,
+    "publish": 38.6,
+    "attach": 0,
+    "subscribe": 0,
+    "init": 0,
+    "other": 94.4,
+    "result": 40,
+    "event": 0,
+    "commits": 98.6,
+    "beat": 81.2,
+    "ready": 0,
+    "results": 116.5,
+    "deliver": 805.5,
+    "view": 14.6,
+    "metrics": 1,
+    "publishes": 116.3,
+    "patch": 31.1,
+    "call": 0.9,
+    "watch": 0
+  },
+  "bus0": {
+    "watched": [
+      {
+        "topic": "prices.v1",
+        "recordsPerSec": 159.6806387225549,
+        "watch": {
+          "watches": 2,
+          "liveKeys": 80,
+          "transport": "messages",
+          "records": 3183,
+          "values": 3159
+        }
+      },
+      {
+        "topic": "alert-rules.v1",
+        "recordsPerSec": 0,
+        "watch": {
+          "watches": 1,
+          "liveKeys": 0,
+          "transport": "messages",
+          "records": 0,
+          "values": 0
+        }
+      }
+    ],
+    "recordsPerSec": 463,
+    "subscriptions": 41
+  },
+  "bus1": {
+    "watched": [
+      {
+        "topic": "prices.v1",
+        "recordsPerSec": 159.84015984015986,
+        "watch": {
+          "watches": 2,
+          "liveKeys": 80,
+          "transport": "messages",
+          "records": 7023,
+          "values": 6999
+        }
+      },
+      {
+        "topic": "alert-rules.v1",
+        "recordsPerSec": 0,
+        "watch": {
+          "watches": 1,
+          "liveKeys": 0,
+          "transport": "messages",
+          "records": 0,
+          "values": 0
+        }
+      }
+    ],
+    "recordsPerSec": 460,
+    "subscriptions": 41
+  }
+}

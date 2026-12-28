@@ -1,0 +1,298 @@
+/* The editor's page, in the plant and markets dashboards' layout and colours
+   (apps/dashboards/plant/src/page.css): dark only, under ui's fixed-dark bar,
+   the header's controls as segmented controls, thin rows under the header.
+   The dashboards keep their palette in their own page.css; these are the same
+   values. */
+body {
+  margin: 0;
+  background: #15171a;
+  color: #ddd;
+  /* Line heights in whole pixels, here and below: the viewers' rows are 20 px
+     and sit on whole pixels only when everything above them does. The
+     dashboards use 14px/1.4. */
+  font:
+    14px/20px system-ui,
+    sans-serif;
+}
+/* ui's bar, in whole pixels too. */
+.ui-bar {
+  line-height: 22px;
+}
+/* ui's tokens, set to the dashboards' values: the editor remote's styles
+   (viewer-css.ts, query-css.ts) and ui's buttons read them, in an isolate's
+   surface as on the main thread, since custom properties inherit. */
+.editor-app {
+  --ui-bg: #15171a;
+  --ui-surface: #1b1e22;
+  --ui-text: #ddd;
+  --ui-text-muted: #9aa0a6;
+  /* Decorative edges (the viewers, the panels), and field edges, which need
+     3:1 against what's beside them (WCAG 1.4.11). Buttons and segmented
+     controls are identified by their text, so they keep the dashboards'
+     quieter edge. */
+  --ui-rule: #2a2d31;
+  --ui-border: #6b7076;
+  --ui-accent: #8ab4f8;
+  --ui-bad: #e4696b;
+  color-scheme: dark;
+  display: grid;
+  /* The header, the metrics strip, the file controls, the editor's surface, the status bar. */
+  grid-template-rows: auto auto auto 1fr auto;
+  min-height: 100vh;
+}
+.editor-app a {
+  color: #8ab4f8;
+}
+
+/* The header: the title, then the page's controls on the right. */
+.editor-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  padding: 8px 16px;
+  border-bottom: 1px solid #333;
+}
+.editor-header h1 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 24px;
+}
+.editor-header h1 + * {
+  margin-left: auto;
+}
+.part-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.editor-app .seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.editor-app .seg-label {
+  color: #9aa0a6;
+  font-size: 12px;
+  line-height: 16px;
+}
+.editor-app .seg-items {
+  display: inline-flex;
+  border: 1px solid #3a3f45;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.editor-app .seg-items > a,
+.editor-app .seg-items > span,
+.editor-app .seg-items > button {
+  padding: 2px 9px;
+  border: 0;
+  background: none;
+  color: #8ab4f8;
+  font: inherit;
+  text-decoration: none;
+}
+.editor-app .seg-items > button {
+  cursor: pointer;
+}
+.editor-app .seg-items > * + * {
+  border-left: 1px solid #3a3f45;
+}
+.editor-app .seg-items > a:hover,
+.editor-app .seg-items > button:hover:enabled:not([aria-pressed='true']) {
+  background: #22262b;
+}
+.editor-app .seg-items > [aria-current] {
+  background: #4b72b0;
+  color: #fff;
+}
+.editor-app .seg-items > :focus-visible {
+  /* Inside the item: the group's overflow: hidden would clip an outer ring. */
+  outline: 2px solid #8ab4f8;
+  outline-offset: -2px;
+}
+.editor-app .seg-items > :disabled {
+  color: #5f6368;
+  cursor: not-allowed;
+}
+
+/* The metrics strip: the dashboards' metrics row. */
+.metrics-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 20px;
+  padding: 6px 16px;
+  border-bottom: 1px solid #333;
+  font-size: 12px;
+  line-height: 16px;
+}
+.metrics-strip dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 0;
+}
+.metrics-strip dl div {
+  display: flex;
+  gap: 6px;
+}
+.metrics-strip dt,
+.metrics-strip p {
+  margin: 0;
+  color: #999;
+}
+.metrics-strip dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The file controls: a drop zone with an Open and a Generate view, as one
+   compact row that wraps, so the
+   editor's query box sits near the top. */
+.open-files {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin: 8px;
+  padding: 4px 12px;
+  border: 1px dashed #3a3f45;
+  border-radius: 4px;
+  background: #1b1e22;
+}
+.open-files[data-dragging] {
+  border-style: solid;
+  border-color: #8ab4f8;
+}
+.open-files > * {
+  margin: 0;
+}
+/* The open file's line, and what the controls are doing, start a line of
+   their own under whichever view shows. */
+.open-files > [data-current],
+.open-files > [data-busy],
+.open-files > [data-message] {
+  flex-basis: 100%;
+}
+/* A file name has no break points of its own, and a flex item won't shrink
+   below its longest word: the lines and the stored files' buttons wrap a long
+   name inside the region instead of widening the page. */
+.open-files > *,
+.open-files-row,
+.stored-files li {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.stored-files .ui-button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
+}
+.open-files-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.stored-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* Buttons and fields, in the segmented controls' colours. */
+.editor-app .ui-button,
+.open-files select,
+.open-files input:not([type='file']) {
+  padding: 2px 9px;
+  border: 1px solid #3a3f45;
+  border-radius: 4px;
+  background: #22262b;
+  color: #ddd;
+  font: inherit;
+  font-weight: normal;
+}
+.open-files select,
+.open-files input:not([type='file']) {
+  border-color: #6b7076;
+}
+.editor-app .ui-button:hover:enabled {
+  background: #3a3f45;
+}
+.editor-app .ui-button:disabled {
+  color: #5f6368;
+  cursor: not-allowed;
+}
+
+/* The editor's surface, boxed as a dashboard section. */
+.editor-surface {
+  margin: 0 8px 8px;
+  padding: 0 12px;
+  border: 1px solid #2a2d31;
+  border-radius: 4px;
+}
+
+/* The status bar: a thin row, as the dashboards' rows under the header. */
+.status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 6px 16px;
+  border-top: 1px solid #333;
+  font-size: 12px;
+  line-height: 16px;
+  color: #9aa0a6;
+}
+.status-bar [data-failure] {
+  color: #e4696b;
+}
+/* The build switch: wide enough for the three builds, so the header doesn't
+   move between them; the items share it, as on the dashboards. */
+.editor-header .builds .seg-items {
+  width: 18rem;
+}
+.editor-header .builds .seg-items > * {
+  flex: 1;
+  text-align: center;
+}
+@media (max-width: 480px) {
+  .editor-header .builds {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+  .editor-header .builds .seg-items {
+    width: auto;
+  }
+  .editor-header .builds .seg-items > * {
+    white-space: nowrap;
+  }
+}
+/* The editor's layout. The editor remote reads one property, --editor-columns
+   (its grid's columns: the two viewers take one each, everything else spans
+   them), which reaches it in an isolate's shadow root too, since custom
+   properties inherit. Side by side over 1100 px; at 1100 px and under, where
+   the dashboards change layout too, the page always stacks and the switch
+   goes. */
+@media (width > 1100px) {
+  .editor-surface[data-layout='side-by-side'] {
+    --editor-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+@media (max-width: 1100px) {
+  .editor-header .layout {
+    display: none;
+  }
+}
+.editor-app .seg-items > [aria-pressed='true'] {
+  background: #4b72b0;
+  color: #fff;
+}
+.editor-app .seg-items > [aria-pressed='true']:focus-visible {
+  /* The blue ring measures 2.3:1 on the selected fill. */
+  outline-color: #fff;
+}

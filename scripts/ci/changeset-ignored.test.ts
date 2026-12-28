@@ -3,7 +3,18 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { findings, ignoreList, packagesOf, readChangesets } from './changeset-ignored.ts';
 
-const IGNORE = ['ui', 'creator', 'compare', 'samples', 'plant-bench', 'js-bench'];
+const IGNORE = [
+  'ui',
+  'creator',
+  'compare',
+  'samples',
+  'plant-bench',
+  'js-bench',
+  'editor-engine',
+  'editor-editor',
+  'editor-contracts',
+  'editor-generator',
+];
 const cs = (front: string): string => `---\n${front}\n---\n\nSome change.\n`;
 
 void describe('packagesOf', () => {

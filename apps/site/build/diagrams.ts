@@ -1,7 +1,10 @@
-// The library's diagrams on "how it works" (ADR 0002, decision 6): the pinned
-// Archify pages, copied to /how-it-works/diagrams/ and rewritten so they run
-// under the site's policy, `default-src 'self'` (decision 8), with the theme
-// script from packages/ui (decision 8, ADR 0003 decision 4).
+// The diagrams the site publishes: the library's on "how it works" (ADR 0002,
+// decision 6), the pinned Archify pages, copied to /how-it-works/diagrams/ and
+// rewritten so they run under DIAGRAM_CSP (decision 8, as amended), with the
+// theme script from packages/ui (decision 8, ADR 0003 decision 4). An app's own
+// diagrams can go through the same build (ADR 0002's amendment of 2026-12-24),
+// each as a DiagramSet; the plugin's `diagrams` option lists the ones the site
+// emits.
 //
 // What Archify leaves that the policy would block, and what replaces it:
 // - `style="…"` attributes (the reveal order, `--step:N`, and one fill) become
@@ -40,7 +43,41 @@ export interface Diagram {
   ratio?: number;
 }
 
-export const DIAGRAMS_PATH = 'how-it-works/diagrams/';
+/**
+ * The diagram pages' policy (ADR 0002, decision 8, as amended 2026-12-24): the
+ * site's own, plus `blob:` images. The viewer draws an exported picture from one
+ * it creates in the page; loading it sends no request.
+ */
+export const DIAGRAM_CSP = "default-src 'self'; img-src 'self' blob:";
+
+/** Rendered Archify pages in one folder, and where the site serves them. */
+export interface DiagramSet {
+  /** The folder with the pages and the viewer's files. */
+  dir: string;
+  /** Where they're served: a path from the site's root, ending in `/`. */
+  path: string;
+  /** The pages, by file name without `.html`. */
+  names: readonly string[];
+}
+
+/** The library's diagrams, on "how it works". */
+export const libraryDiagrams = (dir: string): DiagramSet => ({
+  dir,
+  path: 'how-it-works/diagrams/',
+  names: DIAGRAM_ORDER,
+});
+
+export const EDITOR_DIAGRAMS = ['isoloop', 'native', 'native-workers', 'start-up'] as const;
+
+/**
+ * The large-file editor's diagrams (apps/editor/architecture), listed on a page
+ * of their own at the same path (src/pages/editor-architecture.tsx).
+ */
+export const editorDiagrams = (dir: string): DiagramSet => ({
+  dir,
+  path: 'examples/editor/architecture/',
+  names: EDITOR_DIAGRAMS,
+});
 
 const hash = (s: string | Uint8Array): string =>
   createHash('sha256').update(s).digest('hex').slice(0, 10);
@@ -152,6 +189,12 @@ export function inlineLeftovers(html: string): string[] {
   return found;
 }
 
+const ROBOTS = /<meta\b[^>]*\bname\s*=\s*["']?robots\b[^>]*>/gi;
+
+/** Drops a page's own robots tag: rewritePage adds the site's. */
+const withoutRobots = (html: string): string =>
+  outsideScripts(html, (chunk) => chunk.replace(ROBOTS, ''));
+
 /** Puts `markup` first in <head>. */
 function prependToHead(html: string, markup: string): string {
   if (!/<head\b[^>]*>/i.test(html)) throw new Error('diagram page has no <head>');
@@ -172,7 +215,7 @@ export function rewritePage(html: string, rules: Map<string, string>, opts: Page
   const { html: classed, rules: own } = stylesToClasses(html);
   for (const [k, v] of own) rules.set(k, v);
   const withHead = prependToHead(
-    classed,
+    withoutRobots(classed),
     `<meta http-equiv="Content-Security-Policy" content="${opts.csp}">` +
       `<script src="${opts.themeSrc}" data-archify></script>` +
       `<link rel="stylesheet" href="${opts.inlineCss}">` +
@@ -266,12 +309,12 @@ export function patchViewerScript(js: string): string {
 const readText = (p: string): string => readFileSync(p, 'utf8');
 
 /**
- * Every file under /how-it-works/diagrams/: the pages, the viewer's scripts and
- * stylesheets (rewritten), the files pulled out of their data: URLs, and the
- * CSS for the former style attributes.
+ * Every file of a set, named from the site's root: the pages, the viewer's
+ * scripts and stylesheets (rewritten), the files pulled out of their data:
+ * URLs, and the CSS for the former style attributes.
  */
 export function buildDiagramFiles(
-  dir: string,
+  { dir, path, names }: DiagramSet,
   opts: Omit<PageOptions, 'inlineCss'>,
 ): EmittedFile[] {
   const files: EmittedFile[] = [];
@@ -285,7 +328,7 @@ export function buildDiagramFiles(
   }
   const rules = new Map<string, string>();
   // First pass collects the rules, so the CSS file's name (its hash) is known.
-  const sources = DIAGRAM_ORDER.map((name) => ({
+  const sources = names.map((name) => ({
     name,
     html: readText(join(dir, `${name}.html`)),
   }));
@@ -302,5 +345,5 @@ export function buildDiagramFiles(
       source: rewritePage(html, new Map(), { ...opts, inlineCss: `./${inlineCss}` }),
     });
   }
-  return files;
+  return files.map(({ fileName, source }) => ({ fileName: path + fileName, source }));
 }

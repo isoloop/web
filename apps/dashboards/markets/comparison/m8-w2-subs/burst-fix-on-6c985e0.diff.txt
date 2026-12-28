@@ -1,0 +1,64 @@
+diff --git a/packages/protocol/src/topics/watches.ts b/packages/protocol/src/topics/watches.ts
+index c75dc96..02baac0 100644
+--- a/packages/protocol/src/topics/watches.ts
++++ b/packages/protocol/src/topics/watches.ts
+@@ -47,6 +47,12 @@ export type OnView<Out> = (
+   changed: ReadonlySet<string | null>,
+ ) => void | Promise<void>;
+ 
++/**
++ * A view this soon after the topic's last `seen` went out is a burst: the bus
++ * had it waiting. One frame; capped at the commit interval.
++ */
++const FRAME_MS = 16;
++
+ type Local = {
+   keys: ReadonlySet<WatchKey> | undefined;
+   onView: OnView<unknown>;
+@@ -82,6 +88,8 @@ type Watched = {
+   queue: Item[];
+   running: boolean;
+   lastViewAt: number | undefined;
++  /** When the topic's last `seen` went out, for the burst rule. */
++  seenAt: number | undefined;
+   rewatchQueued: boolean;
+ };
+ 
+@@ -253,6 +261,7 @@ export function createWatches(o: WatchesOptions): Watches {
+           queue: [],
+           running: false,
+           lastViewAt: undefined,
++          seenAt: undefined,
+           rewatchQueued: false,
+         };
+         topics.set(topic, w);
+@@ -307,7 +316,9 @@ export function createWatches(o: WatchesOptions): Watches {
+       }
+       w.parts = undefined;
+       const burst =
+-        o.intervalMs === 0 || (w.lastViewAt !== undefined && t - w.lastViewAt < o.intervalMs);
++        o.intervalMs === 0 ||
++        (w.lastViewAt !== undefined && t - w.lastViewAt < o.intervalMs) ||
++        (w.seenAt !== undefined && t - w.seenAt < Math.min(FRAME_MS, o.intervalMs));
+       w.lastViewAt = t;
+       if (current) w.snapped = true;
+       w.queue.push({ changed, vseq: current ? msg.p.vseq : undefined, burst, gen: w.gen });
+@@ -321,12 +332,18 @@ export function createWatches(o: WatchesOptions): Watches {
+         w.owed = 0;
+         w.parts = undefined;
+         w.lastViewAt = undefined;
++        w.seenAt = undefined;
+         if (w.locals.size > 0) sendWatch(w);
+       }
+     },
+ 
+     takeSeen() {
+       const out = [...seen].map(([topic, vseq]) => ({ topic, vseq }));
++      const at = o.now();
++      for (const topic of seen.keys()) {
++        const w = topics.get(topic);
++        if (w) w.seenAt = at;
++      }
+       seen.clear();
+       return out;
+     },
