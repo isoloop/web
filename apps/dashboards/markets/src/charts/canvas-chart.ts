@@ -108,9 +108,11 @@ export function drawChart(
     ctx.stroke();
     const lastPoint = s.points.at(-1);
     // Room for the widest value on the axis, so a label doesn't come and go, or
-    // move the next one, each time its value gains or loses a digit.
-    const right =
-      labelX + ctx.measureText(`${s.label} `).width + (lastPoint === undefined ? 0 : axisWidth);
+    // move the next one, each time its value gains or loses a digit. Its own
+    // value can be the wider one in a font whose digits differ in width.
+    const valueWidth =
+      lastPoint === undefined ? 0 : Math.max(axisWidth, ctx.measureText(fmt(lastPoint[1])).width);
+    const right = labelX + ctx.measureText(`${s.label} `).width + valueWidth;
     // Left out whole rather than cut off; a shorter one after it may still fit.
     if (right > width - AXIS_GAP) continue;
     ctx.fillStyle = s.color;
