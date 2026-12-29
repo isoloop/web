@@ -110,6 +110,8 @@ const servePublished = () => serve(SHELL, 'node', ['scripts/serve.ts', 'preview'
 const serveCompare = () =>
   serve(COMPARE_SHELL, 'node_modules/.bin/vite', [
     'preview',
+    // The published builds' preview, of the same project, is already running.
+    '--bypass-lock',
     '--configLoader',
     'runner',
     '--outDir',
