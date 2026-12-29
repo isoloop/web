@@ -19,6 +19,10 @@ export interface ChartOptions {
 }
 
 const PAD = { top: 22, right: 64, bottom: 18, left: 8 };
+/** Where the series labels start, unless the title needs more room. */
+const LABELS_X = PAD.left + 120;
+/** The least space between the title and the first series label. */
+const LABELS_GAP = 12;
 export const COLORS = ['#4e79a7', '#f28e2b', '#59a14f', '#e15759', '#b07aa1'];
 
 export function drawChart(
@@ -85,6 +89,7 @@ export function drawChart(
     return;
   }
   ctx.lineWidth = 1.5;
+  const labelsX = Math.max(LABELS_X, PAD.left + ctx.measureText(o.title).width + LABELS_GAP);
   series.forEach((s, i) => {
     ctx.strokeStyle = s.color;
     ctx.beginPath();
@@ -96,10 +101,6 @@ export function drawChart(
     const lastPoint = s.points.at(-1);
     ctx.fillStyle = s.color;
     ctx.textBaseline = 'top';
-    ctx.fillText(
-      `${s.label}${lastPoint ? ` ${fmt(lastPoint[1])}` : ''}`,
-      PAD.left + 120 + i * 130,
-      4,
-    );
+    ctx.fillText(`${s.label}${lastPoint ? ` ${fmt(lastPoint[1])}` : ''}`, labelsX + i * 130, 4);
   });
 }
