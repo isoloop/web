@@ -67,7 +67,9 @@ for (const build of ['isoloop', 'native'] as const) {
           expect(b.title.right - b.title.left, at).toBeGreaterThan(60);
           expect(b.axis.right - b.axis.left, at).toBeGreaterThan(15);
           expect(b.plot.right, at).toBeGreaterThan(0);
-          // The axis values are whole, and start 4px after the plot.
+          // The axis values are whole, and the plot stays out of the 64px or
+          // more they have, where a bar would hide the start of a value.
+          expect(b.plot.right, at).toBeLessThanOrEqual(b.width - 64);
           expect(b.axis.right, at).toBeLessThan(b.width - 2);
           expect(b.axis.left - b.plot.right, at).toBeGreaterThan(2);
           // Bars have no label.
