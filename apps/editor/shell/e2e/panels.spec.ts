@@ -10,7 +10,14 @@
 // thread for the error list.
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
-import { errorList, killEditor, openMade, summary } from './output-file.ts';
+import {
+  errorList,
+  killEditor,
+  openMade,
+  outputDone,
+  outputSettled,
+  summary,
+} from './output-file.ts';
 import { openBigFile, total } from './viewer-file.ts';
 
 const ready = async (page: Page, editor: string): Promise<void> => {
@@ -215,6 +222,40 @@ test('the editor, its viewers and its panels are the same elements in both place
     await expect(summary(page)).toHaveAttribute('data-records', '998', { timeout: 30_000 });
     // oxlint-disable-next-line no-await-in-loop
     placed[editor] = [before, await tags()];
+  }
+  expect(placed['isolate']).toEqual(placed['main']);
+});
+
+// The same inside the boxes (isoloop/web#494). `[data-stats-shown]` is left
+// out: only the isolate editor renders it.
+test('a loaded file draws the same element names in both placements', async ({ page }) => {
+  const placed: Record<string, string[]> = {};
+  for (const editor of ['isolate', 'main']) {
+    // oxlint-disable-next-line no-await-in-loop
+    await ready(page, editor);
+    // oxlint-disable-next-line no-await-in-loop
+    await openMade(page, 'errors', 1_000);
+    // oxlint-disable-next-line no-await-in-loop
+    await expect(summary(page)).toHaveAttribute('data-records', '998', { timeout: 30_000 });
+    // oxlint-disable-next-line no-await-in-loop
+    await expect(entries(page)).toHaveCount(2);
+    // Both viewers: all their lines, and every drawn row has its text.
+    // oxlint-disable-next-line no-await-in-loop
+    await expect(inputFile(page)).toHaveAttribute('data-total', '1000', { timeout: 30_000 });
+    // oxlint-disable-next-line no-await-in-loop
+    await outputDone(page, 998);
+    // oxlint-disable-next-line no-await-in-loop
+    await outputSettled(page);
+    // oxlint-disable-next-line no-await-in-loop
+    await expect(page.locator('.viewer-row[data-pending]')).toHaveCount(0);
+    // oxlint-disable-next-line no-await-in-loop
+    await expect(page.locator('[data-unanswered]')).toHaveCount(0);
+    // oxlint-disable-next-line no-await-in-loop
+    placed[editor] = await page.locator('[data-part="editor"]').evaluate((root) =>
+      Array.from(root.querySelectorAll('*'))
+        .filter((el) => !el.closest('[data-stats-shown]'))
+        .map((el) => el.localName),
+    );
   }
   expect(placed['isolate']).toEqual(placed['main']);
 });
