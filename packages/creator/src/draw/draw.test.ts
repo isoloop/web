@@ -92,7 +92,7 @@ describe('drawChart', () => {
       label: `s${i}`,
       points: [[0, i]] as const,
     }));
-    drawChart(r.ctx, 600, 200, many, { title: '' });
+    drawChart(r.ctx, 300, 200, many, { title: '' });
     expect(r.named('stroke')).toHaveLength(6);
     expect(texts(r).filter((t) => typeof t === 'string' && t.startsWith('s'))).toHaveLength(4);
   });
