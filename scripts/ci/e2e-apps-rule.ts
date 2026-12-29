@@ -43,6 +43,15 @@ const NOT_RUNTIME = [
   /^comparison\/.*\.(json|log|webm)$/,
 ];
 
+/**
+ * Files outside an app's package that its E2E suite imports, by the folders
+ * that then run too: the editor's diagrams spec builds its pages with the
+ * site's diagram build.
+ */
+const IMPORTED_BY: Record<string, string[]> = {
+  'apps/site/build/diagrams.ts': ['apps/editor/shell'],
+};
+
 /** Outside any package and not run by any app: docs, Markdown, changesets, repo scripts. */
 const NOWHERE = /^(docs|\.changeset|scripts)\/|\.md$/;
 
@@ -75,7 +84,7 @@ export function affectedApps({ files, pkgs, lock }: Change): Affected {
     }
     const inner = file.slice(pkg.dir.length + 1);
     if (NOT_RUNTIME.some((re) => re.test(inner))) continue;
-    causes.push({ dirs: new Set([pkg.dir]), why: file });
+    causes.push({ dirs: new Set([pkg.dir, ...(IMPORTED_BY[file] ?? [])]), why: file });
   }
 
   const everything = causes.find((c): c is { all: string } => 'all' in c);
