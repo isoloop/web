@@ -1,4 +1,4 @@
-// A 2D context that records what is drawn, for tests.
+// A 2D context that records what is drawn, for tests. Text is 7px a character.
 import type { Ctx2D } from './ctx';
 
 export interface Recorded {
@@ -17,6 +17,7 @@ export function recordingCtx(): Recorded {
       if (key in target) return target[key];
       return (...args: unknown[]) => {
         calls.push({ name: key, args, fillStyle: target['fillStyle'] });
+        return key === 'measureText' ? { width: String(args[0]).length * 7 } : undefined;
       };
     },
     set(target, key, value) {

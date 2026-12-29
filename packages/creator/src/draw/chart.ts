@@ -24,6 +24,10 @@ export interface ChartOptions {
 const PAD = { top: 22, right: 64, bottom: 18, left: 8 };
 /** Series past this many get no label in the header, which has no room for them. */
 const LABELLED = 4;
+/** Where the series labels start under a title, unless the title needs more room. */
+const LABELS_X = PAD.left + 120;
+/** The least space between the title and the first series label, and between two labels. */
+const LABELS_GAP = 12;
 
 /** Draws the chart; false when there was nothing to draw yet. */
 export function drawChart(
@@ -93,6 +97,9 @@ export function drawChart(
     return true;
   }
   ctx.lineWidth = 1.5;
+  let labelX = o.title
+    ? Math.max(LABELS_X, PAD.left + ctx.measureText(o.title).width + LABELS_GAP)
+    : PAD.left;
   series.forEach((s, i) => {
     const color = s.color ?? colorAt(i);
     ctx.strokeStyle = color;
@@ -109,13 +116,14 @@ export function drawChart(
     ctx.stroke();
     if (i >= LABELLED) return;
     const last = s.points.findLast(([, v]) => v !== null)?.[1] ?? null;
+    const label = `${s.label}${last === null ? '' : ` ${fmt(last)}`}`;
+    const right = labelX + ctx.measureText(label).width;
+    // Left out whole rather than cut off; a shorter one after it may still fit.
+    if (right > width - PAD.right) return;
     ctx.fillStyle = color;
     ctx.textBaseline = 'top';
-    ctx.fillText(
-      `${s.label}${last === null ? '' : ` ${fmt(last)}`}`,
-      PAD.left + (o.title ? 120 : 0) + i * 130,
-      4,
-    );
+    ctx.fillText(label, labelX, 4);
+    labelX = right + LABELS_GAP;
   });
   return true;
 }
