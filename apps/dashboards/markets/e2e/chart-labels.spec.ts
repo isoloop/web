@@ -1,60 +1,80 @@
 import { expect, test, type Locator } from '@playwright/test';
 
 /**
- * Where a line chart's title and its series label sit in the canvas's top row,
- * in px from its left edge, read from the pixels: an isolate draws in a worker,
- * where the test can't see the calls. The title is grey and the label has the
- * series' colour.
+ * Where a chart's texts and its plot sit in the canvas, in px from its left
+ * edge, read from the pixels: an isolate draws in a worker, where the test
+ * can't see the calls. The title and the axis values are grey; the series
+ * labels, the lines and the bars have the series' colours.
  */
-async function topRow(canvas: Locator) {
+async function boxes(canvas: Locator) {
   return canvas.evaluate((el) => {
     if (!(el instanceof HTMLCanvasElement)) throw new Error('not a canvas');
-    const width = el.clientWidth;
-    const ctx = new OffscreenCanvas(width, el.clientHeight).getContext('2d');
+    const { clientWidth: width, clientHeight: height } = el;
+    const ctx = new OffscreenCanvas(width, height).getContext('2d');
     if (!ctx) throw new Error('no 2D context');
     // On black, as faint edge pixels of the label would read as grey on their own.
-    ctx.fillRect(0, 0, width, el.clientHeight);
-    ctx.drawImage(el, 0, 0, width, el.clientHeight);
-    // Rows 3 to 14: the text's, above the axis labels and the plot.
-    const { data: px } = ctx.getImageData(0, 3, width, 12);
-    const title = { left: width, right: -1 };
-    const label = { left: width, right: -1 };
-    for (let i = 0; i < px.length; i += 4) {
-      const rgb = [px[i] ?? 0, px[i + 1] ?? 0, px[i + 2] ?? 0];
-      const [lo, hi] = [Math.min(...rgb), Math.max(...rgb)];
-      const box = hi - lo > 60 ? label : lo > 100 ? title : null;
-      if (!box) continue;
-      const x = (i / 4) % width;
-      box.left = Math.min(box.left, x);
-      box.right = Math.max(box.right, x);
-    }
-    return { width, title, label };
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(el, 0, 0, width, height);
+    // The box of the grey or the coloured pixels from (left, top) to (width, bottom).
+    const read = (kind: 'grey' | 'colour', left: number, top: number, bottom: number) => {
+      const box = { left: width, right: -1 };
+      const { data: px } = ctx.getImageData(0, top, width, bottom - top);
+      for (let i = 0; i < px.length; i += 4) {
+        const x = (i / 4) % width;
+        if (x < left) continue;
+        const rgb = [px[i] ?? 0, px[i + 1] ?? 0, px[i + 2] ?? 0];
+        const [lo, hi] = [Math.min(...rgb), Math.max(...rgb)];
+        // The dashed baseline is a darker grey than 100.
+        if (kind === 'colour' ? hi - lo <= 60 : hi - lo > 60 || lo <= 100) continue;
+        box.left = Math.min(box.left, x);
+        box.right = Math.max(box.right, x);
+      }
+      return box;
+    };
+    // Rows 3 to 14 hold the header's text, and 18 and down the plot and the axis values.
+    const plot = read('colour', 0, 18, height);
+    return {
+      width,
+      title: read('grey', 0, 3, 15),
+      labels: read('colour', 0, 3, 15),
+      plot,
+      // Right of the plot only: two lines that cross can blend to grey.
+      axis: read('grey', plot.right + 1, 18, height),
+    };
   });
 }
 
-// The label used to start at a fixed 128px, inside any longer title. One page
+// The labels used to start at a fixed 128px, inside any longer title, and the
+// price chart's ran past the right edge, as did a long axis value. One page
 // for all widths: each page starts a worker per widget, and more of them side
 // by side slow the other tests down.
 for (const build of ['isoloop', 'native'] as const) {
-  test(`${build}: a chart's series label stays clear of its title at every width`, async ({
+  test(`${build}: a chart's labels and axis values stay whole and apart at every width`, async ({
     page,
   }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(180_000);
     await page.goto(`/${build}/?size=normal&speed=1`);
     for (const width of [390, 820, 1280, 1920]) {
       /* oxlint-disable no-await-in-loop -- one width after the other, on one page */
       await page.setViewportSize({ width, height: 900 });
-      for (const slot of ['spread', 'vwap']) {
+      for (const slot of ['price', 'spread', 'volume', 'vwap']) {
         const canvas = page.locator(`[data-slot="${slot}"] canvas`);
         await expect(canvas).toHaveAttribute('data-drawn', /./, { timeout: 30_000 });
         await expect(async () => {
-          const row = await topRow(canvas);
-          const at = `${slot} at ${width}px: ${JSON.stringify(row)}`;
-          // Both are drawn, so the check below compares two real boxes.
-          expect(row.title.right - row.title.left, at).toBeGreaterThan(80);
-          expect(row.label.right - row.label.left, at).toBeGreaterThan(40);
-          expect(row.label.left, at).toBeGreaterThan(row.title.right);
-          expect(row.label.right, at).toBeLessThan(row.width - 2);
+          const b = await boxes(canvas);
+          const at = `${slot} at ${width}px: ${JSON.stringify(b)}`;
+          // Everything is drawn, so the checks below compare real boxes.
+          expect(b.title.right - b.title.left, at).toBeGreaterThan(60);
+          expect(b.axis.right - b.axis.left, at).toBeGreaterThan(15);
+          expect(b.plot.right, at).toBeGreaterThan(0);
+          // The axis values are whole, and start 4px after the plot.
+          expect(b.axis.right, at).toBeLessThan(b.width - 2);
+          expect(b.axis.left - b.plot.right, at).toBeGreaterThan(2);
+          // Bars have no label.
+          if (slot === 'volume') return;
+          expect(b.labels.right - b.labels.left, at).toBeGreaterThan(40);
+          expect(b.labels.left, at).toBeGreaterThan(b.title.right);
+          expect(b.labels.right, at).toBeLessThan(b.width - 2);
           // Firefox sometimes stalls for about 10 s while a page's canvas is
           // read, so the wait is well past one stall.
         }).toPass({ timeout: 40_000 });
