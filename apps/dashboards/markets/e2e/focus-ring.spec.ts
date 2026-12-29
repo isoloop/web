@@ -1,0 +1,38 @@
+import { expect, test } from '@playwright/test';
+
+// The switches clip anything outside them (`overflow: hidden`), so a link's
+// focus ring has to be drawn inside the link (isoloop/web#495). Native has no
+// placement links, so the Isoloop build is checked too.
+for (const build of ['isoloop', 'native'] as const) {
+  test(`${build}: each switch link shows its whole focus ring`, async ({ page }) => {
+    await page.goto(`/${build}/`);
+    const links = page.locator('.page header .seg-items > a');
+    // The other side and the other sizes; on Isoloop, the other placements too.
+    await expect
+      .poll(async () => links.count())
+      .toBeGreaterThanOrEqual(build === 'isoloop' ? 7 : 4);
+    const count = await links.count();
+    const all = Array.from({ length: count }, (_, i) => i);
+    await all.reduce(async (previous, i) => {
+      await previous;
+      const link = links.nth(i);
+      // Tab past whatever sits between this link and the one before it.
+      await expect(async () => {
+        await page.keyboard.press('Tab');
+        expect(await link.evaluate((el) => el === document.activeElement)).toBe(true);
+      }).toPass({ intervals: [0], timeout: 10_000 });
+      const ring = await link.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return {
+          style: s.outlineStyle,
+          width: parseFloat(s.outlineWidth),
+          offset: parseFloat(s.outlineOffset),
+        };
+      });
+      const name = await link.textContent();
+      expect(ring.style, `${name}: ring style`).toBe('solid');
+      expect(ring.width, `${name}: ring width`).toBeGreaterThanOrEqual(2);
+      expect(ring.offset + ring.width, `${name}: ring outside the link`).toBeLessThanOrEqual(0);
+    }, Promise.resolve());
+  });
+}

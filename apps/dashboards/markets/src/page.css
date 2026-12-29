@@ -50,6 +50,11 @@ body {
 .page .seg-items > a:hover {
   background: #22262b;
 }
+.page .seg-items > :focus-visible {
+  /* Inside the item: the group's overflow: hidden would clip an outer ring. */
+  outline: 2px solid #8ab4f8;
+  outline-offset: -2px;
+}
 .page .seg-items > [aria-current] {
   background: #4b72b0;
   color: #fff;
