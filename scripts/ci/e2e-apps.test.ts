@@ -113,6 +113,10 @@ void describe('affectedApps', () => {
     assert.deepEqual(run(['apps/site/src/copy.ts', 'apps/samples/src/agents.ts']), []);
   });
 
+  void it("runs the editor's E2E alone for the site's diagram build, which its spec imports", () => {
+    assert.deepEqual(run(['apps/site/build/diagrams.ts']), ['editor/shell']);
+  });
+
   void it('runs a package and every app that depends on it (web#165: packages/ui)', () => {
     const ui = ['basic', 'dashboards/markets', 'dashboards/plant', 'editor/shell', 'processor'];
     assert.deepEqual(run(['packages/ui/src/base.css']), ui);
