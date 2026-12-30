@@ -164,7 +164,7 @@ Gap `matched` − native + workers, median of 5 rounds, lowest to highest round 
 <summary>How it was measured</summary>
 
 - **Machine:** the same home server as the [final run](../final/README.md), doing nothing else.
-  - AMD Ryzen 7 5825U (8 cores, 16 threads), 30 GB.
+  - An x64 laptop CPU (8 cores, 16 threads), 30 GB.
   - Ubuntu 24.04.3, kernel 6.8.0-147, Docker 28.5.1.
   - The other containers were paused, the governor was set to `performance`, and every core was fixed at 2.0 GHz.
 - **Container:** Playwright's official image `v1.64.1-noble` with Node 26.13.0 and pnpm 12.16.1 ([the plant's Dockerfile](../../../plant/comparison/Dockerfile)), pinned with `--cpuset-cpus=2,4,6,8` to four physical cores, one thread each.

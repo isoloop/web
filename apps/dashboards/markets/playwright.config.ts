@@ -32,8 +32,9 @@ export default defineConfig({
             reuseExistingServer: !process.env['CI'],
           },
           // The dev MCP suite's development server, paired with the CLI it starts.
+          // --bypass-lock: it starts beside a `pnpm dev` that is already running.
           {
-            command: `pnpm dev --port ${DEV_PORT} --strictPort`,
+            command: `pnpm dev --port ${DEV_PORT} --strictPort --bypass-lock`,
             timeout: 120_000,
             url: DEV_URL,
             reuseExistingServer: !process.env['CI'],

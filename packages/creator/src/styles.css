@@ -106,7 +106,18 @@
 }
 .creator-slot-body {
   position: relative;
-  min-height: 0;
+}
+/* Each widget's height, from before its view first draws, so the rows below
+   don't move when it does. The heights are SIZE's, in views/size.ts; size.test.ts
+   checks that they match. */
+.creator-slot[data-cols='1'] .creator-slot-body {
+  min-height: 140px;
+}
+.creator-slot[data-cols='2'] .creator-slot-body {
+  min-height: 220px;
+}
+.creator-slot[data-cols='3'] .creator-slot-body {
+  min-height: 320px;
 }
 /* M3h: a moved widget's badge, its "Moving…" until it draws again, and the placement log. */
 .creator-slot {
