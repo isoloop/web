@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { started } from './started';
 
 // Native + workers pairs with Isoloop's `matched` placement (M3f), both ways,
 // and so does its React and Preact build with `mixed` (M3g).
@@ -20,8 +21,9 @@ for (const [from, to, placement] of builds) {
   test(`${from}${extra} → ${to}: the toggle lands on the other build with the same filters and replay position`, async ({
     page,
   }) => {
-    const started = Date.now();
+    const t0 = Date.now();
     await page.goto(`/${from}/?size=lite&speed=10&seed=3${extra}`);
+    await started(page);
     const filters = page.locator('[data-slot="filters"]');
     await filters.locator('select[name="symbol"]').selectOption('ETH-USD');
     await filters.locator('input[name="exchange-okx"]').click();
@@ -42,7 +44,8 @@ for (const [from, to, placement] of builds) {
     // whole test so far at 10×: a slow runner takes longer to get here, and the
     // replay plays on meanwhile.
     expect(at(page)).toBeGreaterThanOrEqual(18_000);
-    expect(at(page)).toBeLessThan((Date.now() - started) * 10 + 5_000);
+    expect(at(page)).toBeLessThan((Date.now() - t0) * 10 + 5_000);
+    await started(page);
     const there = page.locator('[data-slot="filters"]');
     await expect(there.locator('select[name="symbol"]')).toHaveValue('ETH-USD');
     await expect(there.locator('input[name="exchange-okx"]')).not.toBeChecked();
