@@ -260,9 +260,17 @@ jobs:
               echo "::notice::Steward skipped by the steward-override label."
               exit 0 ;;
           esac
-          if [ "$REVIEW_RESULT" != success ] || [ -z "$RESULT" ]; then
-            post "**Steward:** the review didn't finish ($REVIEW_RESULT). [Run]($RUN_URL). Re-run the check, or a maintainer can set \`steward-override\`."
-            echo "::error::The steward didn't return a verdict ($REVIEW_RESULT)."
+          # Only a complete result counts: -s reads an empty one as no result, which fails.
+          reason=$REVIEW_RESULT
+          if [ "$REVIEW_RESULT" = success ] && ! jq -se 'length == 1 and (.[0]
+            | (.verdict | IN("pass", "must-fix"))
+              and (.must_fix | type == "number" and . >= 0 and . == floor)
+              and (.review | type == "string" and test("\\S")))' <<< "$RESULT" > /dev/null; then
+            reason="its result is empty or invalid"
+          fi
+          if [ "$reason" != success ]; then
+            post "**Steward:** the review didn't finish ($reason). [Run]($RUN_URL). Re-run the check, or a maintainer can set \`steward-override\`."
+            echo "::error::The steward didn't return a verdict ($reason)."
             exit 1
           fi
           verdict=$(jq -r '.verdict' <<< "$RESULT")
