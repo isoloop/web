@@ -530,15 +530,22 @@ test('once the bus is down for good, a viewer scrolled to lines that hadn’t lo
   await open(page);
   await openMade(page, 'long', LINES);
   await outputDone(page, LINES);
-  // The kernel restarts the bus three times.
-  for (let n = 1; n <= 3; n += 1)
-    // oxlint-disable-next-line eslint/no-await-in-loop -- one crash, then its restart, before the next
+  const said = page.getByRole('status').locator('[data-failure]');
+  // The kernel restarts the bus three times, and the status bar says nothing of it.
+  for (let n = 1; n <= 3; n += 1) {
+    // oxlint-disable eslint/no-await-in-loop -- one crash, then its restart, before the next
     await crashBus(page);
+    await expect(said).toHaveCount(0);
+    // oxlint-enable eslint/no-await-in-loop
+  }
   const loaded = await buses(page);
   await throwInBus(page);
   await expect
     .poll(() => page.workers().filter((w) => /\/bus-worker-/.test(w.url())).length)
     .toBe(0);
+  // The fourth crash leaves it down: the status bar says so (isoloop/web#547), and only that.
+  await expect(said).toHaveText(['The bus stopped. Reload the page to start it again.']);
+  await expect(page.locator('.status-bar [data-failure="bus"]')).toBeVisible();
   for (const of of ['input', 'output'] as const) {
     const list = page.locator(`[data-viewer="${of}"]`);
     // oxlint-disable eslint/no-await-in-loop -- one viewer, then the other
@@ -559,4 +566,7 @@ test('once the bus is down for good, a viewer scrolled to lines that hadn’t lo
   await page.waitForTimeout(3_000);
   expect(await buses(page)).toBe(loaded);
   await expect(page.locator('[data-unanswered]')).toHaveCount(2);
+  await dropNew(page);
+  await expect(filesRegion(page)).toContainText('The bus is down');
+  await expect(said).toHaveText(['The bus stopped. Reload the page to start it again.']);
 });

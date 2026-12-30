@@ -82,8 +82,10 @@ export const VIEWER_CSS = `
 .panel h3 { margin: 0 0 var(--ui-space-2, 8px); font-size: var(--ui-text-m, 1rem); }
 .panel h4 { margin: var(--ui-space-2, 8px) 0 0; font-size: var(--ui-text-s, 0.875rem); }
 .panel ul, .panel ol { margin: 0; padding-inline-start: 1.25rem; }
-.panel-counts { display: grid; grid-template-columns: auto 1fr; gap: 0 var(--ui-space-3, 12px); margin: 0; }
-.panel-counts dd { margin: 0; font-variant-numeric: tabular-nums; }
+.panel-counts { border-collapse: collapse; }
+.panel-counts th, .panel-counts td { padding: 0; text-align: start; }
+.panel-counts th { padding-inline-end: var(--ui-space-3, 12px); font-weight: normal; }
+.panel-counts td { font-variant-numeric: tabular-nums; }
 .panel-errors { max-height: ${VIEW_PX}px; overflow-y: auto; }
 .panel-note { color: var(--ui-text-muted, inherit); font-size: var(--ui-text-s, 0.875rem); }
 `;

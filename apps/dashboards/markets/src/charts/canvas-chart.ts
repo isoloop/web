@@ -18,10 +18,13 @@ export interface ChartOptions {
   baseline?: number;
 }
 
+/** `right` is the least room for the axis values; a wider value gets more. */
 const PAD = { top: 22, right: 64, bottom: 18, left: 8 };
+/** The space on each side of the axis values. */
+const AXIS_GAP = 4;
 /** Where the series labels start, unless the title needs more room. */
 const LABELS_X = PAD.left + 120;
-/** The least space between the title and the first series label. */
+/** The least space between the title and the first series label, and between two labels. */
 const LABELS_GAP = 12;
 export const COLORS = ['#4e79a7', '#f28e2b', '#59a14f', '#e15759', '#b07aa1'];
 
@@ -60,7 +63,9 @@ export function drawChart(
     hi += 1;
     lo -= 1;
   }
-  const w = width - PAD.left - PAD.right;
+  const axisWidth = Math.max(ctx.measureText(fmt(hi)).width, ctx.measureText(fmt(lo)).width);
+  const plotRight = width - Math.max(PAD.right, Math.ceil(axisWidth) + 2 * AXIS_GAP);
+  const w = plotRight - PAD.left;
   const h = height - PAD.top - PAD.bottom;
   const x = (t: number): number => PAD.left + (t1 === t0 ? w : ((t - t0) / (t1 - t0)) * w);
   const y = (v: number): number => PAD.top + h - ((v - lo) / (hi - lo)) * h;
@@ -68,8 +73,8 @@ export function drawChart(
   // Axis labels: high, low, and the baseline.
   ctx.fillStyle = '#888';
   ctx.textBaseline = 'middle';
-  ctx.fillText(fmt(hi), width - PAD.right + 4, y(hi));
-  ctx.fillText(fmt(lo), width - PAD.right + 4, y(lo));
+  ctx.fillText(fmt(hi), plotRight + AXIS_GAP, y(hi));
+  ctx.fillText(fmt(lo), plotRight + AXIS_GAP, y(lo));
   if (o.baseline !== undefined) {
     ctx.strokeStyle = '#555';
     ctx.setLineDash([4, 4]);
@@ -85,12 +90,15 @@ export function drawChart(
     if (!s) return;
     const bw = Math.max(1, w / Math.max(1, s.points.length) - 1);
     ctx.fillStyle = s.color;
-    for (const [t, v] of s.points) ctx.fillRect(x(t) - bw / 2, y(v), bw, y(0) - y(v));
+    // The first and last bars end at the plot's edges, clear of the axis values.
+    const left = (t: number): number =>
+      PAD.left + (t1 === t0 ? 1 : (t - t0) / (t1 - t0)) * (w - bw);
+    for (const [t, v] of s.points) ctx.fillRect(left(t), y(v), bw, y(0) - y(v));
     return;
   }
   ctx.lineWidth = 1.5;
-  const labelsX = Math.max(LABELS_X, PAD.left + ctx.measureText(o.title).width + LABELS_GAP);
-  series.forEach((s, i) => {
+  let labelX = Math.max(LABELS_X, PAD.left + ctx.measureText(o.title).width + LABELS_GAP);
+  for (const s of series) {
     ctx.strokeStyle = s.color;
     ctx.beginPath();
     s.points.forEach(([t, v], j) => {
@@ -99,8 +107,17 @@ export function drawChart(
     });
     ctx.stroke();
     const lastPoint = s.points.at(-1);
+    // Room for the widest value on the axis, so a label doesn't come and go, or
+    // move the next one, each time its value gains or loses a digit. Its own
+    // value can be the wider one in a font whose digits differ in width.
+    const valueWidth =
+      lastPoint === undefined ? 0 : Math.max(axisWidth, ctx.measureText(fmt(lastPoint[1])).width);
+    const right = labelX + ctx.measureText(`${s.label} `).width + valueWidth;
+    // Left out whole rather than cut off; a shorter one after it may still fit.
+    if (right > width - AXIS_GAP) continue;
     ctx.fillStyle = s.color;
     ctx.textBaseline = 'top';
-    ctx.fillText(`${s.label}${lastPoint ? ` ${fmt(lastPoint[1])}` : ''}`, labelsX + i * 130, 4);
-  });
+    ctx.fillText(`${s.label}${lastPoint ? ` ${fmt(lastPoint[1])}` : ''}`, labelX, 4);
+    labelX = right + LABELS_GAP;
+  }
 }
