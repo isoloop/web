@@ -153,7 +153,7 @@ On four cores at 2.0 GHz, at 50 files a second:
 
 ### The machine
 
-- **Bench machine 1**, doing nothing else: an AMD Ryzen 7 5825U (8 cores, 16 threads), 30 GB, Ubuntu 24.04.3. The other containers were paused, and every core was fixed at 2.0 GHz.
+- **Bench machine 1**, doing nothing else: an x64 laptop CPU (8 cores, 16 threads), 30 GB, Ubuntu 24.04.3. The other containers were paused, and every core was fixed at 2.0 GHz.
 - **The container:** Playwright's `v1.65.0-noble` image with Node 26 and pnpm 12.16.1 ([the plant's Dockerfile](../../dashboards/plant/comparison/Dockerfile)), pinned with `--cpuset-cpus=2,4,6,8` to four physical cores.
   - The balancer's allowance follows `navigator.hardwareConcurrency`, which the cpuset doesn't limit. It used at most 8 pools here.
 - **The code:** `isoloop/web` at `8b57f23`, with `@isoloop/*@0.0.0-next.g3322248`.

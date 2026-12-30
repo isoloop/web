@@ -18,7 +18,7 @@ The native builds run the same batching code. On native it never leaves the page
 
 ## How it was measured
 
-- **Same as `matched/`:** the Ryzen 7 5825U server with other containers paused, every core fixed at 2.0 GHz, and the Playwright `v1.64.1-noble` image pinned to CPUs 2, 4, 6 and 8, with `@isoloop/*@0.0.0-next.61245db`.
+- **Same as `matched/`:** the server with an x64 laptop CPU (8 cores, 16 threads), other containers paused, every core fixed at 2.0 GHz, and the Playwright `v1.64.1-noble` image pinned to CPUs 2, 4, 6 and 8, with `@isoloop/*@0.0.0-next.61245db`.
 - **Runs:** each pair interleaved, 5 rounds for [`responsiveness/`](responsiveness/summary.md) (Chromium and Firefox, 1 and 5 kHz), 3 rounds with a 10-minute hold for [`memory/`](memory/summary.md) (Chromium, 1 kHz).
 - **Judged against spread:** "Before" is the Isoloop build's median in `matched/`, and "after" is the median here. A change counts only where it falls outside both runs' round-to-round spread; those are given as ranges in each summary.
 
