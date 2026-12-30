@@ -57,11 +57,15 @@ async function publishRule(page: Page, threshold: number): Promise<void> {
  */
 async function filteredTapOpen(page: Page, publish: () => Promise<void>, text: string) {
   const rows = panel(page).locator('[data-log-table] tbody tr');
-  await expect(async () => {
-    await publish();
-    await expect(rows.nth(0)).toContainText(text, { timeout: 1_000 });
-    await expect(rows.nth(1)).toContainText(text, { timeout: 1_000 });
-  }).toPass({ timeout: 15_000 });
+  await expect
+    .poll(
+      async () => {
+        await publish();
+        return (await rows.allTextContents()).slice(0, 2).filter((r) => r.includes(text)).length;
+      },
+      { intervals: [250], timeout: 15_000 },
+    )
+    .toBe(2);
 }
 
 test('without ?devtools=1 there is no panel and no panel isolate', async ({ page }) => {
