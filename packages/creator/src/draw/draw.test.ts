@@ -8,6 +8,21 @@ import { recordingCtx } from './mock-ctx';
 const texts = (r: ReturnType<typeof recordingCtx>): unknown[] =>
   r.named('fillText').map((a) => a[0]);
 
+/**
+ * Each series label drawn and where it starts, for series that share `values`.
+ * The mock's text is 7px a character.
+ */
+const labels = (title: string, width: number, names: string[], values = [1, 2]): string[] => {
+  const r = recordingCtx();
+  const points = values.map((v, t) => [t, v] as const);
+  const series = names.map((label) => ({ label, points }));
+  drawChart(r.ctx, width, 200, series, { title });
+  return r
+    .named('fillText')
+    .filter(([t]) => names.some((n) => String(t).startsWith(`${n} `)))
+    .map(([t, x]) => `${String(t)} at ${String(x)}`);
+};
+
 describe('drawChart', () => {
   it('waits for data with no points', () => {
     const r = recordingCtx();
@@ -80,6 +95,50 @@ describe('drawChart', () => {
     drawChart(r.ctx, 300, 200, many, { title: '' });
     expect(r.named('stroke')).toHaveLength(6);
     expect(texts(r).filter((t) => typeof t === 'string' && t.startsWith('s'))).toHaveLength(4);
+  });
+
+  describe('the series labels', () => {
+    it('start where they always did after a short title, and at the left with none', () => {
+      expect(labels('T', 300, ['a'])).toEqual(['a 2.00 at 128']);
+      expect(labels('', 300, ['a'])).toEqual(['a 2.00 at 8']);
+    });
+
+    it('start after a title that is longer than that', () => {
+      // 27 characters end at 8 + 189 = 197; the labels start 12px later.
+      expect(labels('Trades per 30 s by exchange', 400, ['a'])).toEqual(['a 2.00 at 209']);
+    });
+
+    it('are spaced by their own width', () => {
+      // 13 characters end at 8 + 91 = 99, 11 at 111 + 77 = 188.
+      expect(labels('', 600, ['coinbase', 'kraken', 'okx'])).toEqual([
+        'coinbase 2.00 at 8',
+        'kraken 2.00 at 111',
+        'okx 2.00 at 200',
+      ]);
+    });
+
+    it('are left out when they do not fit whole', () => {
+      const names = ['coinbase', 'bitstamp', 'okx'];
+      // bitstamp ends at 111 + 91 = 202, 4px from the edge.
+      expect(labels('', 206, names)).toEqual(['coinbase 2.00 at 8', 'bitstamp 2.00 at 111']);
+      // One pixel less, and the shorter okx takes its place.
+      expect(labels('', 205, names)).toEqual(['coinbase 2.00 at 8', 'okx 2.00 at 111']);
+      expect(labels('', 60, names)).toEqual([]);
+    });
+
+    it('stay in place when a value gains a digit', () => {
+      const names = ['a', 'b'];
+      // The 100.0 on the axis has 5 characters.
+      expect(labels('', 400, names, [5, 100, 50])).toEqual(['a 50.0 at 8', 'b 50.0 at 69']);
+      expect(labels('', 400, names, [5, 50, 100])).toEqual(['a 100.0 at 8', 'b 100.0 at 69']);
+    });
+
+    it('have room for a value that is wider than both on the axis', () => {
+      // The axis has 9.50 and 1200. 'a 150.3' ends at 8 + 49 = 57, 'b 150.3' at 118.
+      const values = [9.5, 1200, 150.3];
+      expect(labels('', 122, ['a', 'b'], values)).toEqual(['a 150.3 at 8', 'b 150.3 at 69']);
+      expect(labels('', 121, ['a', 'b'], values)).toEqual(['a 150.3 at 8']);
+    });
   });
 
   it('draws bars from zero for the first series', () => {

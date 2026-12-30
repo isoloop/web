@@ -152,7 +152,7 @@ const runtime = nativeRuntime({ storageKey: 'plant', sources: (topic, fn) => sub
 ```
 
 - **The toolbar:** Add widget (off at 24 widgets), Reset to starter, and the count.
-- **The grid:** each widget in its slot, in add order, `s` one column, `m` two, `l` three, with Edit and Delete in its header and where it runs ("Pool 1", or "main thread").
+- **The grid:** each widget in its slot, in add order, `s` one column, `m` two, `l` three, with Edit and Delete in its header and where it runs ("Pool 1", or "main thread"). A slot has its widget's full height before the widget first draws, so the rows below stay where they are.
 - **The drawer**, docked on the right: the host's frame with two slots, the **preview** (a widget isolate on its own worker, reading the draft) and the **form** (the drawer isolate, on its own worker, never pooled). The form starts the first time the drawer opens and stays; closing the drawer stops the preview.
 - **The form** picks a topic and key, filter rows (joined by all or any, each one can be negated), a window by seconds or records, an aggregate (with `p`, `every` in seconds and a group), the views that draw the result, a size, a title (made from the choices when empty) and the pool. Every valid change is published as the draft; `validateSpec` runs in the form's worker and each error shows on its field. Add and Save are off while the spec isn't valid, and Add is off at 24 widgets.
 - **Placement** (Isoloop) lists the page's pools with their widgets and lag, then "Create new"; a new widget starts in the pool of the widget added last. On the native page the field is off ("Not used").

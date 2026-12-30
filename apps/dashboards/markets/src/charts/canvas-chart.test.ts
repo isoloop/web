@@ -5,6 +5,7 @@ import { drawChart } from './canvas-chart';
 function recorder() {
   const calls: string[] = [];
   const texts: { text: string; x: number }[] = [];
+  const rects: { x: number; width: number }[] = [];
   const ctx = new Proxy(
     {},
     {
@@ -13,6 +14,7 @@ function recorder() {
           ? (...a: unknown[]) => {
               calls.push(`${k}(${a.length})`);
               if (k === 'fillText') texts.push({ text: String(a[0]), x: Number(a[1]) });
+              if (k === 'fillRect') rects.push({ x: Number(a[0]), width: Number(a[2]) });
               return k === 'measureText' ? { width: String(a[0]).length * 7 } : undefined;
             }
           : undefined,
@@ -20,7 +22,31 @@ function recorder() {
     },
   );
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the proxy answers every method a 2D context has
-  return { ctx: ctx as CanvasRenderingContext2D, calls, texts };
+  return { ctx: ctx as CanvasRenderingContext2D, calls, texts, rects };
+}
+
+/** Each series label drawn and where it starts, for series that share `values`. */
+function labels(title: string, width: number, names: string[], values: number[]): string[] {
+  const { ctx, texts } = recorder();
+  const points = values.map((v, t) => [t, v] as const);
+  const series = names.map((label) => ({ label, color: '#000', points }));
+  drawChart(ctx, width, 120, series, { title });
+  return texts
+    .filter((t) => names.some((n) => t.text.startsWith(`${n} `)))
+    .map((t) => `${t.text} at ${t.x}`);
+}
+
+/** Where the higher axis value starts, and where each bar ends. */
+function volume(hi: number) {
+  const { ctx, texts, rects } = recorder();
+  const points = [
+    [0, 1],
+    [1, hi],
+  ] as const;
+  const options = { title: 'Volume', bars: true };
+  drawChart(ctx, 400, 120, [{ label: 'v', color: '#000', points }], options);
+  const value = texts.find((t) => t.text === hi.toFixed(2));
+  return { value: value?.x, bars: rects.map((r) => r.x + r.width) };
 }
 
 describe('drawChart', () => {
@@ -57,19 +83,46 @@ describe('drawChart', () => {
   });
 
   it('starts the series labels after the title, however long it is', () => {
-    const points = [
-      [0, 1],
-      [1, 2],
-    ] as const;
-    const labelsAt = (title: string): number[] => {
-      const { ctx, texts } = recorder();
-      const series = ['a', 'b'].map((label) => ({ label, color: '#000', points }));
-      drawChart(ctx, 400, 120, series, { title });
-      return texts.filter((t) => /^[ab] /.test(t.text)).map((t) => t.x);
-    };
-    // A short title leaves the labels where they are.
-    expect(labelsAt('BTC-USD price')).toEqual([128, 258]);
+    // A short title leaves the first label where it is. 'a 2.00' is 42px wide, and
+    // the next label starts 12px after it.
+    expect(labels('BTC-USD price', 400, ['a', 'b'], [1, 2])).toEqual([
+      'a 2.00 at 128',
+      'b 2.00 at 182',
+    ]);
     // 28 characters end at 8 + 196 = 204; the labels start 12px later.
-    expect(labelsAt('BTC-USD cross-market spread!')).toEqual([216, 346]);
+    expect(labels('BTC-USD cross-market spread!', 400, ['a', 'b'], [1, 2])).toEqual([
+      'a 2.00 at 216',
+      'b 2.00 at 270',
+    ]);
+  });
+
+  it('leaves out a series label that does not fit whole', () => {
+    const names = ['coinbase', 'bitstamp', 'okx'];
+    // Two labels of 91px end at 128 + 91 + 12 + 91 = 322, 4px from the edge.
+    expect(labels('Price', 326, names, [1, 2])).toEqual([
+      'coinbase 2.00 at 128',
+      'bitstamp 2.00 at 231',
+    ]);
+    // One pixel less, and the shorter okx takes its place.
+    expect(labels('Price', 325, names, [1, 2])).toEqual([
+      'coinbase 2.00 at 128',
+      'okx 2.00 at 231',
+    ]);
+    expect(labels('Price', 180, names, [1, 2])).toEqual([]);
+  });
+
+  it('keeps the series labels in place when a value gains a digit', () => {
+    const names = ['a', 'b'];
+    expect(labels('Price', 400, names, [5, 10, 9])).toEqual(['a 9.00 at 128', 'b 9.00 at 189']);
+    expect(labels('Price', 400, names, [5, 9, 10])).toEqual(['a 10.00 at 128', 'b 10.00 at 189']);
+    // b would fit here with 9.00, but not with the 10.00 on the axis.
+    expect(labels('Price', 238, names, [5, 10, 9])).toEqual(['a 9.00 at 128']);
+  });
+
+  it('makes room for the axis values, however long they are', () => {
+    // '2.00' fits in the usual 64px, which start at 336. The last bar ends there.
+    expect(volume(2)).toEqual({ value: 340, bars: [171, 336] });
+    // '1234567.00' is 70px wide: 4px on each side of it make 78.
+    expect(volume(1_234_567)).toEqual({ value: 326, bars: [164, 322] });
   });
 });
