@@ -22,22 +22,22 @@
       "sources": [
         {
           "path": "apps/editor/shell/src/main.tsx",
-          "line": 48,
-          "end_line": 48,
+          "line": 49,
+          "end_line": 49,
           "label": "the kernel, before anything else",
           "anchor": "const kernel = createEditorKernel(entries);"
         },
         {
           "path": "apps/editor/shell/src/main.tsx",
-          "line": 50,
-          "end_line": 62,
+          "line": 51,
+          "end_line": 63,
           "label": "watchers registered before the parts start",
           "anchor": "startDevtools(kernel);"
         },
         {
           "path": "apps/editor/shell/src/main.tsx",
-          "line": 174,
-          "end_line": 176,
+          "line": 176,
+          "end_line": 178,
           "label": "the parts start once the surface is in the page",
           "anchor": "const onSurface = useCallback("
         }
