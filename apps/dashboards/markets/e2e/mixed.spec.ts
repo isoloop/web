@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { draws } from './canvas';
 import { FULL } from './scope';
 
 // `/mixed` (M3b task 16b): the filters and the alerts panel run on Preact,
@@ -7,14 +8,7 @@ import { FULL } from './scope';
 test.skip(!FULL, '/mixed runs on Chromium only in pull requests');
 
 const slot = (page: Page, name: string): Locator => page.locator(`[data-slot="${name}"]`);
-
-async function draws(page: Page, name: string): Promise<void> {
-  const canvas = slot(page, name).locator('canvas');
-  const before = await canvas.screenshot();
-  await expect
-    .poll(async () => Buffer.compare(await canvas.screenshot(), before) !== 0, { timeout: 10_000 })
-    .toBe(true);
-}
+const chart = (page: Page, name: string): Locator => slot(page, name).locator('canvas');
 
 /**
  * The filters still answer: picking a symbol reaches the URL (filters.v1).
@@ -45,17 +39,17 @@ test('the Preact isolates come from their own build', async ({ page }) => {
 
 test('a crashed Preact widget leaves the React ones drawing', async ({ page }) => {
   await page.goto('/mixed/?size=lite&speed=10');
-  await draws(page, 'price');
+  await draws(chart(page, 'price'));
   await slot(page, 'filters').locator('button[name="stress-crash"]').click();
-  await Promise.all([draws(page, 'price'), draws(page, 'spread')]);
+  await Promise.all([draws(chart(page, 'price')), draws(chart(page, 'spread'))]);
   // The host restarts it, on Preact again.
   await filtersWork(page, 'SOL-USD');
 });
 
 test('a crashed React widget leaves the Preact ones working', async ({ page }) => {
   await page.goto('/mixed/?size=lite&speed=10');
-  await draws(page, 'price');
+  await draws(chart(page, 'price'));
   await slot(page, 'price').locator('button[name="stress-crash"]').click();
   await filtersWork(page, 'ETH-USD');
-  await draws(page, 'spread');
+  await draws(chart(page, 'spread'));
 });

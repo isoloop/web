@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { draws } from './canvas';
 import { FULL } from './scope';
 
 // `/native-mixed` (M3g decisions 1–6): native + workers, with the filters and
@@ -8,14 +9,7 @@ import { FULL } from './scope';
 test.skip(!FULL, '/native-mixed runs on Chromium only in pull requests');
 
 const slot = (page: Page, name: string): Locator => page.locator(`[data-slot="${name}"]`);
-
-async function draws(page: Page, name: string): Promise<void> {
-  const canvas = slot(page, name).locator('canvas');
-  const before = await canvas.screenshot();
-  await expect
-    .poll(async () => Buffer.compare(await canvas.screenshot(), before) !== 0, { timeout: 10_000 })
-    .toBe(true);
-}
+const chart = (page: Page, name: string): Locator => slot(page, name).locator('canvas');
 
 /** The filters answer: picking a symbol reaches the URL (the filters stream). */
 async function filtersWork(page: Page, symbol: string): Promise<void> {
@@ -46,12 +40,12 @@ test('a crashed part stays down behind its own boundary; the React widgets keep 
   page,
 }) => {
   await page.goto('/native-mixed/?size=lite&speed=10');
-  await draws(page, 'price');
+  await draws(chart(page, 'price'));
   await slot(page, 'alerts-panel').locator('button[name="stress-crash"]').click();
   await expect(slot(page, 'alerts-panel').locator('.widget-error')).toHaveText(
     'alerts-panel crashed: stress: alerts-panel crashed',
   );
-  await Promise.all([draws(page, 'price'), draws(page, 'spread')]);
+  await Promise.all([draws(chart(page, 'price')), draws(chart(page, 'spread'))]);
   // No restart logic: the part stays crashed, and the other part still works.
   await page.waitForTimeout(2_000);
   await expect(slot(page, 'alerts-panel').getByRole('button', { name: 'Add rule' })).toHaveCount(0);
@@ -60,11 +54,11 @@ test('a crashed part stays down behind its own boundary; the React widgets keep 
 
 test('a crashed React widget leaves the Preact parts working', async ({ page }) => {
   await page.goto('/native-mixed/?size=lite&speed=10');
-  await draws(page, 'price');
+  await draws(chart(page, 'price'));
   await slot(page, 'price').locator('button[name="stress-crash"]').click();
   await expect(slot(page, 'price').locator('.widget-error')).toBeVisible();
   await filtersWork(page, 'ETH-USD');
-  await draws(page, 'spread');
+  await draws(chart(page, 'spread'));
 });
 
 test('a part that fails to load shows a fallback in its slot only', async ({ page }) => {
@@ -73,6 +67,6 @@ test('a part that fails to load shows a fallback in its slot only', async ({ pag
   await expect(slot(page, 'alerts-panel').locator('.widget-error')).toContainText(
     'alerts-panel failed to load',
   );
-  await draws(page, 'price');
+  await draws(chart(page, 'price'));
   await filtersWork(page, 'ETH-USD');
 });

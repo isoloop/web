@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { started } from './started';
 
 // M3f decision 3: the Isoloop build in each placement. The same isolates and
 // data; only where they run changes. Worker counts leave the bus's worker out.
@@ -140,11 +141,20 @@ test('teams: a blocked Preact widget leaves the React team’s widgets updating'
   const filters = page.locator('[data-slot="filters"] [data-head="updates"]');
   const n = async (l: typeof trades): Promise<number> =>
     Number((await l.innerText()).replace(/\D+/g, '') || 0);
+  // Not while the page starts: the React team's own first renders can hold its
+  // pool for more than a second, and its header then shows 0 with no block.
+  await started(page);
   await expect.poll(() => n(trades), { timeout: 15_000 }).toBeGreaterThan(0);
   await page.locator('[data-slot="alerts-panel"] button[name="stress-block"]').click();
   // The filters share the blocked pool; the trades table is on the React team's.
-  await expect(filters).toHaveText('0 updates/s', { timeout: 2_900 });
+  const busy = page.locator('[data-slot="filters"] .iso-busy');
+  await expect(busy).toBeVisible({ timeout: 1_500 });
+  // A header counts the last second, so read them once the block has lasted one.
+  await page.waitForTimeout(1_250);
+  await expect(filters).toHaveText('0 updates/s', { timeout: 500 });
   expect(await n(trades)).toBeGreaterThan(0);
+  // All of it within the block.
+  expect(await busy.isVisible()).toBe(true);
 });
 
 test('teams is offered on /mixed only', async ({ page }) => {
