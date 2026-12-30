@@ -11,7 +11,7 @@ What runs on which thread in each build of the large-file editor, and how the Is
 
 How a worker loads an `mf:` source is drawn once, in the library's [`mf-load`](https://github.com/isoloop/isoloop/blob/main/docs/diagrams/mf-load.json) diagram, and the start-up sequence doesn't repeat it.
 
-Each diagram is an [Archify](https://github.com/tt-a1i/archify) candidate (`<name>.json`) and its rendered page (`<name>.html`). Both are committed, so building and deploying the site doesn't need Archify. The pages were rendered at `5756446`, and their cited sources link to the code there. The JSON's citations follow main (below), so their lines can differ from what a page links to until it's rendered again. Two texts in the JSON are newer than the pages as well: `isoloop`'s "How to read it" item on who reads `query`, and the note on the editor's subscriptions in `start-up`. Both say that the editor's isolate reads `query` back after a restart ([isoloop/web#539](https://github.com/isoloop/web/issues/539)), and the pages show them once they're rendered again.
+Each diagram is an [Archify](https://github.com/tt-a1i/archify) candidate (`<name>.json`) and its rendered page (`<name>.html`). Both are committed, so building and deploying the site doesn't need Archify. The pages were rendered at `33b01e7`, and their cited sources link to the code there. The JSON's citations follow main (below), so their lines can differ from what a page links to until it's rendered again.
 
 Export needs the page to be served over http: in Chromium and WebKit, a page opened straight from disk exports a file without the diagram's colours.
 
@@ -23,6 +23,7 @@ Export needs the page to be served over http: in Chromium and WebKit, a page ope
 - **Start-up:** the start-up's two spawns are in the shell's order (`PARTS`), with the ids, `mf:` srcs and pools `manifestOf` gives.
 - **Sources:** citations follow main. Each one carries `anchor`, the text of its first cited line that occurs once in its file (`anchor_offset` lines into the range when that isn't its first line), and the test fails when that text isn't on its line.
   - **After moving or editing cited code,** run `node apps/editor/shell/scripts/anchors.ts --fix` from the repo root. It finds each citation again: a moved file by its name in the same part of the editor, then the anchor's one line in it.
+  - **Check where the range ends by hand.** It covers the whole block its label names. The test and `--fix` go by the anchor, so they don't notice when the block has grown past `end_line`.
   - **A citation it can't find needs a person:** the cited code changed, so the diagram may need redrawing.
 - **Export's fonts:** each page has the `archify-fonts` element, and its script fills it with the fonts the page links. Without the element, Export gives no file; with it left empty, the file has no fonts inside.
 - **Colours:** no shape is coloured by a `style` attribute, which `style-src 'self'` refuses.

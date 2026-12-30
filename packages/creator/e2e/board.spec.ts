@@ -20,6 +20,8 @@ type Snapshot = { id: string; state: string; pool?: string; restarts?: number };
 declare global {
   interface Window {
     board: BoardApi;
+    /** Set by the test of the board's first draw. */
+    boardReady?: { top: number; views: number };
   }
 }
 
@@ -86,6 +88,45 @@ for (const [kind, url] of PAGES) {
       await expect(slot(page, 's1').locator('.creator-slot-where')).toHaveText(
         kind === 'isoloop' ? 'Pool 1' : 'main thread',
       );
+    });
+
+    test("a second-row widget's Edit button stays in place while the widgets first draw", async ({
+      page,
+    }) => {
+      // Two columns: s2 is in the second row, below s1.
+      await page.setViewportSize({ width: 800, height: 900 });
+      // Where Edit is as soon as the board is ready with both slots, before a view is in them.
+      await page.addInitScript(() => {
+        const seen = new MutationObserver(() => {
+          const edit = document.querySelector(
+            '.creator-board[data-ready] .creator-slot[data-widget="s1"] + .creator-slot[data-widget="s2"] [data-action="edit"]',
+          );
+          if (!edit) return;
+          seen.disconnect();
+          window.boardReady = {
+            top: edit.getBoundingClientRect().top + window.scrollY,
+            views: document.querySelectorAll('.creator-slot [data-view]').length,
+          };
+        });
+        seen.observe(document, { subtree: true, childList: true, attributes: true });
+      });
+      await open(page, url);
+      await expect(slot(page, 's1').locator('canvas[data-view="line"]')).toHaveAttribute(
+        'data-drawn',
+        /^line:/,
+      );
+      await expect(slot(page, 's2').locator('[data-view="stat"]')).toHaveAttribute(
+        'data-value',
+        '100',
+      );
+      const top = await slot(page, 's2')
+        .locator('[data-action="edit"]')
+        .evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+      const s1 = await slot(page, 's1').evaluate(
+        (el) => el.getBoundingClientRect().bottom + window.scrollY,
+      );
+      expect(top).toBeGreaterThan(s1);
+      expect(await page.evaluate(() => window.boardReady)).toEqual({ top, views: 0 });
     });
 
     test('add: the preview follows the form, errors sit on their field, Add puts it on the grid', async ({
