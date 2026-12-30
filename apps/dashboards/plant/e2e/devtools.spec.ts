@@ -29,6 +29,39 @@ async function crashBus(page: Page): Promise<void> {
   });
 }
 
+/** Publishes a plant event with `text`, as a feed would. */
+async function publishEvent(page: Page, text: string): Promise<void> {
+  await page.evaluate(
+    ([schema, line]) =>
+      window.kernel.publish(
+        { name: 'plant.events', schema },
+        {
+          id: `devtools-e2e-${Date.now()}`,
+          machine: 'T1',
+          kind: 'start',
+          text: line,
+          ts: Date.now(),
+        },
+      ),
+    [any, text] as const,
+  );
+}
+
+/**
+ * Waits until the log's filtered tap is open. The panel opens it a moment
+ * after Apply, and a tap shows only new records, so this publishes until the
+ * two newest rows are both `text`. Through the tap on every topic, still open
+ * until then, other topics' records come between them.
+ */
+async function filteredTapOpen(page: Page, publish: () => Promise<void>, text: string) {
+  const rows = panel(page).locator('[data-log-table] tbody tr');
+  await expect(async () => {
+    await publish();
+    await expect(rows.nth(0)).toContainText(text, { timeout: 1_000 });
+    await expect(rows.nth(1)).toContainText(text, { timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
+}
+
 test('without ?devtools=1 there is no panel and no panel isolate', async ({ page }) => {
   await page.goto('/isoloop/');
   await expect.poll(() => page.evaluate(() => window.kernel.isolates().length)).toBeGreaterThan(0);
@@ -70,21 +103,10 @@ test('the log shows live records, and keeps going through a bus restart', async 
 
   await panel(page).locator('[data-log-filter]').fill('plant.events');
   await panel(page).locator('[data-log-apply]').click();
+  const before = 'before the bus restart';
+  await filteredTapOpen(page, () => publishEvent(page, before), before);
   await crashBus(page);
-  await page.evaluate(
-    (schema) =>
-      window.kernel.publish(
-        { name: 'plant.events', schema },
-        {
-          id: 'devtools-e2e',
-          machine: 'T1',
-          kind: 'start',
-          text: 'after the bus restart',
-          ts: Date.now(),
-        },
-      ),
-    any,
-  );
+  await publishEvent(page, 'after the bus restart');
   await expect(
     panel(page).locator('[data-log-table] tbody tr', { hasText: 'after the bus restart' }),
   ).toHaveCount(1);
