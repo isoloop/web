@@ -49,7 +49,8 @@ export interface ParseStore extends EngineListener {
 /**
  * The store, fed by the engine as an {@link EngineListener}. An engine that
  * failed is down for good and sends nothing more, so the store says so itself,
- * on the last progress that named a file (isoloop/web#526).
+ * on the last progress that named a file (isoloop/web#526), or on the last one
+ * when none did (isoloop/web#546).
  * @param onFailed Hears why the engine failed.
  */
 export function createParseStore(onFailed: (message: string) => void): ParseStore {
@@ -69,6 +70,7 @@ export function createParseStore(onFailed: (message: string) => void): ParseStor
     },
     checkpoint: () => checkpoint,
     started() {
+      named.heard(STARTED);
       progress.set(STARTED);
     },
     state(state: EngineState) {

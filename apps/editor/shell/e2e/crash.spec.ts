@@ -231,6 +231,44 @@ for (const build of ['isoloop', 'native-workers'] as const) {
   });
 }
 
+// The page says it on `parse.progress` with no file named: no record ever named one (isoloop/web#546).
+for (const build of ['isoloop', 'native-workers'] as const) {
+  test(`${build}: an engine down for good before any file says to reload, and a file opened then changes nothing`, async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await openBuild(page, build);
+    const top = editorOf(page).locator('output');
+    const alert = editorOf(page).getByRole('alert');
+    /* oxlint-disable eslint/no-await-in-loop -- one crash, then its restart, before the next */
+    for (let n = 1; n <= 3; n += 1) {
+      await crashEngine(page);
+      await expect(status(page).locator('[data-restarts]')).toHaveText(`Engine restarts: ${n}`);
+      await expect(top).toHaveText('ready, 0 lines parsed');
+      await expect(alert).toHaveCount(0);
+    }
+    /* oxlint-enable eslint/no-await-in-loop */
+    await crashEngine(page);
+    const down = async () => {
+      await expect(status(page).locator('[data-failure="engine"]')).toHaveText(
+        'The engine stopped: the crash control ended its worker',
+      );
+      await expect(alert).toHaveText('The engine stopped. Reload the page to start it again.');
+      await expect(top).toHaveText('stopped, 0 lines parsed');
+      await expect(top).toHaveAttribute('data-blocked', 'engine_down');
+    };
+    await down();
+    await pick(page, made(LINES));
+    await expect(page.getByRole('region', { name: 'Files' }).locator('[data-current]')).toHaveCount(
+      1,
+    );
+    // Longer than a page request waits for its reply: one asked for has failed since.
+    await page.waitForTimeout(6_000);
+    await down();
+    await expect(page.locator('[data-unanswered]')).toHaveCount(0);
+  });
+}
+
 test('isoloop: a fourth crash in a row stops the editor, and the kernel’s Retry brings it back', async ({
   page,
 }) => {

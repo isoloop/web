@@ -27,7 +27,7 @@
       "url": "https://github.com/isoloop/web",
       "provider": "github",
       "link_mode": "web",
-      "revision": "57564465a68605277be1e506ee8b0bbdcb4c2932"
+      "revision": "33b01e735ca30805af253445b8995688671e06e4"
     }
   },
   "components": [
@@ -49,7 +49,7 @@
         {
           "path": "apps/editor/shell/src/native/page.tsx",
           "line": 33,
-          "end_line": 37,
+          "end_line": 169,
           "label": "the native page",
           "anchor": "export async function startNative({ build, mainThread, engine: start }: NativeOptions) {"
         }
@@ -65,8 +65,8 @@
       "sources": [
         {
           "path": "apps/editor/shell/src/native/store.ts",
-          "line": 55,
-          "end_line": 55,
+          "line": 56,
+          "end_line": 97,
           "label": "what the topics would carry",
           "anchor": "export function createParseStore(onFailed: (message: string) => void): ParseStore {"
         }
@@ -100,7 +100,7 @@
         {
           "path": "apps/editor/shell/src/native/engine.ts",
           "line": 71,
-          "end_line": 75,
+          "end_line": 130,
           "label": "driveDefaultEngine on the main thread",
           "anchor": "export function mainThreadEngine("
         }
@@ -141,7 +141,7 @@
         {
           "path": "apps/editor/engine/src/remote/writer.ts",
           "line": 97,
-          "end_line": 99,
+          "end_line": 160,
           "label": "sync access handles in the worker",
           "anchor": "export function serveWriter("
         }

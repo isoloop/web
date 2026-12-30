@@ -2,7 +2,7 @@
 
 `isoloop:matched` (A) against `isoloop:matched+inspect` (B): the same placement at 5 kHz, with B keeping a reader on `kernel.inspect()` for the whole run ([`src/isoloop/inspect.ts`](../../src/isoloop/inspect.ts)), as an open devtools panel or dev MCP would. 5 rounds, interleaved, one page at a time, `--hold 0`.
 
-- **Machine:** the dedicated bench machine (AMD Ryzen 7 5825U), bench mode on (cores fixed at 2.0 GHz), the container pinned to `--cpuset-cpus=2,4,6,8`, image `mcr.microsoft.com/playwright:v1.65.0-noble`, 2026-11-18.
+- **Machine:** the dedicated bench machine (an x64 laptop CPU with 8 cores, 16 threads), bench mode on (cores fixed at 2.0 GHz), the container pinned to `--cpuset-cpus=2,4,6,8`, image `mcr.microsoft.com/playwright:v1.65.0-noble`, 2026-11-18.
 - **Library:** `isoloop/isoloop` main at `ce4dc9a`, packed locally, since `kernel.inspect()` wasn't on npm yet. It has the feed (#247, #248, #255) and memory per isolate (#259). `0.1.0-next.3` on npm, which this repo pins, is built from `730b148` (tag `v0.1.0-next.3`): `ce4dc9a` plus only its version commit, so the CI job and the command in [the comparison README](../README.md#the-inspection-feeds-cost) run the same library from the pin.
 - **Plant:** this folder's recording PR (isoloop/web#170), at its first commit, `01512ba` before the rebase (`858ba47` after).
 - **Two runs:**

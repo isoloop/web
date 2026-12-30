@@ -9,7 +9,7 @@ Isoloop can't render on the main thread, so each Isoloop build has one more thre
 
 ## How it was measured
 
-- **Machine:** a home server doing nothing else. AMD Ryzen 7 5825U (8 cores, 16 threads), 30 GB, Ubuntu 24.04.3, kernel 6.8.0-147, Docker 28.5.1. The other containers were paused, the governor was set to `performance`, and every core was fixed at 2.0 GHz, so there was no boost and no thermal drift.
+- **Machine:** a home server doing nothing else. An x64 laptop CPU (8 cores, 16 threads), 30 GB, Ubuntu 24.04.3, kernel 6.8.0-147, Docker 28.5.1. The other containers were paused, the governor was set to `performance`, and every core was fixed at 2.0 GHz, so there was no boost and no thermal drift.
 - **Container:** Playwright's official image `v1.64.1-noble` with Node 26.13.0 and pnpm 12.16.1 ([`../Dockerfile`](../Dockerfile)), pinned with `--cpuset-cpus=2,4,6,8` to four physical cores, one thread each.
 - **Libraries:** `@isoloop/*@0.0.0-next.61245db`, which has the bus retention fix (isoloop#163).
 - **Runs:** each pair ran interleaved (A, B, A, B…), one page at a time, with [`../run.ts`](../run.ts). The gap is B − A within each round; the tables give its median and the spread across rounds.

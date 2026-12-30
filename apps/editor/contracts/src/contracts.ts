@@ -116,7 +116,7 @@ export const parseProgress = topic('parse.progress.v1', {
      * first three. `engine_down` is the page's: the engine's worker stopped
      * for good, as after a fourth crash in a row, so it can't say so itself.
      * The page repeats the last record that named a file, with this code
-     * (isoloop/web#526).
+     * (isoloop/web#526), or the last one when none did (isoloop/web#546).
      */
     blocked: z.enum(['open_elsewhere', 'no_space', 'failed', 'engine_down']).exactOptional(),
   }),

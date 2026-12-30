@@ -194,7 +194,8 @@ describe('the runner in slices', () => {
     // Generous against a loaded CI runner; unsliced, this read blocks for
     // about a second on a fast core.
     expect(Math.max(...gaps)).toBeLessThan(SLICE_MS + 200);
-  });
+    // The whole read can pass the default 5 s on a loaded runner.
+  }, 30_000);
 
   it('never publishes a replaced spec’s output', async () => {
     const end = 1_000_000;
