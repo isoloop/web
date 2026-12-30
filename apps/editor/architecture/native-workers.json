@@ -27,7 +27,7 @@
       "url": "https://github.com/isoloop/web",
       "provider": "github",
       "link_mode": "web",
-      "revision": "57564465a68605277be1e506ee8b0bbdcb4c2932"
+      "revision": "33b01e735ca30805af253445b8995688671e06e4"
     }
   },
   "components": [
@@ -42,14 +42,14 @@
         {
           "path": "apps/editor/shell/src/native/main-workers.ts",
           "line": 1,
-          "end_line": 6,
+          "end_line": 28,
           "label": "the build's entry",
           "anchor": "// The native + worker build's entry (decision 8): the editor on the main"
         },
         {
           "path": "apps/editor/shell/src/native/page.tsx",
           "line": 33,
-          "end_line": 37,
+          "end_line": 169,
           "label": "the native page",
           "anchor": "export async function startNative({ build, mainThread, engine: start }: NativeOptions) {"
         }
@@ -66,7 +66,7 @@
         {
           "path": "apps/editor/shell/src/native/store.ts",
           "line": 56,
-          "end_line": 56,
+          "end_line": 97,
           "label": "what the topics would carry",
           "anchor": "export function createParseStore(onFailed: (message: string) => void): ParseStore {"
         }
@@ -100,7 +100,7 @@
         {
           "path": "apps/editor/shell/src/native/engine.ts",
           "line": 158,
-          "end_line": 162,
+          "end_line": 258,
           "label": "talks to the worker over postMessage",
           "anchor": "export function workerEngine("
         }
@@ -134,7 +134,7 @@
         {
           "path": "apps/editor/engine/src/remote/opfs.ts",
           "line": 70,
-          "end_line": 70,
+          "end_line": 77,
           "label": "output in OPFS from a worker",
           "anchor": "export function opfsOrMemoryOutput(): (id: string) => Promise<OutputStore> {"
         }

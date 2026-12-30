@@ -10,7 +10,7 @@
       "url": "https://github.com/isoloop/web",
       "provider": "github",
       "link_mode": "web",
-      "revision": "57564465a68605277be1e506ee8b0bbdcb4c2932"
+      "revision": "33b01e735ca30805af253445b8995688671e06e4"
     }
   },
   "participants": [
@@ -22,22 +22,22 @@
       "sources": [
         {
           "path": "apps/editor/shell/src/main.tsx",
-          "line": 48,
-          "end_line": 48,
+          "line": 49,
+          "end_line": 49,
           "label": "the kernel, before anything else",
           "anchor": "const kernel = createEditorKernel(entries);"
         },
         {
           "path": "apps/editor/shell/src/main.tsx",
-          "line": 50,
-          "end_line": 62,
+          "line": 51,
+          "end_line": 67,
           "label": "watchers registered before the parts start",
           "anchor": "startDevtools(kernel);"
         },
         {
           "path": "apps/editor/shell/src/main.tsx",
-          "line": 174,
-          "end_line": 176,
+          "line": 176,
+          "end_line": 198,
           "label": "the parts start once the surface is in the page",
           "anchor": "const onSurface = useCallback("
         }
@@ -59,14 +59,14 @@
         {
           "path": "apps/editor/shell/src/parts.ts",
           "line": 41,
-          "end_line": 58,
+          "end_line": 57,
           "label": "each part's manifest: mf: src, grants, pool",
           "anchor": "export function manifestOf("
         },
         {
           "path": "apps/editor/shell/src/parts.ts",
           "line": 110,
-          "end_line": 130,
+          "end_line": 143,
           "label": "engine first, then editor; each spawned",
           "anchor": "for (const part of PARTS) {"
         }
@@ -94,7 +94,7 @@
         {
           "path": "apps/editor/engine/src/remote/start.ts",
           "line": 391,
-          "end_line": 443,
+          "end_line": 451,
           "label": "subscribes to its topics, responds to requests",
           "anchor": "const offs = ["
         },
@@ -137,7 +137,7 @@
     },
     {
       "from": 636,
-      "to": 930,
+      "to": 942,
       "label": "The engine's first record"
     }
   ],
@@ -218,7 +218,7 @@
       "id": "m-progress",
       "from": "engine",
       "to": "bus",
-      "y": 784,
+      "y": 796,
       "label": "publish parse.progress: the start record, all zero",
       "variant": "emphasis",
       "note": "the first progress record, before any file is open"
@@ -227,7 +227,7 @@
       "id": "m-to-page",
       "from": "bus",
       "to": "page",
-      "y": 846,
+      "y": 858,
       "label": "deliver: the engine is ready; the status bar shows 0 lines",
       "variant": "return",
       "note": "Keep for later waits for this record"
@@ -236,7 +236,7 @@
       "id": "m-to-editor",
       "from": "bus",
       "to": "editor",
-      "y": 906,
+      "y": 918,
       "label": "a view of parse.progress",
       "variant": "return"
     }
@@ -245,7 +245,7 @@
     {
       "participant": "page",
       "from": 166,
-      "to": 854,
+      "to": 866,
       "type": "frontend"
     },
     {
@@ -257,19 +257,19 @@
     {
       "participant": "bus",
       "from": 222,
-      "to": 914,
+      "to": 926,
       "type": "cloud"
     },
     {
       "participant": "engine",
       "from": 430,
-      "to": 792,
+      "to": 804,
       "type": "backend"
     },
     {
       "participant": "editor",
       "from": 560,
-      "to": 914,
+      "to": 926,
       "type": "backend"
     }
   ],

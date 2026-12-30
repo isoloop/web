@@ -1,7 +1,8 @@
-// The architecture diagrams (../../architecture/). No build publishes them yet,
-// so each page is served from here: the repo's files as they are, and the pages
-// the site's diagram build makes of them (apps/site/build/diagrams.ts), which
-// carry the diagram pages' policy (DIAGRAM_CSP).
+// The architecture diagrams (../../architecture/). The site publishes them, and
+// this app's own server doesn't have them, so each page is served from here:
+// the repo's files as they are, and the pages the site's diagram build makes of
+// them (apps/site/build/diagrams.ts), which carry the diagram pages' policy
+// (DIAGRAM_CSP).
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';

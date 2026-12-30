@@ -30,7 +30,7 @@
       "url": "https://github.com/isoloop/web",
       "provider": "github",
       "link_mode": "web",
-      "revision": "57564465a68605277be1e506ee8b0bbdcb4c2932"
+      "revision": "33b01e735ca30805af253445b8995688671e06e4"
     }
   },
   "components": [
@@ -44,22 +44,22 @@
       "sources": [
         {
           "path": "apps/editor/shell/src/main.tsx",
-          "line": 48,
-          "end_line": 48,
+          "line": 49,
+          "end_line": 49,
           "label": "the kernel, before anything else",
           "anchor": "const kernel = createEditorKernel(entries);"
         },
         {
           "path": "apps/editor/shell/src/main.tsx",
-          "line": 108,
-          "end_line": 119,
+          "line": 110,
+          "end_line": 121,
           "label": "opens files through the kernel",
           "anchor": "const files = useMemo("
         },
         {
           "path": "apps/editor/shell/src/main.tsx",
-          "line": 96,
-          "end_line": 102,
+          "line": 98,
+          "end_line": 105,
           "label": "the status bar watches parse.progress",
           "anchor": "function useProgress(): Progress | undefined {"
         }
@@ -83,7 +83,7 @@
         {
           "path": "apps/editor/shell/src/parts.ts",
           "line": 41,
-          "end_line": 58,
+          "end_line": 57,
           "label": "each part's mf: src and pool",
           "anchor": "export function manifestOf("
         }
@@ -138,7 +138,7 @@
         {
           "path": "apps/editor/contracts/src/contracts.ts",
           "line": 188,
-          "end_line": 194,
+          "end_line": 195,
           "anchor": "export const parseErrors = topic('parse.errors.v1', {"
         }
       ]
@@ -154,7 +154,7 @@
         {
           "path": "apps/editor/contracts/src/contracts.ts",
           "line": 201,
-          "end_line": 203,
+          "end_line": 204,
           "anchor": "export const parseCheckpoint = topic('parse.checkpoint.v1', {"
         }
       ]
@@ -170,7 +170,7 @@
         {
           "path": "apps/editor/contracts/src/contracts.ts",
           "line": 209,
-          "end_line": 219,
+          "end_line": 220,
           "anchor": "export const resultsPage = topic('results.page.v1', {"
         },
         {
@@ -192,7 +192,7 @@
         {
           "path": "apps/editor/generator/src/Generator.isolate.ts",
           "line": 31,
-          "end_line": 36,
+          "end_line": 43,
           "label": "writes to OPFS, then publishes the path",
           "anchor": "export default defineIsolate({"
         },
@@ -256,14 +256,14 @@
         {
           "path": "apps/editor/engine/src/remote/start.ts",
           "line": 210,
-          "end_line": 217,
+          "end_line": 221,
           "label": "what goes out after each slice",
           "anchor": "onState: async ({ errors, progress, stats, checkpoint, done }) => {"
         },
         {
           "path": "apps/editor/engine/src/remote/start.ts",
           "line": 391,
-          "end_line": 443,
+          "end_line": 451,
           "label": "what it reads and answers",
           "anchor": "const offs = ["
         }
@@ -281,7 +281,7 @@
         {
           "path": "apps/editor/engine/src/remote/opfs.ts",
           "line": 70,
-          "end_line": 70,
+          "end_line": 77,
           "label": "output in OPFS from a worker",
           "anchor": "export function opfsOrMemoryOutput(): (id: string) => Promise<OutputStore> {"
         }

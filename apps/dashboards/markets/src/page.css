@@ -50,17 +50,26 @@ body {
 .page .seg-items > a:hover {
   background: #22262b;
 }
+.page .seg-items > :focus-visible {
+  /* Inside the item: the group's overflow: hidden would clip an outer ring. */
+  outline: 2px solid #8ab4f8;
+  outline-offset: -2px;
+}
 .page .seg-items > [aria-current] {
   background: #4b72b0;
   color: #fff;
 }
-/* A fixed width that fits either side's builds, so switching sides doesn't
-   move the header; the items share it. */
+/* As wide as its builds need, and no narrower than 18rem; the items share what
+   is left over. On a narrow screen a long name wraps inside its item. */
+.page .builds {
+  white-space: normal;
+}
 .page .builds .seg-items {
-  width: 18rem;
+  min-width: 18rem;
 }
 .page .builds .seg-items > * {
-  flex: 1;
+  flex: auto;
+  align-content: center;
   text-align: center;
 }
 .page .seg-items > [aria-disabled='true'] {
