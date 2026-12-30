@@ -76,10 +76,19 @@ for (const build of ['isoloop', 'native'] as const) {
           if (slot === 'volume') return;
           expect(b.labels.right - b.labels.left, at).toBeGreaterThan(40);
           expect(b.labels.left, at).toBeGreaterThan(b.title.right);
-          expect(b.labels.right, at).toBeLessThan(b.width - 2);
+          expect(b.labels.right, at).toBeLessThan(b.width - 4);
           // Firefox sometimes stalls for about 10 s while a page's canvas is
           // read, so the wait is well past one stall.
         }).toPass({ timeout: 40_000 });
+        if (slot === 'volume') continue;
+        // One good reading isn't enough: a label can be cut only while its
+        // value is long. A canvas that is between two draws has no label.
+        for (let i = 0; i < 5; i++) {
+          await page.waitForTimeout(200);
+          const b = await boxes(canvas);
+          const at = `${slot} at ${width}px, reading ${i + 1}: ${JSON.stringify(b)}`;
+          expect(b.labels.right, at).toBeLessThan(b.width - 2);
+        }
       }
       /* oxlint-enable no-await-in-loop */
     }
