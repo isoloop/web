@@ -8,6 +8,7 @@
 import type { Progress } from 'editor-contracts';
 import type { StatsReader } from 'editor-contracts/values';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import type { BusDown } from './bus-down.ts';
 import type { Degraded, Durability } from './durability.ts';
 import { Strip } from './metrics/Strip.tsx';
 import { mfChannel } from './mf-channel.ts';
@@ -76,6 +77,8 @@ export type ShellProps = {
   openId?: string | undefined;
   /** Why the bus keeps its persistent topics in memory, listened to since the kernel was made. The native builds have no bus. */
   durability?: Durability;
+  /** Whether the bus is down for good, listened to since the kernel was made. The native builds have no bus. */
+  busDown?: BusDown;
   /** How the isolate editor reads `parse.stats` (`?read=`), when the editor is an isolate. */
   read?: StatsReader | undefined;
 };
@@ -123,6 +126,11 @@ export const DEGRADED: Readonly<Record<Degraded, string>> = {
   open_failed: 'the bus couldn’t open its storage',
 };
 
+const NO_BUS_DOWN: BusDown = { get: () => false, subscribe: () => () => {} };
+
+/** What the status bar says once the bus is down for good, after its fourth crash in a row (isoloop/web#547). */
+export const BUS_DOWN_TEXT = 'The bus stopped. Reload the page to start it again.';
+
 export function Shell({
   build,
   where,
@@ -135,6 +143,7 @@ export function Shell({
   openSize,
   openId,
   durability = NO_DURABILITY,
+  busDown = NO_BUS_DOWN,
   read,
 }: ShellProps) {
   const surface = useRef<HTMLDivElement>(null);
@@ -144,6 +153,10 @@ export function Shell({
   const degraded = useSyncExternalStore(
     (fn) => durability.subscribe(fn),
     () => durability.get(),
+  );
+  const busStopped = useSyncExternalStore(
+    (fn) => busDown.subscribe(fn),
+    () => busDown.get(),
   );
   const mfMessages = useMfMessages();
   useEffect(() => {
@@ -207,6 +220,7 @@ export function Shell({
               </span>
             ),
         )}
+        {busStopped && <span data-failure="bus">{BUS_DOWN_TEXT}</span>}
       </footer>
     </>
   );
