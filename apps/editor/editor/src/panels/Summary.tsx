@@ -56,14 +56,23 @@ export function Summary({ stats, shown }: { stats: Stats | undefined; shown?: nu
       data-other-fields={stats.other.fields}
     >
       <h3>{SUMMARY_TEXT.title}</h3>
-      <dl class="panel-counts">
-        <dt>{SUMMARY_TEXT.records}</dt>
-        <dd>{n(stats.records)}</dd>
-        <dt>{SUMMARY_TEXT.errors}</dt>
-        <dd>{n(stats.errors)}</dd>
-        <dt>{SUMMARY_TEXT.blank}</dt>
-        <dd>{n(stats.blank)}</dd>
-      </dl>
+      {/* A table, since an isolate's page doesn't allow `dl`, `dt` or `dd`. */}
+      <table class="panel-counts">
+        <tbody>
+          <tr>
+            <th scope="row">{SUMMARY_TEXT.records}</th>
+            <td>{n(stats.records)}</td>
+          </tr>
+          <tr>
+            <th scope="row">{SUMMARY_TEXT.errors}</th>
+            <td>{n(stats.errors)}</td>
+          </tr>
+          <tr>
+            <th scope="row">{SUMMARY_TEXT.blank}</th>
+            <td>{n(stats.blank)}</td>
+          </tr>
+        </tbody>
+      </table>
       {MAPS.map((map) => {
         const entries = Object.entries(stats[map]).toSorted(
           ([a, x], [b, y]) => y - x || (a < b ? -1 : a > b ? 1 : 0),

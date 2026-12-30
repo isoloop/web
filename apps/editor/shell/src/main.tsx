@@ -14,6 +14,7 @@ import { holdResponder } from 'editor-contracts/bus';
 import { StrictMode, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Controls, type PartControl } from './Controls.tsx';
+import { watchBusDown } from './bus-down.ts';
 import { watchDurability } from './durability.ts';
 import { watchEngineDown } from './engine-down.ts';
 import { watchEngineReady } from './engine-ready.ts';
@@ -48,8 +49,9 @@ const read = modes.editor === 'isolate' ? readFrom(params) : undefined;
 const kernel = createEditorKernel(entries);
 // The bar's Devtools switch, and the panel with `?devtools=1`, before the parts start.
 startDevtools(kernel);
-// Before anything else, so the one-time event is never missed.
+// Before anything else, so neither one-time event is missed.
 const durability = watchDurability(kernel);
+const busDown = watchBusDown(kernel);
 // The open file and the query go out again after the bus restarts (isoloop/web#517): what
 // publishes either in this page does it through here. Before the parts start.
 const publish = publishAgain(kernel);
@@ -206,6 +208,7 @@ function App() {
       openSize={current?.size}
       openId={current?.id}
       durability={durability}
+      busDown={busDown}
       read={read}
       files={
         <OpenFiles
