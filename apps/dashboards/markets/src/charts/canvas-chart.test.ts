@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { drawChart } from './canvas-chart';
 
-/** Records the calls a 2D context gets, and where each text starts. Text is 7px a character. */
-function recorder() {
+const textWidth = (text: string, one: number): number =>
+  text.length * 7 - (text.split('1').length - 1) * (7 - one);
+
+/**
+ * Records the calls a 2D context gets, and where each text starts. Text is 7px
+ * a character, and a 1 is `one` px, as in a font whose digits differ in width.
+ */
+function recorder(one = 7) {
   const calls: string[] = [];
   const texts: { text: string; x: number }[] = [];
   const rects: { x: number; width: number }[] = [];
@@ -15,7 +21,7 @@ function recorder() {
               calls.push(`${k}(${a.length})`);
               if (k === 'fillText') texts.push({ text: String(a[0]), x: Number(a[1]) });
               if (k === 'fillRect') rects.push({ x: Number(a[0]), width: Number(a[2]) });
-              return k === 'measureText' ? { width: String(a[0]).length * 7 } : undefined;
+              return k === 'measureText' ? { width: textWidth(String(a[0]), one) } : undefined;
             }
           : undefined,
       set: () => true,
@@ -26,8 +32,14 @@ function recorder() {
 }
 
 /** Each series label drawn and where it starts, for series that share `values`. */
-function labels(title: string, width: number, names: string[], values: number[]): string[] {
-  const { ctx, texts } = recorder();
+function labels(
+  title: string,
+  width: number,
+  names: string[],
+  values: number[],
+  one?: number,
+): string[] {
+  const { ctx, texts } = recorder(one);
   const points = values.map((v, t) => [t, v] as const);
   const series = names.map((label) => ({ label, color: '#000', points }));
   drawChart(ctx, width, 120, series, { title });
@@ -117,6 +129,14 @@ describe('drawChart', () => {
     expect(labels('Price', 400, names, [5, 9, 10])).toEqual(['a 10.00 at 128', 'b 10.00 at 189']);
     // b would fit here with 9.00, but not with the 10.00 on the axis.
     expect(labels('Price', 238, names, [5, 10, 9])).toEqual(['a 9.00 at 128']);
+  });
+
+  it('keeps room for a value that is wider than the longer ones on the axis', () => {
+    // With a 1 of 3px, 'a 100.00' is 14 + 38 = 52px wide, and 111.11 on the axis is 22px.
+    const names = ['a', 'b'];
+    const values = [1, 111.11, 100];
+    expect(labels('Price', 248, names, values, 3)).toEqual(['a 100.00 at 128', 'b 100.00 at 192']);
+    expect(labels('Price', 247, names, values, 3)).toEqual(['a 100.00 at 128']);
   });
 
   it('makes room for the axis values, however long they are', () => {

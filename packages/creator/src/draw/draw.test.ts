@@ -92,7 +92,8 @@ describe('drawChart', () => {
       label: `s${i}`,
       points: [[0, i]] as const,
     }));
-    drawChart(r.ctx, 300, 200, many, { title: '' });
+    // Wide enough for all six, so the limit is what leaves two out.
+    drawChart(r.ctx, 600, 200, many, { title: '' });
     expect(r.named('stroke')).toHaveLength(6);
     expect(texts(r).filter((t) => typeof t === 'string' && t.startsWith('s'))).toHaveLength(4);
   });
