@@ -10,7 +10,7 @@
       "url": "https://github.com/isoloop/web",
       "provider": "github",
       "link_mode": "web",
-      "revision": "57564465a68605277be1e506ee8b0bbdcb4c2932"
+      "revision": "9afced32ff75be91316962e266988bade677468e"
     }
   },
   "participants": [
@@ -137,7 +137,7 @@
     },
     {
       "from": 636,
-      "to": 930,
+      "to": 942,
       "label": "The engine's first record"
     }
   ],
@@ -218,7 +218,7 @@
       "id": "m-progress",
       "from": "engine",
       "to": "bus",
-      "y": 784,
+      "y": 796,
       "label": "publish parse.progress: the start record, all zero",
       "variant": "emphasis",
       "note": "the first progress record, before any file is open"
@@ -227,7 +227,7 @@
       "id": "m-to-page",
       "from": "bus",
       "to": "page",
-      "y": 846,
+      "y": 858,
       "label": "deliver: the engine is ready; the status bar shows 0 lines",
       "variant": "return",
       "note": "Keep for later waits for this record"
@@ -236,7 +236,7 @@
       "id": "m-to-editor",
       "from": "bus",
       "to": "editor",
-      "y": 906,
+      "y": 918,
       "label": "a view of parse.progress",
       "variant": "return"
     }
@@ -245,7 +245,7 @@
     {
       "participant": "page",
       "from": 166,
-      "to": 854,
+      "to": 866,
       "type": "frontend"
     },
     {
@@ -257,19 +257,19 @@
     {
       "participant": "bus",
       "from": 222,
-      "to": 914,
+      "to": 926,
       "type": "cloud"
     },
     {
       "participant": "engine",
       "from": 430,
-      "to": 792,
+      "to": 804,
       "type": "backend"
     },
     {
       "participant": "editor",
       "from": 560,
-      "to": 914,
+      "to": 926,
       "type": "backend"
     }
   ],
