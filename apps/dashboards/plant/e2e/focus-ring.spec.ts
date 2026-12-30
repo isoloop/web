@@ -35,6 +35,15 @@ for (const build of ['isoloop', 'native'] as const) {
       expect(ring.style, `${name}: ring style`).toBe('solid');
       expect(ring.width, `${name}: ring width`).toBeGreaterThanOrEqual(2);
       expect(ring.offset + ring.width, `${name}: ring outside the link`).toBeLessThanOrEqual(0);
+      // The ring is only whole when the link itself is inside the switch.
+      const past = await link.evaluate((el) => {
+        const group = el.parentElement;
+        if (!group) throw new Error('a switch link without a group');
+        const l = el.getBoundingClientRect();
+        const g = group.getBoundingClientRect();
+        return Math.max(g.left - l.left, g.top - l.top, l.right - g.right, l.bottom - g.bottom);
+      });
+      expect(past, `${name}: px of the link outside its switch`).toBeLessThanOrEqual(0.5);
     }, Promise.resolve());
   });
 }
