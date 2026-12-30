@@ -106,18 +106,44 @@ describe('watchEngineDown (isoloop/web#526)', () => {
     expect(k.published).toEqual([of('f1', 60, { aggregate: true, blocked: 'engine_down' })]);
   });
 
-  it('replaces a stop’s code, and says nothing when no record named a file', async () => {
+  it('replaces a stop’s code', async () => {
     const stopped = fakeKernel();
     watchEngineDown(stopped.kernel, parseProgress);
     stopped.engine(of('f1', 60, { blocked: 'failed' }));
     await stopped.fail();
     expect(stopped.published).toEqual([of('f1', 60, { blocked: 'engine_down' })]);
-    const none = fakeKernel();
-    watchEngineDown(none.kernel, parseProgress);
-    await none.fail();
-    none.engine(START);
-    await none.fail();
-    expect(none.published).toEqual([]);
+  });
+
+  it('repeats the engine’s first record when none named a file, also after a bus restart (isoloop/web#546)', async () => {
+    const k = fakeKernel(true);
+    watchEngineDown(k.kernel, parseProgress);
+    k.engine(START);
+    await k.fail();
+    const down = { ...START, blocked: 'engine_down' };
+    expect(k.published).toEqual([down]);
+    k.crashBus();
+    expect(k.published).toEqual([down, down]);
+  });
+
+  it('says nothing for an engine that never published a record', async () => {
+    const k = fakeKernel(true);
+    watchEngineDown(k.kernel, parseProgress);
+    await k.fail();
+    k.crashBus();
+    expect(k.published).toEqual([]);
+  });
+
+  it('names the file last when the page hears of it only as the engine goes down on a new bus', async () => {
+    const k = fakeKernel();
+    watchEngineDown(k.kernel, parseProgress);
+    k.engine(START);
+    k.crashBus();
+    k.engine(of('f1', 10), false);
+    await k.fail();
+    expect(k.published).toEqual([
+      { ...START, blocked: 'engine_down' },
+      of('f1', 10, { blocked: 'engine_down' }),
+    ]);
   });
 
   it('says it again after a bus restart, only once the engine is down (isoloop/web#517)', async () => {

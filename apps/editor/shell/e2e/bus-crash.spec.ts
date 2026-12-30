@@ -523,6 +523,28 @@ test('an engine that is down for good still shows as stopped after a bus crash',
   await down();
 });
 
+test('an engine that went down for good before any file still shows as stopped after a bus crash', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await open(page);
+  for (const n of [1, 2, 3])
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one crash, then its restart, before the next
+    await crashEngine(page, n);
+  await pressCrash(page, 'engine');
+  const down = async () => {
+    await expect(editor(page).getByRole('alert')).toHaveText(
+      'The engine stopped. Reload the page to start it again.',
+    );
+    await expect(editor(page).locator('output')).toHaveText('stopped, 0 lines parsed');
+  };
+  await down();
+  await crashBus(page);
+  await down();
+  await killEditor(page);
+  await down();
+});
+
 test('once the bus is down for good, a viewer scrolled to lines that hadn’t loaded says that the engine isn’t answering', async ({
   page,
 }) => {

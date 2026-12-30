@@ -9,7 +9,9 @@ export const DEV_URL = `http://localhost:${DEV_PORT}/`;
 
 /** Starts `vite` on DEV_PORT and resolves once it answers; the caller stops it. */
 export async function startDevServer(): Promise<ChildProcess> {
-  const child = spawn('pnpm', ['dev', '--port', String(DEV_PORT), '--strictPort'], {
+  // --bypass-lock: it starts beside a `pnpm dev` that is already running.
+  const args = ['dev', '--port', String(DEV_PORT), '--strictPort', '--bypass-lock'];
+  const child = spawn('pnpm', args, {
     stdio: 'ignore',
     detached: true,
   });

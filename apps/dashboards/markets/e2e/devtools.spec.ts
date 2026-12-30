@@ -29,6 +29,45 @@ async function crashBus(page: Page): Promise<void> {
   });
 }
 
+/** Publishes an alert rule with `threshold`, which the log's row shows. */
+async function publishRule(page: Page, threshold: number): Promise<void> {
+  await page.evaluate(
+    ([schema, value]) =>
+      window.kernel.publish(
+        { name: 'alert-rules.v1', schema },
+        {
+          removed: false,
+          id: 'devtools-e2e',
+          symbol: 'ETH-USD',
+          metric: 'price',
+          op: 'above',
+          threshold: value,
+        },
+        { key: 'devtools-e2e' },
+      ),
+    [any, threshold] as const,
+  );
+}
+
+/**
+ * Waits until the log's filtered tap is open. The panel opens it a moment
+ * after Apply, and a tap shows only new records, so this publishes until the
+ * two newest rows are both `text`. Through the tap on every topic, still open
+ * until then, other topics' records come between them.
+ */
+async function filteredTapOpen(page: Page, publish: () => Promise<void>, text: string) {
+  const rows = panel(page).locator('[data-log-table] tbody tr');
+  await expect
+    .poll(
+      async () => {
+        await publish();
+        return (await rows.allTextContents()).slice(0, 2).filter((r) => r.includes(text)).length;
+      },
+      { intervals: [250], timeout: 15_000 },
+    )
+    .toBe(2);
+}
+
 test('without ?devtools=1 there is no panel and no panel isolate', async ({ page }) => {
   await page.goto('/isoloop/?size=lite&speed=10');
   await expect.poll(() => page.evaluate(() => window.kernel.isolates().length)).toBeGreaterThan(0);
@@ -70,23 +109,9 @@ test('the log shows live records, and keeps going through a bus restart', async 
 
   await panel(page).locator('[data-log-filter]').fill('alert-rules.v1');
   await panel(page).locator('[data-log-apply]').click();
+  await filteredTapOpen(page, () => publishRule(page, 987654321), '987654321');
   await crashBus(page);
-  await page.evaluate(
-    (schema) =>
-      window.kernel.publish(
-        { name: 'alert-rules.v1', schema },
-        {
-          removed: false,
-          id: 'devtools-e2e',
-          symbol: 'ETH-USD',
-          metric: 'price',
-          op: 'above',
-          threshold: 123456789,
-        },
-        { key: 'devtools-e2e' },
-      ),
-    any,
-  );
+  await publishRule(page, 123456789);
   await expect(
     panel(page).locator('[data-log-table] tbody tr', { hasText: '123456789' }),
   ).toHaveCount(1);

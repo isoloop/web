@@ -2,7 +2,7 @@
 
 One `kernel.request` from the main thread, the call every agent transport makes, answered by a ping isolate with no handler work ([the comparison README](../README.md#the-agent-call-cost)). Two pages: `?agent=idle` (the kernel, the bus and the ping isolate only) and the Isoloop build at 5 kHz in `matched`. 5 rounds, the pages interleaved, one at a time; per page and mode, 1,500 calls (3 bursts of 500), and 3 bursts of 1,000 calls issued back to back for the issue time.
 
-- **Machine:** the dedicated bench machine (AMD Ryzen 7 5825U), bench mode on (cores fixed at 2.0 GHz), the container pinned to `--cpuset-cpus=2,4,6,8`, image `mcr.microsoft.com/playwright:v1.65.0-noble` (Playwright 1.65.0: Chromium headless shell 158, Firefox 159), 2026-11-19.
+- **Machine:** the dedicated bench machine (an x64 laptop CPU with 8 cores, 16 threads), bench mode on (cores fixed at 2.0 GHz), the container pinned to `--cpuset-cpus=2,4,6,8`, image `mcr.microsoft.com/playwright:v1.65.0-noble` (Playwright 1.65.0: Chromium headless shell 158, Firefox 159), 2026-11-19.
 - **Library:** `@isoloop/*@0.1.0-next.5`, this repo's pin.
 - **Plant:** isoloop/web#187 at `337dc8f`, built with `PLANT_AGENT_COST=1`. The PR's later commits add these results and change comments and docs only.
 

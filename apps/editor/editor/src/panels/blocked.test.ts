@@ -40,6 +40,12 @@ describe('why the parse stopped (decision 78)', () => {
     expect(blockedText(ofFile)).toBeUndefined();
   });
 
+  it('says to reload for an engine that went down before any file (isoloop/web#546)', () => {
+    expect(blockedText({ ...progress, blocked: 'engine_down' })).toBe(
+      'The engine stopped. Reload the page to start it again.',
+    );
+  });
+
   it('keeps the other codes’ text, whatever the record names', () => {
     for (const code of ['open_elsewhere', 'no_space'] as const) {
       expect(blockedText({ ...ofFile, blocked: code })).toBe(BLOCKED_TEXT[code]);
