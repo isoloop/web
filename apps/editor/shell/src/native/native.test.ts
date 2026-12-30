@@ -100,13 +100,13 @@ describe('the native store once the engine is down for good (isoloop/web#526)', 
     expect(store.progress.get()).toMatchObject({ id: 'f1', lines: 3, blocked: 'engine_down' });
   });
 
-  it('says nothing when no file was open, or the engine never started', () => {
+  it('repeats a record that names no file when none did, and says nothing when the engine never started (isoloop/web#546)', () => {
     const store = createParseStore(() => {});
     store.failed('gone');
     expect(store.progress.get()).toBeUndefined();
     store.started();
     store.failed('gone');
-    expect(store.progress.get()).toEqual(STARTED);
+    expect(store.progress.get()).toEqual({ ...STARTED, blocked: 'engine_down' });
   });
 
   it('hears it from the worker’s fourth crash in a row, and not before', () => {

@@ -4,6 +4,8 @@
 // `blocked: 'engine_down'`. The output viewer then knows that a count of part
 // of the file will never be finished. Not the last record as it is: a
 // restarted engine's first names no file, and the viewer keeps its lines then.
+// Only when no record ever named a file does it repeat one that names none, so
+// the editor says that the engine stopped then too (isoloop/web#546).
 //
 // The Isoloop build publishes it on the bus (`watchEngineDown`), and again when
 // the bus restarts, since it has lost the record then (isoloop/web#517); native +
@@ -14,10 +16,10 @@ import type { KernelEvents } from '@isoloop/host';
 import type { parseProgress, Progress } from 'editor-contracts';
 import type { KernelBus } from 'editor-contracts/bus';
 
-/** The newest progress that named a file, and what to say on it once the engine is down. */
+/** The newest progress that named a file, or the newest while none has, and what to say on it once the engine is down. */
 export interface LastNamed {
   heard(progress: Progress): void;
-  /** The record that says the engine is down, or `undefined` when no record ever named a file. */
+  /** The record that says the engine is down, or `undefined` when none was ever heard: the engine never started. */
   down(): Progress | undefined;
 }
 
@@ -25,7 +27,7 @@ export function lastNamed(): LastNamed {
   let last: Progress | undefined;
   return {
     heard(progress) {
-      if (progress.id !== undefined) last = progress;
+      if (progress.id !== undefined || last?.id === undefined) last = progress;
     },
     down: () => last && { ...last, blocked: 'engine_down' },
   };
@@ -41,8 +43,8 @@ export type DownKernel = Pick<KernelBus, 'subscribe' | 'publish'> & {
 
 /**
  * Publishes `engine_down` on `parse.progress` once the kernel says the engine
- * is down for good. Made before the engine is spawned, so every record that
- * names a file is heard.
+ * is down for good. Made before the engine is spawned, so every record is
+ * heard.
  *
  * What the page has heard can be behind the bus then, so it reads the topic
  * once more first. The kernel ends the engine's connection before
