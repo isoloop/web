@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { draws } from './canvas';
 
 /** The "good" input-latency threshold (INP ≤ 200 ms, design §9). */
 const INPUT_BUDGET_MS = 200;
@@ -17,6 +18,7 @@ const withinBudget = (ms: number): void => {
 const BLOCK_MS = 3_000;
 
 const slot = (page: Page, name: string): Locator => page.locator(`[data-slot="${name}"]`);
+const chart = (page: Page, name: string): Locator => slot(page, name).locator('canvas');
 const stress = (page: Page, name: string, what: 'block' | 'crash' | 'flood'): Locator =>
   slot(page, name).locator(`button[name="stress-${what}"]`);
 
@@ -33,15 +35,6 @@ async function inputLatency(page: Page, text: string): Promise<number> {
   return Date.now() - t0;
 }
 
-/** Waits until a chart's pixels change. */
-async function draws(page: Page, name: string): Promise<void> {
-  const canvas = slot(page, name).locator('canvas');
-  const before = await canvas.screenshot();
-  await expect
-    .poll(async () => Buffer.compare(await canvas.screenshot(), before) !== 0, { timeout: 10_000 })
-    .toBe(true);
-}
-
 test.describe('isoloop', () => {
   test('blocking one chart keeps input on the others within budget, and shows it busy', async ({
     page,
@@ -53,17 +46,23 @@ test.describe('isoloop', () => {
     withinBudget(ms);
     // The host's busy overlay (its text is CSS content), within design §9's 500 ms plus slack.
     await expect(slot(page, 'price').locator('.iso-busy')).toBeVisible({ timeout: 1_500 });
-    await draws(page, 'spread');
+    await draws(chart(page, 'spread'));
   });
 
   test('a crashed chart leaves the others drawing, and comes back', async ({ page }) => {
     await page.goto('/isoloop/?size=lite&speed=10');
-    await draws(page, 'price');
+    const price = chart(page, 'price');
+    await draws(price);
+    const crashed = await price.elementHandle();
     await stress(page, 'price', 'crash').click();
-    await Promise.all([draws(page, 'spread'), draws(page, 'volume')]);
-    // The host restarts the isolate, which draws again.
-    await expect(slot(page, 'price').locator('canvas')).toBeVisible({ timeout: 10_000 });
-    await draws(page, 'price');
+    await Promise.all([draws(chart(page, 'spread')), draws(chart(page, 'volume'))]);
+    // The host restarts the isolate, which draws again, on a new canvas: the
+    // crashed one stays on the page until then.
+    await expect
+      .poll(() => crashed?.evaluate((el) => el.isConnected), { timeout: 10_000 })
+      .toBe(false);
+    await expect(price).toBeVisible({ timeout: 10_000 });
+    await draws(price);
   });
 });
 
@@ -84,7 +83,7 @@ test.describe('native', () => {
     await page.goto('/native/?size=lite&speed=10');
     await stress(page, 'price', 'crash').click();
     await expect(slot(page, 'price')).toContainText('price crashed');
-    await Promise.all([draws(page, 'spread'), draws(page, 'volume')]);
+    await Promise.all([draws(chart(page, 'spread')), draws(chart(page, 'volume'))]);
   });
 });
 
@@ -98,6 +97,6 @@ for (const build of ['isoloop', 'native'] as const) {
     await expect(stress(page, 'trades', 'flood')).toHaveAttribute('aria-pressed', 'true');
     const ms = await inputLatency(page, '2');
     withinBudget(ms);
-    await draws(page, 'spread');
+    await draws(chart(page, 'spread'));
   });
 }

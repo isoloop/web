@@ -8,6 +8,14 @@ const ENGINES = [
   ['firefox', 'Desktop Firefox'],
   ['webkit', 'Desktop Safari'],
 ] as const;
+// The tests read the charts' pixels. An isolate draws its chart in a worker,
+// and to read such a canvas Firefox stops the page until that worker answers.
+// Now and then no answer comes, and Firefox gives up only after 10 s, with the
+// page frozen that long. This makes it give up after 250 ms; e2e/canvas.ts
+// then reads again. The app never reads its canvases.
+const FIREFOX = {
+  launchOptions: { firefoxUserPrefs: { 'gfx.offscreencanvas.snapshot-timeout-ms': 250 } },
+};
 const LOAD = /(stress|table|budget)\.spec\.ts$/;
 const COMPARISON = /comparison\.spec\.ts$/;
 const LIVE = process.env['LIVE_URL'];
@@ -52,10 +60,13 @@ export default defineConfig({
   // (M3f, comparison/run.ts): one page at a time, on demand
   // (.github/workflows/comparison.yml), never in the default run.
   projects: [
-    ...ENGINES.flatMap(([name, device]) => [
-      { name, use: { ...devices[device] }, testIgnore: [LOAD, COMPARISON] },
-      { name: `${name}-load`, use: { ...devices[device] }, testMatch: LOAD },
-    ]),
+    ...ENGINES.flatMap(([name, device]) => {
+      const use = { ...devices[device], ...(name === 'firefox' ? FIREFOX : {}) };
+      return [
+        { name, use, testIgnore: [LOAD, COMPARISON] },
+        { name: `${name}-load`, use, testMatch: LOAD },
+      ];
+    }),
     { name: 'comparison', use: { ...devices['Desktop Chrome'] }, testMatch: COMPARISON },
     {
       name: 'comparison-firefox',
