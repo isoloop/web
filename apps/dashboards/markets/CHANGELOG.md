@@ -1,5 +1,11 @@
 # markets
 
+## 0.9.4
+
+### Patch Changes
+
+- 6159f07: In the spread and VWAP charts, the latest value no longer overlaps the chart's title.
+
 ## 0.9.3
 
 ### Patch Changes
