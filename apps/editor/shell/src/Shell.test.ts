@@ -127,6 +127,9 @@ describe('the status bar’s progress for the open file', () => {
 
   it('shows nothing for a file opened after the engine stopped for good', () => {
     expect(forOpenFile(of('a'), 'b', true)).toBeUndefined();
+    // No file was open before it stopped, so its last record names none.
+    expect(forOpenFile(of(), 'b', true)).toBeUndefined();
+    expect(forOpenFile(of(), undefined, true)).toEqual(of());
     // The file that was open when it stopped keeps its figure.
     expect(forOpenFile(of('a'), 'a', true)).toEqual(of('a'));
   });
