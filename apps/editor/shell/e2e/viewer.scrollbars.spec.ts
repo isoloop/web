@@ -2,10 +2,12 @@
 // overlay scrollbars: Chromium, without the `--hide-scrollbars` Playwright
 // starts it with. Dragging the vertical thumb only ever goes down, the last
 // line shows whole above the horizontal scrollbar, after End too for files of
-// 0, 1, 29, 30, 31 and 32 lines (30 fill the range exactly), a file that starts with
+// 0, 1, 29, 30, 31 and 32 lines, whether the parse reports each in one record
+// (30 lines fill the range exactly) or in several, a file that starts with
 // huge lines reaches its last line, and a view scrolled right stays there
 // while rows wait for their text.
 import type { Page } from '@playwright/test';
+import { LOCAL_BASES } from '../src/remotes.ts';
 import { expect, test } from './fixtures.ts';
 import {
   openBigFile,
@@ -39,6 +41,38 @@ const barHeight = (page: Page): Promise<number> =>
   port(page).evaluate(
     (el) => el.getBoundingClientRect().height - el.clientTop * 2 - el.clientHeight,
   );
+
+/**
+ * Sets the engine's clock, which decides how many records a small file's parse
+ * is reported in (isoloop/web#498). `one`: a thousand times slower, so the
+ * first slice reads the whole file, however slow the machine. `several`: 4 ms
+ * further on at each read, so the first slice ends partway.
+ */
+async function setRecords(page: Page, records: 'one' | 'several'): Promise<void> {
+  const clock = records === 'one' ? 'now() / 1000' : 'now() + (reads += 1) * 4';
+  const shim = `(() => {
+  // The engine's worker only, not the page.
+  if (globalThis.document) return;
+  const now = performance.now.bind(performance);
+  let reads = 0;
+  performance.now = () => ${clock};
+})();
+`;
+  await page.context().route(`${LOCAL_BASES.engine}remoteEntry.js`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: shim + (await response.text()) });
+  });
+}
+
+/** Presses End, and waits until the viewport is at its range's end and the viewer has drawn there. */
+async function pressEnd(page: Page): Promise<void> {
+  await port(page).evaluate((el) => el.focus({ preventScroll: true }));
+  await page.keyboard.press('End');
+  await expect
+    .poll(() => port(page).evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+    .toBeLessThan(1);
+  await settled(page);
+}
 
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
@@ -98,41 +132,40 @@ for (const editor of ['isolate', 'main'] as const) {
       expect(await roomBelow(page, 100)).toBeGreaterThanOrEqual(20);
     });
 
-    test('after End, the last line shows whole above the scrollbar for any line count', async ({
-      page,
-    }) => {
-      for (const lines of [0, 1, 29, 30, 31, 32]) {
-        // oxlint-disable-next-line no-await-in-loop
-        const id = await openTagged(page, 'z'.repeat(400), lines);
-        // oxlint-disable-next-line no-await-in-loop
-        await expect(viewer(page)).toHaveAttribute('data-file', id);
-        // oxlint-disable-next-line no-await-in-loop
-        await expect.poll(() => total(page)).toBe(lines);
-        if (lines === 0) {
-          // oxlint-disable-next-line no-await-in-loop
-          await expect(viewer(page).locator('[data-lines]')).toHaveText('0 lines');
-          // oxlint-disable-next-line no-await-in-loop
-          await expect(viewer(page).locator('.viewer-row')).toHaveCount(0);
-          continue;
+    for (const records of ['one', 'several'] as const)
+      test(`after End, the last line shows whole above the scrollbar for any line count, parsed in ${records === 'one' ? 'one record' : 'several records'}`, async ({
+        page,
+      }) => {
+        await setRecords(page, records);
+        // The engine's clock is set as its remote loads.
+        await page.reload();
+        await expect(page.getByRole('status').locator('[data-engine]')).toHaveAttribute(
+          'data-engine',
+          'ready',
+        );
+        /* oxlint-disable eslint/no-await-in-loop -- one file after the other, on one page */
+        for (const lines of [0, 1, 29, 30, 31, 32]) {
+          const id = await openTagged(page, 'z'.repeat(400), lines);
+          await expect(viewer(page)).toHaveAttribute('data-file', id);
+          await expect.poll(() => total(page)).toBe(lines);
+          if (lines === 0) {
+            await expect(viewer(page).locator('[data-lines]')).toHaveText('0 lines');
+            await expect(viewer(page).locator('.viewer-row')).toHaveCount(0);
+            continue;
+          }
+          // One record for the whole file: the range is its lines' own height.
+          // A first record of part of it is a sample, which leaves more room.
+          const height = Number(await viewer(page).getAttribute('data-height'));
+          if (records === 'one' || lines === 1) expect(height).toBe(lines * 20);
+          else expect(height).toBeGreaterThan(lines * 20);
+          await pressEnd(page);
+          const last = viewer(page).locator(`.viewer-row[data-line="${lines}"]`);
+          await expect(last.locator('.viewer-text')).toContainText(`{"n":${lines},`);
+          expect(await barHeight(page)).toBeGreaterThan(2);
+          expect(await roomBelow(page, lines), `${lines} lines`).toBeGreaterThanOrEqual(20);
         }
-        // One record for the whole file: the range is its lines' own height.
-        // oxlint-disable-next-line no-await-in-loop
-        await expect(viewer(page)).toHaveAttribute('data-height', String(lines * 20));
-        // oxlint-disable-next-line no-await-in-loop
-        await port(page).evaluate((el) => el.focus({ preventScroll: true }));
-        // oxlint-disable-next-line no-await-in-loop
-        await page.keyboard.press('End');
-        // oxlint-disable-next-line no-await-in-loop
-        await settled(page);
-        const last = viewer(page).locator(`.viewer-row[data-line="${lines}"]`);
-        // oxlint-disable-next-line no-await-in-loop
-        await expect(last.locator('.viewer-text')).toContainText(`{"n":${lines},`);
-        // oxlint-disable-next-line no-await-in-loop
-        expect(await barHeight(page)).toBeGreaterThan(2);
-        // oxlint-disable-next-line no-await-in-loop
-        expect(await roomBelow(page, lines), `${lines} lines`).toBeGreaterThanOrEqual(20);
-      }
-    });
+        /* oxlint-enable eslint/no-await-in-loop */
+      });
 
     test('a file that starts with huge lines reaches its last line with End', async ({ page }) => {
       test.setTimeout(120_000);
