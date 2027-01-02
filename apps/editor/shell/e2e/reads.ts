@@ -1,5 +1,6 @@
 // Counts the reads of files the page and its workers make, and slows them or
-// makes them fail: an output that starts again reads the file again.
+// makes them fail: an output that starts again reads the file again. Also drops
+// the engine's page replies.
 import type { Page } from '@playwright/test';
 
 const READ_MS = 500;
@@ -37,3 +38,45 @@ export async function readsSoFar(page: Page): Promise<number> {
   ]);
   return all.reduce((a, b) => a + b, 0);
 }
+
+/**
+ * Drops the engine's page replies that have `text` in them, as if it crashed
+ * before it sent them: with real timing that moment is too short to hit
+ * (isoloop/web#520). In native + worker a restarted engine gets a new worker,
+ * which sends as usual. In the default build the bus's worker drops them too,
+ * so it goes on after the engine restarts.
+ */
+export const dropReplies = (page: Page, text: string) =>
+  Promise.all(
+    page.workers().map((w) =>
+      w.evaluate((want) => {
+        Reflect.set(globalThis, 'dropped', 0);
+        // A worker's own postMessage (native + worker), and a port's (the bus).
+        for (const target of [globalThis, MessagePort.prototype]) {
+          const post: unknown = Reflect.get(target, 'postMessage');
+          if (typeof post !== 'function') continue;
+          Reflect.set(target, 'postMessage', function drop(this: unknown, ...args: unknown[]) {
+            let sent = '';
+            try {
+              sent = JSON.stringify(args[0]) ?? '';
+            } catch {
+              // Not a page reply: those are plain data.
+            }
+            if (sent.includes('"lines":[') && sent.includes(want)) {
+              Reflect.set(globalThis, 'dropped', Number(Reflect.get(globalThis, 'dropped')) + 1);
+              return;
+            }
+            Reflect.apply(post, this ?? globalThis, args);
+          });
+        }
+      }, text),
+    ),
+  );
+
+/** How many replies {@link dropReplies} has dropped. */
+export const dropped = async (page: Page): Promise<number> => {
+  const each = await Promise.all(
+    page.workers().map((w) => w.evaluate(() => Number(Reflect.get(globalThis, 'dropped') ?? 0))),
+  );
+  return each.reduce((a, b) => a + b, 0);
+};

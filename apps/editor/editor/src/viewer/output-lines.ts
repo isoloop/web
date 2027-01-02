@@ -23,6 +23,7 @@
 import type { Progress } from 'editor-contracts';
 import { LAST_ROWS, MAX_SCROLL_PX, ROW_PX, VIEW_PX } from './geometry.ts';
 import type { Mark } from './lines.ts';
+import type { Pages } from './pages.ts';
 
 /** Output lines the range holds as their own height: its first half. */
 export const HALF_LINES = 200_000;
@@ -90,19 +91,20 @@ export const isPartial = (output: OutputLines): boolean =>
  * the engine crashed before it sent them (isoloop/web#520). None are shown
  * then, as for a partial count ({@link isPartial}). After an ordinary stop
  * only an engine with no output says so (`empty`), since the lines may still
- * be on their way; one that is down for good sends nothing more. An output
+ * be on their way; one that is down for good sends nothing more, and a bus that
+ * refuses requests (`refused`) brings nothing more (isoloop/web#547). An output
  * with no lines has none to miss. Once any final line has come, the count
  * stays.
  */
 export const isLost = (
   output: OutputLines,
-  pages: { readonly loaded: boolean; readonly empty: boolean; readonly down: boolean },
+  pages: Pick<Pages, 'loaded' | 'empty' | 'down' | 'refused'>,
 ): boolean =>
   output.aggregate &&
   output.done &&
   output.count > 0 &&
   !pages.loaded &&
-  (pages.down || (output.stopped && pages.empty));
+  (pages.down || pages.refused || (output.stopped && pages.empty));
 
 /** The anchor's byte and the span of input bytes the second half covers. */
 function span(output: OutputLines): { from: number; bytes: number } {

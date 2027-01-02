@@ -19,6 +19,7 @@ import {
   summary,
   typeQuery,
 } from './output-file.ts';
+import { dropped, dropReplies } from './reads.ts';
 
 /** About 13 MB of `long` lines, which the engine reads in pieces of 1 MB. */
 const LINES = 60_000;
@@ -81,48 +82,6 @@ const workerReads = (page: Page, how: 'slow' | 'fail') =>
       ),
     ),
   );
-
-/**
- * Drops the engine's page replies that have `text` in them, as if it crashed
- * before it sent them: with real timing that moment is too short to hit
- * (isoloop/web#520). In native + worker a restarted engine gets a new worker,
- * which sends as usual. In the default build the bus's worker drops them too,
- * so it goes on after the engine restarts.
- */
-const dropReplies = (page: Page, text: string) =>
-  Promise.all(
-    page.workers().map((w) =>
-      w.evaluate((want) => {
-        Reflect.set(globalThis, 'dropped', 0);
-        // A worker's own postMessage (native + worker), and a port's (the bus).
-        for (const target of [globalThis, MessagePort.prototype]) {
-          const post: unknown = Reflect.get(target, 'postMessage');
-          if (typeof post !== 'function') continue;
-          Reflect.set(target, 'postMessage', function drop(this: unknown, ...args: unknown[]) {
-            let sent = '';
-            try {
-              sent = JSON.stringify(args[0]) ?? '';
-            } catch {
-              // Not a page reply: those are plain data.
-            }
-            if (sent.includes('"lines":[') && sent.includes(want)) {
-              Reflect.set(globalThis, 'dropped', Number(Reflect.get(globalThis, 'dropped')) + 1);
-              return;
-            }
-            Reflect.apply(post, this ?? globalThis, args);
-          });
-        }
-      }, text),
-    ),
-  );
-
-/** How many replies {@link dropReplies} has dropped. */
-const dropped = async (page: Page): Promise<number> => {
-  const each = await Promise.all(
-    page.workers().map((w) => w.evaluate(() => Number(Reflect.get(globalThis, 'dropped') ?? 0))),
-  );
-  return each.reduce((a, b) => a + b, 0);
-};
 
 /** The final count of LINES lines, as a page reply's JSON has it. */
 const FINAL_COUNT = JSON.stringify(`{"count":${LINES}}`);

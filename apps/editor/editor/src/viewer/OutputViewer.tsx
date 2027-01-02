@@ -6,7 +6,8 @@
 // Above the memory cap the engine says its output can't be paged, and the
 // viewer says so in place of the lines (decision 79). A parse that stops
 // before an aggregate has read the whole file leaves no lines to show either,
-// nor does an engine that crashes before it sends a whole one's final lines.
+// nor does an engine that crashes before it sends a whole one's final lines, or
+// a bus that goes down for good before it brings them.
 import type { Progress } from 'editor-contracts';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {

@@ -21,7 +21,7 @@ import {
   summary,
   typeQuery,
 } from './output-file.ts';
-import { reads, readsSoFar } from './reads.ts';
+import { dropped, dropReplies, reads, readsSoFar } from './reads.ts';
 import { scrollTo, viewer } from './viewer-file.ts';
 
 const LINES = 60_000;
@@ -545,50 +545,109 @@ test('an engine that went down for good before any file still shows as stopped a
   await down();
 });
 
-test('once the bus is down for good, a viewer scrolled to lines that hadn’t loaded says that the engine isn’t answering', async ({
-  page,
-}) => {
-  test.setTimeout(120_000);
-  await open(page);
-  await openMade(page, 'long', LINES);
-  await outputDone(page, LINES);
-  const said = page.getByRole('status').locator('[data-failure]');
-  // The kernel restarts the bus three times, and the status bar says nothing of it.
+/** Crashes the bus three times, which the kernel restarts it from. */
+async function crashBusThrice(page: Page): Promise<void> {
   for (let n = 1; n <= 3; n += 1) {
     // oxlint-disable eslint/no-await-in-loop -- one crash, then its restart, before the next
     await crashBus(page);
-    await expect(said).toHaveCount(0);
+    await expect(page.getByRole('status').locator('[data-failure]')).toHaveCount(0);
     // oxlint-enable eslint/no-await-in-loop
   }
-  const loaded = await buses(page);
+}
+
+/** Crashes the bus a fourth time, which leaves it down, and waits until the status bar says so, and only that. */
+async function bringBusDown(page: Page): Promise<void> {
   await throwInBus(page);
   await expect
     .poll(() => page.workers().filter((w) => /\/bus-worker-/.test(w.url())).length)
     .toBe(0);
-  // The fourth crash leaves it down: the status bar says so (isoloop/web#547), and only that.
-  await expect(said).toHaveText(['The bus stopped. Reload the page to start it again.']);
-  await expect(page.locator('.status-bar [data-failure="bus"]')).toBeVisible();
-  for (const of of ['input', 'output'] as const) {
-    const list = page.locator(`[data-viewer="${of}"]`);
-    // oxlint-disable eslint/no-await-in-loop -- one viewer, then the other
-    await list.locator('.viewer-port').evaluate((el) => {
-      el.scrollTop = el.scrollHeight;
-    });
-    await expect(list.locator('[data-unanswered]')).toHaveText(
-      'The engine isn’t answering; lines will show when it does.',
-      { timeout: 15_000 },
-    );
-    await expect(list.locator(`.viewer-row[data-line="${LINES}"]`)).toHaveAttribute(
-      'data-pending',
-      '',
-    );
-    // oxlint-enable eslint/no-await-in-loop
-  }
-  // No fifth bus: longer than the kernel waited before the last one.
-  await page.waitForTimeout(3_000);
-  expect(await buses(page)).toBe(loaded);
-  await expect(page.locator('[data-unanswered]')).toHaveCount(2);
-  await dropNew(page);
-  await expect(filesRegion(page)).toContainText('The bus is down');
-  await expect(said).toHaveText(['The bus stopped. Reload the page to start it again.']);
-});
+  await expect(page.getByRole('status').locator('[data-failure]')).toHaveText([
+    'The bus stopped. Reload the page to start it again.',
+  ]);
+}
+
+/** Longer than a page request waits for its reply, and than the wait before the next one. */
+const PAST_REQUESTS_MS = 8_000;
+
+for (const path of ['./', './?editor=main']) {
+  test(`${path}: once the bus is down for good, a viewer scrolled to lines that hadn’t loaded promises none (isoloop/web#547)`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await open(page, path);
+    await openMade(page, 'long', LINES);
+    await outputDone(page, LINES);
+    await crashBusThrice(page);
+    const loaded = await buses(page);
+    await bringBusDown(page);
+    await expect(page.locator('.status-bar [data-failure="bus"]')).toBeVisible();
+    const lists = (['input', 'output'] as const).map((of) => page.locator(`[data-viewer="${of}"]`));
+    for (const list of lists)
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one viewer, then the other
+      await list.locator('.viewer-port').evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+    for (const list of lists)
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one viewer, then the other
+      await expect(list).not.toHaveAttribute('data-page-failed', '0', { timeout: 15_000 });
+    await page.waitForTimeout(PAST_REQUESTS_MS);
+    await expect(page.locator('[data-unanswered]')).toHaveCount(0);
+    for (const list of lists) {
+      // oxlint-disable eslint/no-await-in-loop -- one viewer, then the other
+      await expect(list.locator(`.viewer-row[data-line="${LINES}"]`)).toHaveAttribute(
+        'data-pending',
+        '',
+      );
+      await expect(list.locator('[data-lines]')).toHaveText(`${LINES.toLocaleString('en')} lines`);
+      // oxlint-enable eslint/no-await-in-loop
+    }
+    // No fifth bus: longer than the kernel waited before the last one.
+    expect(await buses(page)).toBe(loaded);
+    await dropNew(page);
+    await expect(filesRegion(page)).toContainText('The bus is down');
+    await expect(page.getByRole('status').locator('[data-failure]')).toHaveText([
+      'The bus stopped. Reload the page to start it again.',
+    ]);
+  });
+
+  test(`${path}: a whole count whose final line never came shows no lines once the bus is down for good (isoloop/web#547)`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await open(page, path);
+    await openMade(page, 'long', LINES);
+    await outputDone(page, LINES);
+    await crashBusThrice(page);
+    await dropReplies(page, JSON.stringify(`{"count":${LINES}}`));
+    await typeQuery(page, '| count');
+    await outputDone(page, 1);
+    await expect.poll(() => dropped(page)).toBeGreaterThan(0);
+    await expect(lineOne(page)).toHaveText('');
+    await expect(heading(page)).toHaveText('1 lines');
+    await bringBusDown(page);
+    const gone = async () => {
+      await expect(heading(page)).toHaveText('Lines not shown', { timeout: 20_000 });
+      await expect(output(page)).toHaveAttribute('data-unavailable', 'incomplete_aggregate');
+      await expect(output(page).locator('.viewer-row')).toHaveCount(0);
+      await expect(page.locator('[data-unanswered]')).toHaveCount(0);
+    };
+    await gone();
+    await page.waitForTimeout(PAST_REQUESTS_MS);
+    await gone();
+  });
+
+  test(`${path}: a whole count stays once the bus is down for good`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await open(page, path);
+    await openMade(page, 'long', LINES);
+    await outputDone(page, LINES);
+    await typeQuery(page, '| count');
+    await outputDone(page, 1);
+    await expect(lineOne(page)).toHaveText(`{"count":${LINES}}`);
+    await crashBusThrice(page);
+    await bringBusDown(page);
+    await page.waitForTimeout(PAST_REQUESTS_MS);
+    await expect(heading(page)).toHaveText('1 lines');
+    await expect(lineOne(page)).toHaveText(`{"count":${LINES}}`);
+  });
+}
