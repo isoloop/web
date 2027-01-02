@@ -45,11 +45,12 @@ const barHeight = (page: Page): Promise<number> =>
 /**
  * Sets the engine's clock, which decides how many records a small file's parse
  * is reported in (isoloop/web#498). `one`: a thousand times slower, so the
- * first slice reads the whole file, however slow the machine. `several`: 4 ms
- * further on at each read, so the first slice ends partway.
+ * first slice reads the whole file, however slow the machine. `several`: only
+ * counted, 8 ms further on at each read, so a 10 ms slice has time for one
+ * batch of lines (16), whatever the real time.
  */
 async function setRecords(page: Page, records: 'one' | 'several'): Promise<void> {
-  const clock = records === 'one' ? 'now() / 1000' : 'now() + (reads += 1) * 4';
+  const clock = records === 'one' ? 'now() / 1000' : '(reads += 1) * 8';
   const shim = `(() => {
   // The engine's worker only, not the page.
   if (globalThis.document) return;
