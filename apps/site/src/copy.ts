@@ -462,7 +462,7 @@ export const compared = {
 
 // Sources, at the library pin (apps/site/library.lock): DEFAULT_SUPERVISOR_CONFIG
 // and DEFAULT_BACKOFF (packages/host/src/supervisor), KernelConfig and
-// IsolateManifest (packages/host/src/kernel.ts), SubscribeOptions and
+// IsolateManifest (packages/host/src/kernel/kernel-types.ts), SubscribeOptions and
 // BusClientOptions (packages/runtime/src/bus-client.ts), DEFAULT_COMMIT_INTERVAL_MS
 // (packages/protocol/src/commits.ts); ADRs 0007 (the bus crash), 0008 (isolates
 // and surfaces), 0010 and 0011 (the render bridge), 0015 (visual pools);
@@ -803,7 +803,7 @@ export const howItWorks = {
       pool: 'On its own worker, a crash restarts that isolate alone. In a pool, what restarts depends on who failed. An error the runtime can pin on one member restarts that member alone: `start()` throwing, an error the member reports with `ctx.reportError`, or a render error the React or Preact adapter catches (the adapters report it that way). A block, or a plain throw from an event handler, a timer or a scheduler the members share, is the worker’s error: the worker goes down, and every member restarts in a new one.',
     },
     // Sources: ADR 0007 (durability, group commit, reattach, dedup, safe mode),
-    // KernelEvents `bus:*` and IsolateManifest `bus.onReset` (packages/host/src/kernel.ts),
+    // KernelEvents `bus:*` and IsolateManifest `bus.onReset` (packages/host/src/kernel/kernel-types.ts),
     // SubscribeOptions `onReset`, the broker's `quota_exceeded`.
     busCrash: {
       heading: 'Persistence and bus crashes',
