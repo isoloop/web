@@ -52,6 +52,22 @@ describe('the query box publishes (decision 90)', () => {
     expect(published).toEqual([]);
   });
 
+  it('publishes nothing while text is composed, and the last text a pause after it ends (isoloop/web#442)', () => {
+    const { box, published } = publisher();
+    box.update('msg=a');
+    // The composition starts before the pause has passed, and its text stays for a while.
+    expect(box.update('msg=ab', true).ok).toBe(true);
+    vi.advanceTimersByTime(PUBLISH_AFTER_MS * 10);
+    expect(published).toEqual([]);
+    // An error shows while composing too.
+    expect(box.update('msg=a,', true).ok).toBe(false);
+    box.update('msg=abc');
+    vi.advanceTimersByTime(PUBLISH_AFTER_MS - 1);
+    expect(published).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(plans(published)).toEqual([{ filter: [{ field: 'msg', eq: 'abc' }] }]);
+  });
+
   it('publishes one plan for quick keystrokes, the last text, once typing pauses', () => {
     const { box, published } = publisher();
     // Every prefix of this from `level=e` on compiles, so each keystroke would publish without the wait.

@@ -21,8 +21,12 @@ export type PublishedPlan = QueryPlan & { planId: string };
 
 /** The query box's publishing, apart from the page. */
 export interface QueryPublisher {
-  /** Compiles `text`; a valid plan is published once `update` isn't called again for the delay. */
-  update: (text: string) => QueryResult;
+  /**
+   * Compiles `text`; a valid plan is published once `update` isn't called
+   * again for the delay. Nothing is published for text that is still being
+   * composed (`composing`, as with an IME): the next `update` without it does.
+   */
+  update: (text: string, composing?: boolean) => QueryResult;
   /**
    * Takes the query the output already follows, which an editor before this
    * one published, as the last one published: typing the same plan then
@@ -66,10 +70,10 @@ export function queryPublisher(
     timer = undefined;
   };
   return {
-    update: (text) => {
+    update: (text, composing = false) => {
       stop();
       const result = compileQuery(text);
-      if (result.ok) {
+      if (result.ok && !composing) {
         const { plan } = result;
         timer = setTimeout(() => {
           timer = undefined;
