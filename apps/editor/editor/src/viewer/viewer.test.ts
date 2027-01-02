@@ -531,6 +531,36 @@ describe('createPages', () => {
     expect(e.pages.line(0)?.text).toBe(text(0));
   });
 
+  it('promises no lines once the bus refuses a request, by its code, until a reply comes (isoloop/web#547)', async () => {
+    const e = fakeEngine(1_000);
+    const fail = async (error: Error): Promise<void> => {
+      e.pending.splice(0).forEach((p) => p.reject(error));
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+    e.pages.show(400, 410, 1_000);
+    // The message says it, the code doesn't.
+    await fail(Object.assign(new Error('bus_unavailable'), { code: 'timeout' }));
+    expect(e.pages.refused).toBe(false);
+    expect(e.pages.unanswered).toBe(true);
+    let before = e.changes;
+    e.tick(MAX_RETRY_MS);
+    await fail(Object.assign(new Error('any'), { code: 'bus_unavailable' }));
+    expect(e.pages.refused).toBe(true);
+    expect(e.pages.unanswered).toBe(false);
+    expect(e.changes).toBe(before + 1);
+    // A later timeout doesn't bring the promise back.
+    e.tick(MAX_RETRY_MS);
+    await fail(Object.assign(new Error('any'), { code: 'timeout' }));
+    expect(e.pages.unanswered).toBe(false);
+    before = e.changes;
+    e.tick(MAX_RETRY_MS);
+    await e.flush();
+    expect(e.pages.refused).toBe(false);
+    expect(e.changes).toBeGreaterThan(before);
+    expect(e.pages.line(400)?.text).toBe(text(400));
+  });
+
   it('asks at once for what the view and a probe still want if the engine comes back', async () => {
     const e = fakeEngine(1_000);
     e.pages.show(400, 410, 1_000);

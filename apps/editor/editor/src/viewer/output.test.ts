@@ -1101,8 +1101,29 @@ describe('a whole count whose final lines never came (isoloop/web#520)', () => {
     expect(isLost(fresh, restarted.pages)).toBe(true);
   });
 
+  it('hides it once the bus refuses a request, with no stop, and not when a request only times out (isoloop/web#547)', async () => {
+    const { pages, pending, tick, whole, final } = await finishing();
+    final.reject(Object.assign(new Error('No reply'), { code: 'timeout' }));
+    await settle();
+    expect(isLost(whole, pages)).toBe(false);
+    tick(RETRY_MS);
+    pending.splice(0)[0]?.reject(Object.assign(new Error('any'), { code: 'bus_unavailable' }));
+    await settle();
+    expect(whole.stopped).toBe(false);
+    expect(isLost(whole, pages)).toBe(true);
+    // A count whose final line came stays.
+    const kept = await finishing();
+    kept.final.resolve(reply(['{"count":60000}']));
+    await settle();
+    kept.pages.probe();
+    kept.pending.splice(0)[0]?.reject(Object.assign(new Error('any'), { code: 'bus_unavailable' }));
+    await settle();
+    expect(kept.pages.refused).toBe(true);
+    expect(isLost(kept.whole, kept.pages)).toBe(false);
+  });
+
   it('leaves "0 lines" for a count by with no groups, and a plain query’s lines', () => {
-    const none = { loaded: false, empty: true };
+    const none = { loaded: false, empty: true, refused: true };
     for (const opts of [failed, down]) {
       const groups = followOutput(feed([[SIZE, 0]], NO_OUTPUT, count), record(SIZE, 0, opts));
       expect(groups.output).toMatchObject({ done: true, count: 0 });

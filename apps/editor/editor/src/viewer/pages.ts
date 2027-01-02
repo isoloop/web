@@ -128,9 +128,15 @@ export interface Pages {
   /**
    * The view has lines missing, and a request for lines has failed since the
    * last reply: the engine isn't answering. False while every line in view is
-   * there, whatever became of a request for others (isoloop/web#551).
+   * there, whatever became of a request for others (isoloop/web#551), and once
+   * the bus {@link refused} one: no lines will show then.
    */
   readonly unanswered: boolean;
+  /**
+   * The bus refused a request with `bus_unavailable`, as it does every one
+   * once it's down for good (isoloop/web#547). Until a reply comes.
+   */
+  readonly refused: boolean;
   /** Why the lines can't be paged, from a reply, until the next `reset` or `resume`. */
   readonly unavailable: PageReply['unavailable'];
   /** A line has come since the last `reset` or `refresh`. */
@@ -162,6 +168,10 @@ export function hearDown(pages: Pick<Pages, 'setDown'>, progress: Progress | und
   if (progress) pages.setDown(progress.blocked === 'engine_down');
 }
 
+/** Whether a request failed with the bus's `bus_unavailable`, by its code: messages can change. */
+const isRefusal = (e: unknown): boolean =>
+  typeof e === 'object' && e !== null && 'code' in e && e.code === 'bus_unavailable';
+
 const blockOf = (index: number): number => Math.floor(index / BLOCK_LINES);
 
 export function createPages(options: PagesOptions): Pages {
@@ -184,6 +194,8 @@ export function createPages(options: PagesOptions): Pages {
   let outstanding = 0;
   /** Failed requests since the last reply. */
   let failures = 0;
+  /** The bus refused a request, and no reply has come since. */
+  let refused = false;
   /** A reply said the lines can't be paged: nothing more is asked until a reset. */
   let unavailable: PageReply['unavailable'];
   /** The probe wanted now, waiting for a slot, its reply or a retry; a new object for each. */
@@ -227,7 +239,14 @@ export function createPages(options: PagesOptions): Pages {
     }
     return false;
   };
-  const unanswered = (): boolean => failures > 0 && missing();
+  const unanswered = (): boolean => failures > 0 && !refused && missing();
+
+  /** Notes whether the bus refused the last request, and redraws on a change. */
+  const setRefused = (on: boolean): void => {
+    if (on === refused) return;
+    refused = on;
+    onChange();
+  };
 
   /** Keeps the blocks nearest the view, dropping the farthest past KEEP_BLOCKS. */
   const trim = (): void => {
@@ -278,6 +297,7 @@ export function createPages(options: PagesOptions): Pages {
       (reply) => {
         outstanding -= 1;
         if (stopped) return;
+        setRefused(false);
         if (probing === mine) {
           probing = undefined;
           if (reply.unavailable !== undefined) {
@@ -290,9 +310,10 @@ export function createPages(options: PagesOptions): Pages {
         }
         pump();
       },
-      () => {
+      (e: unknown) => {
         outstanding -= 1;
         if (stopped) return;
+        if (isRefusal(e)) setRefused(true);
         if (probing === mine) {
           mine.failures += 1;
           later(
@@ -352,6 +373,7 @@ export function createPages(options: PagesOptions): Pages {
         (reply) => {
           outstanding -= 1;
           if (stopped) return;
+          setRefused(false);
           if (asked !== generation) return pump();
           asking.delete(block);
           const wasFailing = failures > 0;
@@ -360,9 +382,10 @@ export function createPages(options: PagesOptions): Pages {
           if (wasFailing) onChange();
           pump();
         },
-        () => {
+        (e: unknown) => {
           outstanding -= 1;
           if (stopped) return;
+          if (isRefusal(e)) setRefused(true);
           if (asked !== generation) return pump();
           asking.delete(block);
           reads.failed += 1;
@@ -453,6 +476,9 @@ export function createPages(options: PagesOptions): Pages {
     reads,
     get unanswered() {
       return unanswered();
+    },
+    get refused() {
+      return refused;
     },
     get unavailable() {
       return unavailable;
