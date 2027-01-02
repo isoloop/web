@@ -174,9 +174,9 @@ for (const editor of ['isolate', 'main'] as const) {
   });
 }
 
-// Chromium's DevTools protocol composes text as an IME does. Firefox and WebKit
-// have no such call here, so there the test sends the page's own events, in
-// the order each of them does.
+// Both orders of the last two events run in every browser, since browsers
+// differ in it. Chromium's run with "compositionend" last composes through the
+// DevTools protocol, as an IME does. Every other run sends the page its own events.
 for (const last of ['input', 'compositionend'] as const)
   test(`editor=main: text being composed is published only once the composition ends, with "${last}" the last event (isoloop/web#442)`, async ({
     page,
