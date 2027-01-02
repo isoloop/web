@@ -10,7 +10,7 @@ import type { Progress } from 'editor-contracts';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { follow, isDone, NO_LINES, roomOf, topLine, type Lines } from './lines.ts';
 import { createPages, hearDown, type RequestPage } from './pages.ts';
-import { ViewerList } from './ViewerList.tsx';
+import { beforeFile, ViewerList } from './ViewerList.tsx';
 
 export type InputViewerProps = {
   /** The engine's newest `parse.progress`, or `undefined` before it has one. */
@@ -45,7 +45,11 @@ export function InputViewer({ progress, request }: InputViewerProps) {
       title="Input"
       label="Input lines"
       listKey={lines.id}
-      status={lines.id === undefined ? 'No file yet' : `${lines.count.toLocaleString('en')} lines`}
+      status={
+        lines.id === undefined
+          ? beforeFile(progress, 'No file yet')
+          : `${lines.count.toLocaleString('en')} lines`
+      }
       total={lines.count}
       heightPx={lines.heightPx ?? 0}
       done={isDone(lines)}
