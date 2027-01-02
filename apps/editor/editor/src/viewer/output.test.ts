@@ -1122,6 +1122,23 @@ describe('a whole count whose final lines never came (isoloop/web#520)', () => {
     expect(isLost(kept.whole, kept.pages)).toBe(false);
   });
 
+  it('takes a refusal back once a probe is answered, with no other request on the way (isoloop/web#547)', async () => {
+    const { pages, pending, tick, changes } = harness();
+    pages.probe();
+    pending.splice(0)[0]?.reject(Object.assign(new Error('any'), { code: 'bus_unavailable' }));
+    await settle();
+    expect(pages.refused).toBe(true);
+    const before = changes();
+    tick(RETRY_MS);
+    const [again, ...others] = pending.splice(0);
+    expect(others).toEqual([]);
+    // A line, so only the refusal's end redraws.
+    again?.resolve(reply(['{"count":60000}']));
+    await settle();
+    expect(pages.refused).toBe(false);
+    expect(changes()).toBe(before + 1);
+  });
+
   it('leaves "0 lines" for a count by with no groups, and a plain query’s lines', () => {
     const none = { loaded: false, empty: true, refused: true };
     for (const opts of [failed, down]) {
