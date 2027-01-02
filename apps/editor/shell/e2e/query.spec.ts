@@ -173,3 +173,57 @@ for (const editor of ['isolate', 'main'] as const) {
     expect(lines.size).toBeGreaterThan(1);
   });
 }
+
+// Chromium's DevTools protocol composes text as an IME does. Firefox and WebKit
+// have no such call here, so there the test sends the page's own events, in
+// the order each of them does.
+for (const last of ['input', 'compositionend'] as const)
+  test(`editor=main: text being composed is published only once the composition ends, with "${last}" the last event (isoloop/web#442)`, async ({
+    page,
+    browserName,
+  }) => {
+    test.setTimeout(120_000);
+    const ime = browserName === 'chromium' && last === 'compositionend';
+    await ready(page, 'main');
+    await openMade(page, 'short', 50);
+    await outputDone(page, 50);
+    await field(page).pressSequentially('n=5');
+    await expect(box(page)).toHaveAttribute('data-plan', /.+/);
+    const before = await box(page).getAttribute('data-plan');
+    const cdp = ime ? await page.context().newCDPSession(page) : undefined;
+    const fire = (events: [type: string, value?: string][]) =>
+      field(page).evaluate((el, all) => {
+        if (!(el instanceof HTMLInputElement)) throw new Error('no field');
+        for (const [type, value] of all) {
+          if (value !== undefined) el.value = value;
+          el.dispatchEvent(
+            type === 'input'
+              ? new InputEvent(type, { bubbles: true })
+              : new CompositionEvent(type, { bubbles: true }),
+          );
+        }
+      }, events);
+
+    if (cdp)
+      await cdp.send('Input.imeSetComposition', { text: '6', selectionStart: 1, selectionEnd: 1 });
+    else await fire([['compositionstart'], ['input', 'n=56']]);
+    await expect(field(page)).toHaveValue('n=56');
+    // Well past the pause: the text composed so far isn't published.
+    await page.waitForTimeout(1_500);
+    expect(await box(page).getAttribute('data-plan')).toBe(before);
+
+    if (cdp) await cdp.send('Input.insertText', { text: '0' });
+    else if (last === 'input') await fire([['compositionend', 'n=50'], ['input']]);
+    else await fire([['input', 'n=50'], ['compositionend']]);
+    await expect(field(page)).toHaveValue('n=50');
+    await expect(box(page)).not.toHaveAttribute('data-plan', before ?? '');
+    const plan = (await box(page).getAttribute('data-plan')) ?? '';
+    await expect(output(page)).toHaveAttribute('data-plan', plan);
+    await outputDone(page, 1);
+    await expect(output(page).locator('.viewer-row[data-line="1"] .viewer-text')).toHaveText(
+      '{"n":50}',
+    );
+    // Published once.
+    await page.waitForTimeout(1_000);
+    expect(await box(page).getAttribute('data-plan')).toBe(plan);
+  });

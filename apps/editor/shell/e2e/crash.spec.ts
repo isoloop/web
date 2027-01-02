@@ -205,6 +205,10 @@ for (const build of ['engine=main', 'native'] as const) {
     await expect(editorOf(page).getByRole('alert')).toHaveText(
       'The engine threw an error before a file was open. Open a file to start a parse.',
     );
+    await expect(editorOf(page).locator('.viewer-head [data-lines]')).toHaveText([
+      'No file yet',
+      'No output yet',
+    ]);
     await pick(page, made(LINES));
     await parsed(page);
     await expect(editorOf(page).locator('output')).not.toHaveAttribute('data-blocked');
@@ -240,12 +244,14 @@ for (const build of ['isoloop', 'native-workers'] as const) {
     await openBuild(page, build);
     const top = editorOf(page).locator('output');
     const alert = editorOf(page).getByRole('alert');
+    const heads = editorOf(page).locator('.viewer-head [data-lines]');
     /* oxlint-disable eslint/no-await-in-loop -- one crash, then its restart, before the next */
     for (let n = 1; n <= 3; n += 1) {
       await crashEngine(page);
       await expect(status(page).locator('[data-restarts]')).toHaveText(`Engine restarts: ${n}`);
       await expect(top).toHaveText('ready, 0 lines parsed');
       await expect(alert).toHaveCount(0);
+      await expect(heads).toHaveText(['No file yet', 'No output yet']);
     }
     /* oxlint-enable eslint/no-await-in-loop */
     await crashEngine(page);
@@ -256,6 +262,8 @@ for (const build of ['isoloop', 'native-workers'] as const) {
       await expect(alert).toHaveText('The engine stopped. Reload the page to start it again.');
       await expect(top).toHaveText('stopped, 0 lines parsed');
       await expect(top).toHaveAttribute('data-blocked', 'engine_down');
+      // Nothing next to either viewer's title (isoloop/web#582).
+      await expect(heads).toHaveText(['', '']);
     };
     await down();
     await pick(page, made(LINES));

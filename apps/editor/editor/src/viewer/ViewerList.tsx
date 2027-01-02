@@ -6,6 +6,7 @@
 // (lines.ts for the input, output-lines.ts for the output); the list never
 // moves the scroll offset. Each list key (a file, or a file and a plan) gets
 // a new scrolling element, at its top (decision 87).
+import type { Progress } from 'editor-contracts';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { viewAt } from './geometry.ts';
@@ -23,6 +24,15 @@ function widthOf(text: string, cut: boolean | undefined): number {
   return NUM_CH + text.length + tabs * 7 + (cut ? CUT_CH : 0);
 }
 
+/**
+ * What a viewer says next to its title before a record has named a file:
+ * `text`, or nothing once the engine went down for good before any file was
+ * open. No record names a file opened after that, so `text` would be wrong,
+ * and the editor's own message says to reload (isoloop/web#582).
+ */
+export const beforeFile = (progress: Progress | undefined, text: string): string =>
+  progress?.blocked === 'engine_down' && progress.id === undefined ? '' : text;
+
 export type ViewerListProps = {
   /** `data-viewer` on the list's element: which list it is. */
   of: 'input' | 'output';
@@ -31,7 +41,7 @@ export type ViewerListProps = {
   label: string;
   /** What the list is of, or undefined before there is anything; a new key starts at the top. */
   listKey: string | undefined;
-  /** Next to the title: the line count, or why there is none. */
+  /** Next to the title: the line count, or why there is none; empty for nothing. */
   status: string;
   /** Lines there are so far. */
   total: number;
