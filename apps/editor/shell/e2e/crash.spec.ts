@@ -266,6 +266,8 @@ for (const build of ['isoloop', 'native-workers'] as const) {
     await page.waitForTimeout(6_000);
     await down();
     await expect(page.locator('[data-unanswered]')).toHaveCount(0);
+    // That file gets no progress, so the status bar counts no lines for it (isoloop/web#582).
+    await expect(status(page).locator('[data-engine]')).toHaveCount(0);
   });
 }
 

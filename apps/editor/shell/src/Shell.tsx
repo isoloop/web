@@ -235,16 +235,18 @@ const NO_LINES = { lines: 0, bytes: 0 } as const;
  * shows what it shows for any file then, no lines parsed. After the engine
  * stopped for good this file gets no record, so, as for an engine that failed
  * before its first one, the bar shows only why it stopped. A record that
- * names no file, a restarted engine's first, still counts.
+ * names no file, a restarted engine's first, still counts while the engine
+ * can send more; once it stopped for good, that record is no file's
+ * (isoloop/web#582).
  */
 export function forOpenFile(
   progress: Progress | undefined,
   openId: string | undefined,
   engineFailed: boolean,
 ): Pick<Progress, 'lines' | 'bytes'> | undefined {
-  if (!progress || openId === undefined || progress.id === undefined || progress.id === openId)
-    return progress;
-  return engineFailed ? undefined : NO_LINES;
+  if (!progress || openId === undefined || progress.id === openId) return progress;
+  if (engineFailed) return undefined;
+  return progress.id === undefined ? progress : NO_LINES;
 }
 
 /** Lines parsed, and the share of the open file when its size is known. */
