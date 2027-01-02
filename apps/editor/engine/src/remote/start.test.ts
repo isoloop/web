@@ -2354,3 +2354,68 @@ describe('startEngine with a writer worker, as on the main thread (decision 80)'
     });
   });
 });
+
+/** The engine on a bus whose third `parse.progress` publish waits for `release`, then rejects. */
+function refusing() {
+  const fake = memoryBus();
+  const inFlight = gate();
+  const release = gate();
+  let sent = 0;
+  const bus: EditorBus = {
+    ...fake.bus,
+    publish: async (topic, value, opts) => {
+      if (topic.name === parseProgress.name && (sent += 1) === 3) {
+        inFlight.open();
+        await release.opened;
+        throw new Error('the bus refused the publish');
+      }
+      return fake.bus.publish(topic, value, opts);
+    },
+  };
+  const { counted, create } = countingOpens();
+  stops.push(startEngine(bus, { publishEveryMs: 0, createEngine: create }).stop);
+  const stopped = () =>
+    vi.waitFor(() => expect(fake.values(parseProgress).at(-1)?.blocked).toBe('failed'), PARSE);
+  return { ...fake, inFlight, release, counted, stopped };
+}
+
+describe('a publish that fails (isoloop/web#435)', () => {
+  it('leaves the output empty after the stop when a plan was applied while the publish was pending', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { bus, request, inFlight, release, stopped } = refusing();
+    await bus.publish(fileOpened, opened);
+    await inFlight.opened;
+    const before = await request({ of: 'output', from: 0, count: 3 });
+    expect(before.lines).toHaveLength(3);
+    await bus.publish(query, { ...PLANS['count'], planId: 'p1' }, { key: CURRENT });
+    release.open();
+    await stopped();
+    // Accepted: the plan is applied, and no slice runs to make its output.
+    expect(await request({ of: 'output', from: 0, count: 3 })).toEqual({
+      of: 'output',
+      from: 0,
+      lines: [],
+      cut: [],
+      total: 0,
+    });
+    // The input still pages.
+    expect((await request({ of: 'input', from: 0, count: 3 })).lines).toHaveLength(3);
+  });
+
+  it("doesn't open the file again for a checkpoint ahead of the parse that arrives after the stop", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { checkpoint } = await stoppedPast(0.5);
+    const { bus, values, inFlight, release, counted, stopped } = refusing();
+    await bus.publish(fileOpened, opened);
+    await inFlight.opened;
+    release.open();
+    await stopped();
+    const published = values(parseProgress).length;
+    expect(checkpoint.offset).toBeGreaterThan(lastOf(values(parseProgress)).bytes);
+    await bus.publish(parseCheckpoint, checkpoint, { key: CURRENT });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(counted.opens).toBe(1);
+    expect(values(parseProgress)).toHaveLength(published);
+    expect(lastOf(values(parseProgress)).blocked).toBe('failed');
+  });
+});

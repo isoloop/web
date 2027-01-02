@@ -36,7 +36,7 @@ An editor whose isolate restarts fills the box with the query the output follows
 
 Both viewers are one list, [`ViewerList.tsx`](src/viewer/ViewerList.tsx); each gives it its lines, its scroll range and its pages.
 
-**A limit: a file rewritten on disk while it's open isn't supported** ([isoloop/web#548](https://github.com/isoloop/web/issues/548)). Firefox can still read such a file. If the engine then crashes, the next one reads the new content under the same file id, while both viewers keep the lines they had loaded, so old and new lines can show together. Chromium refuses to read it, and WebKit nearly always does. A parse that is running, or that a restarted engine starts, then stops with an error; after a finished parse, input rows that hadn't loaded stay blank, with no message. Open the file again to see its new content.
+**A limit: a file rewritten on disk while it's open isn't supported** ([isoloop/web#548](https://github.com/isoloop/web/issues/548)). Firefox can still read such a file. If the engine then crashes, the next one reads the new content under the same file id, while both viewers keep the lines they had loaded, so old and new lines can show together. Old and new lines can also show together with no crash, since input lines are read from the file as you scroll to them. Chromium refuses to read it, and WebKit nearly always does. A parse that is running, or that a restarted engine starts, then stops with an error; after a finished parse, input rows that hadn't loaded stay blank, with no message. Open the file again to see its new content.
 
 ## The output viewer
 
