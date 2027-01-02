@@ -20,7 +20,7 @@ import {
   type OutputLines,
 } from './output-lines.ts';
 import { createPages, hearDown, type RequestPage } from './pages.ts';
-import { ViewerList } from './ViewerList.tsx';
+import { beforeFile, ViewerList } from './ViewerList.tsx';
 
 /** What the viewer says when the output is over the memory cap (decision 79). */
 export const OVER_MEMORY_CAP_TEXT =
@@ -89,7 +89,7 @@ export function OutputViewer({ progress, request }: OutputViewerProps) {
       listKey={listKey}
       status={
         output.id === undefined
-          ? 'No output yet'
+          ? beforeFile(progress, 'No output yet')
           : unavailable
             ? NOT_SHOWN_TEXT
             : `${output.count.toLocaleString('en')} lines`
