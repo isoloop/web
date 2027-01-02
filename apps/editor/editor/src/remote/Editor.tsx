@@ -104,7 +104,7 @@ export function Editor({
         </output>
       </p>
       {blocked && <p role="alert">{blocked}</p>}
-      <QueryBox publish={publishQuery} saved={savedQuery} />
+      <QueryBox publish={publishQuery} saved={savedQuery} compositions={where === 'main'} />
       <InputViewer progress={progress} request={request} />
       <OutputViewer progress={progress} request={request} />
       <div class="panels">

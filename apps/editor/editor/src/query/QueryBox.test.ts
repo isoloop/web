@@ -26,6 +26,11 @@ vi.mock('preact/hooks', () => ({
     if (!(at in store.slots)) store.slots[at] = make();
     return store.slots[at];
   },
+  useRef: (init: unknown) => {
+    const at = store.next++;
+    if (!(at in store.slots)) store.slots[at] = { current: init };
+    return store.slots[at];
+  },
   // Run when what it depends on changes; nothing here unmounts.
   useEffect: (effect: () => unknown, deps: readonly unknown[]) => {
     const at = store.next++;
